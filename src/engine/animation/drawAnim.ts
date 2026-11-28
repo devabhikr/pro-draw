@@ -487,7 +487,7 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
     const total = rings.reduce((n, r) => n + r.length, 0) || 1;
     let remaining = draw * total;
     const strokeAttrs = ownStroke
-      ? `stroke="${o.stroke.paint.kind === 'solid' ? o.stroke.paint.color : '#000'}" stroke-width="${o.stroke.width}" stroke-linecap="round" stroke-linejoin="${o.stroke.join}"`
+      ? `stroke="${o.stroke.paint.kind === 'solid' ? o.stroke.paint.color : '#000'}" stroke-width="${o.stroke.width}" stroke-linecap="round" stroke-linejoin="${o.stroke.join}"${o.stroke.paint.kind === 'solid' && o.stroke.paint.opacity !== undefined ? ` stroke-opacity="${o.stroke.paint.opacity}"` : ''}${o.opacity < 1 ? ` opacity="${o.opacity}"` : ''}`
       : `stroke="${lineColor}" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round"`;
     for (const r of rings) {
       if (remaining <= 0) break;

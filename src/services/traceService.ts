@@ -98,11 +98,38 @@ export function runTrace(src: TraceSource, options: TraceOptions, onProgress?: (
   });
 }
 
+export type LineStyle = 'thin' | 'pencil' | 'sketch' | 'image';
+
+export const LINE_STYLES: { value: LineStyle; label: string; title: string }[] = [
+  { value: 'thin', label: 'Thin line', title: 'A fine, even 1 px line' },
+  { value: 'pencil', label: 'Pencil', title: 'A light, slightly soft graphite-like line' },
+  { value: 'sketch', label: 'Sketch pen', title: 'A bold, solid felt-tip line' },
+  { value: 'image', label: 'Match image', title: 'Each line as thick as it is in the picture' },
+];
+
 export interface TraceOutput {
   colorMode: 'image' | 'single';
   color: string;
   strokeOnly: boolean;
+  lineStyle: LineStyle;
 }
+
+/** Stroke width (document px) and opacity of a traced line in the chosen style. */
+export function lineLook(style: LineStyle, s: TracedShape): { width: number; opacity: number } {
+  switch (style) {
+    case 'thin':
+      return { width: 1, opacity: 1 };
+    case 'pencil':
+      return { width: 2, opacity: 0.78 };
+    case 'sketch':
+      return { width: 4.5, opacity: 1 };
+    default:
+      return { width: s.line ? Math.max(1, Math.round(s.line.width * 10) / 10) : 2, opacity: 1 };
+  }
+}
+
+/** True when the shape is drawn as a line (single-line trace or outlines only). */
+export const isLineShape = (s: TracedShape, out: TraceOutput) => !!s.line || out.strokeOnly;
 
 /** Adds the traced shapes as editable paths on a new vector layer above the source (one undo step). */
 export function addTracedShapes(sourceId: Id, shapes: TracedShape[], out: TraceOutput, hideSource: boolean, finish?: (d: ProjectDocument, layerId: Id) => ProjectDocument): Id | null {
@@ -112,16 +139,20 @@ export function addTracedShapes(sourceId: Id, shapes: TracedShape[], out: TraceO
   const layer = createLayer(`Trace of ${src?.name ?? 'image'}`, 'vector');
   const objects: PathObject[] = shapes.map((s, i) => {
     const color = out.colorMode === 'image' ? s.color : out.color;
+    const asLine = isLineShape(s, out);
+    const look = lineLook(out.lineStyle, s);
     const o = createPathObject(
-      { anchors: s.outer, closed: true, ...(s.holes.length ? { holes: s.holes } : {}) },
+      { anchors: s.outer, closed: s.line ? s.line.closed : true, ...(s.holes.length ? { holes: s.holes } : {}) },
       layer.id,
       {
-        fill: out.strokeOnly ? { kind: 'none' } : { kind: 'solid', color },
-        stroke: out.strokeOnly ? { paint: { kind: 'solid', color }, width: 2, cap: 'round', join: 'round', dash: null } : { paint: { kind: 'none' }, width: 1, cap: 'round', join: 'round', dash: null },
+        fill: asLine ? { kind: 'none' } : { kind: 'solid', color },
+        stroke: asLine
+          ? { paint: { kind: 'solid', color, ...(look.opacity < 1 ? { opacity: look.opacity } : {}) }, width: look.width, cap: 'round', join: 'round', dash: null }
+          : { paint: { kind: 'none' }, width: 1, cap: 'round', join: 'round', dash: null },
       },
-      `Traced ${i + 1}`,
+      s.line ? `Line ${i + 1}` : `Traced ${i + 1}`,
     );
-    return { ...o, fillRule: 'evenodd' };
+    return { ...o, fillRule: s.line ? 'nonzero' : 'evenodd' };
   });
   documentStore.getState().apply('Trace image', (d) => {
     let x = addLayer(d, layer, sourceId);

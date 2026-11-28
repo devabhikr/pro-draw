@@ -14,6 +14,9 @@ import {
 import { toSvgPathData } from "@/engine/paths/pathOps";
 import {
   addTracedShapes,
+  isLineShape,
+  LINE_STYLES,
+  lineLook,
   runTrace,
   traceSource,
   type TraceOutput,
@@ -24,7 +27,11 @@ import { Dialog, closeDialog } from "./Dialogs";
 import * as cmd from "@/app/commands";
 
 const shapeData = (s: TracedShape) =>
-  toSvgPathData({ anchors: s.outer, closed: true, holes: s.holes });
+  toSvgPathData({
+    anchors: s.outer,
+    closed: s.line ? s.line.closed : true,
+    holes: s.holes,
+  });
 
 export function TraceDialog() {
   const layerId = useSelection((s) => s.activeLayerId);
@@ -34,7 +41,11 @@ export function TraceDialog() {
     colorMode: "image",
     color: "#1d1d24",
     strokeOnly: false,
+    lineStyle: "pencil",
   });
+  const lineArt = opts.mode !== "colors";
+  const single = lineArt && opts.centerline;
+  const showsLines = single || out.strokeOnly;
   const [hideSource, setHideSource] = useState(true);
   const [animate, setAnimate] = useState(true);
   const [shapes, setShapes] = useState<TracedShape[] | null>(null);
@@ -135,28 +146,24 @@ export function TraceDialog() {
                   height={view.h}
                   fill="#fff"
                 />
-                {shapes?.map((s, i) => (
-                  <path
-                    key={i}
-                    d={shapeData(s)}
-                    fillRule="evenodd"
-                    fill={
-                      out.strokeOnly
-                        ? "none"
-                        : out.colorMode === "image"
-                          ? s.color
-                          : out.color
-                    }
-                    stroke={
-                      out.strokeOnly
-                        ? out.colorMode === "image"
-                          ? s.color
-                          : out.color
-                        : "none"
-                    }
-                    strokeWidth={out.strokeOnly ? Math.max(1, view.w / 400) : 0}
-                  />
-                ))}
+                {shapes?.map((s, i) => {
+                  const color = out.colorMode === "image" ? s.color : out.color;
+                  const asLine = isLineShape(s, out);
+                  const look = lineLook(out.lineStyle, s);
+                  return (
+                    <path
+                      key={i}
+                      d={shapeData(s)}
+                      fillRule="evenodd"
+                      fill={asLine ? "none" : color}
+                      stroke={asLine ? color : "none"}
+                      strokeOpacity={look.opacity}
+                      strokeWidth={asLine ? look.width : 0}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  );
+                })}
               </svg>
             )}
             <div className="trace-stats">
@@ -277,16 +284,48 @@ export function TraceDialog() {
                 onChange={(c) => setOut((o) => ({ ...o, color: c }))}
               />
             )}
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={out.strokeOnly}
-                onChange={(e) =>
-                  setOut((o) => ({ ...o, strokeOnly: e.target.checked }))
-                }
-              />{" "}
-              Outlines only (no fill)
-            </label>
+            {lineArt && (
+              <div className="seg wide" aria-label="Line type">
+                <button
+                  type="button"
+                  className={opts.centerline ? "active" : ""}
+                  onClick={() => set({ centerline: true })}
+                  title="Each ink line becomes one stroke along its middle"
+                >
+                  Single line
+                </button>
+                <button
+                  type="button"
+                  className={!opts.centerline ? "active" : ""}
+                  onClick={() => set({ centerline: false })}
+                  title="Each ink line becomes a shape with an edge on both sides"
+                >
+                  Double line
+                </button>
+              </div>
+            )}
+            {!single && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={out.strokeOnly}
+                  onChange={(e) =>
+                    setOut((o) => ({ ...o, strokeOnly: e.target.checked }))
+                  }
+                />{" "}
+                Outlines only (no fill)
+              </label>
+            )}
+            {showsLines && (
+              <Select
+                label="Line style"
+                value={out.lineStyle}
+                options={LINE_STYLES.filter(
+                  (s) => single || s.value !== "image",
+                ).map((s) => ({ value: s.value, label: s.label }))}
+                onChange={(v) => setOut((o) => ({ ...o, lineStyle: v }))}
+              />
+            )}
             <label className="check">
               <input
                 type="checkbox"

@@ -35,9 +35,15 @@ export interface TraceOptions {
   detail: number;
   /** Corner angle in degrees; sharper turns become corner nodes. */
   cornerAngle: number;
+  /**
+   * Line art / edges only. true: each ink line becomes ONE open stroke along
+   * its middle (single line). false: each line becomes a closed shape with an
+   * edge on both sides (double line / outline).
+   */
+  centerline: boolean;
 }
 
-export const DEFAULT_TRACE: TraceOptions = { mode: 'colors', colors: 8, threshold: 128, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70 };
+export const DEFAULT_TRACE: TraceOptions = { mode: 'colors', colors: 8, threshold: 128, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70, centerline: true };
 
 export interface TraceImage {
   data: Uint8ClampedArray;
@@ -51,6 +57,11 @@ export interface TracedShape {
   color: string;
   /** Band index (0 = lightest / bottom). */
   level: number;
+  /**
+   * Set for single-line (centerline) traces: `outer` is a stroke, not a filled
+   * outline. `width` is the measured ink thickness in document px.
+   */
+  line?: { width: number; closed: boolean };
 }
 
 export interface Placement {
@@ -433,7 +444,277 @@ function averageColor(img: TraceImage, mask: Uint8Array, outer: Vec2[]): string 
   return n ? `#${hex(r / n)}${hex(g / n)}${hex(b / n)}` : '#000000';
 }
 
+// ---------------------------------------------------------------- centerline (single line) tracing
+
+const NX = [0, 1, 1, 1, 0, -1, -1, -1]; // N NE E SE S SW W NW (clockwise, y down)
+const NY = [-1, -1, 0, 1, 1, 1, 0, -1];
+
+/** Zhang–Suen thinning: reduces every ink stroke to a 1-pixel-wide skeleton. */
+export function thin(mask: Uint8Array, W: number, H: number): Uint8Array {
+  const m = mask.slice();
+  for (let x = 0; x < W; x++) m[x] = m[(H - 1) * W + x] = 0;
+  for (let y = 0; y < H; y++) m[y * W] = m[y * W + W - 1] = 0;
+  const del: number[] = [];
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let pass = 0; pass < 2; pass++) {
+      del.length = 0;
+      for (let y = 1; y < H - 1; y++)
+        for (let x = 1; x < W - 1; x++) {
+          const i = y * W + x;
+          if (!m[i]) continue;
+          const p = [m[i - W], m[i - W + 1], m[i + 1], m[i + W + 1], m[i + W], m[i + W - 1], m[i - 1], m[i - W - 1]];
+          const b = p[0] + p[1] + p[2] + p[3] + p[4] + p[5] + p[6] + p[7];
+          if (b < 2 || b > 6) continue;
+          let a = 0;
+          for (let k = 0; k < 8; k++) if (!p[k] && p[(k + 1) % 8]) a++;
+          if (a !== 1) continue;
+          const ok = pass === 0 ? !(p[0] && p[2] && p[4]) && !(p[2] && p[4] && p[6]) : !(p[0] && p[2] && p[6]) && !(p[0] && p[4] && p[6]);
+          if (ok) del.push(i);
+        }
+      for (const i of del) m[i] = 0;
+      if (del.length) changed = true;
+    }
+  }
+  return m;
+}
+
+/** Chamfer distance (in px) from each ink pixel to the nearest background pixel. */
+function inkDistance(mask: Uint8Array, W: number, H: number): Float32Array {
+  const d = new Float32Array(W * H);
+  const BIG = 1e9;
+  for (let i = 0; i < d.length; i++) d[i] = mask[i] ? BIG : 0;
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : d[y * W + x]);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const i = y * W + x;
+      if (!d[i]) continue;
+      d[i] = Math.min(d[i], at(x - 1, y) + 1, at(x, y - 1) + 1, at(x - 1, y - 1) + 1.414, at(x + 1, y - 1) + 1.414);
+    }
+  for (let y = H - 1; y >= 0; y--)
+    for (let x = W - 1; x >= 0; x--) {
+      const i = y * W + x;
+      if (!d[i]) continue;
+      d[i] = Math.min(d[i], at(x + 1, y) + 1, at(x, y + 1) + 1, at(x + 1, y + 1) + 1.414, at(x - 1, y + 1) + 1.414);
+    }
+  return d;
+}
+
+/**
+ * Skeleton → pixel paths. Nodes are end points and junctions (crossing number
+ * ≠ 2); each path runs from a node to the next node. Loops with no node (an
+ * "O") come out as closed paths.
+ */
+export function skeletonPaths(skel: Uint8Array, W: number, H: number): { pts: number[]; closed: boolean }[] {
+  const on = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && skel[y * W + x] === 1;
+  const crossing = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (!skel[y * W + x]) continue;
+      let c = 0;
+      for (let k = 0; k < 8; k++) if (!on(x + NX[k], y + NY[k]) && on(x + NX[(k + 1) % 8], y + NY[(k + 1) % 8])) c++;
+      crossing[y * W + x] = c;
+    }
+  const isNode = (i: number) => crossing[i] !== 2;
+  const visited = new Uint8Array(W * H);
+  const seenPair = new Set<number>();
+  const paths: { pts: number[]; closed: boolean }[] = [];
+  const neighbours = (i: number) => {
+    const x = i % W;
+    const y = (i - x) / W;
+    const out: number[] = [];
+    // 4-neighbours first so the walk follows the line rather than cutting corners.
+    for (const k of [0, 2, 4, 6, 1, 3, 5, 7]) if (on(x + NX[k], y + NY[k])) out.push((y + NY[k]) * W + x + NX[k]);
+    return out;
+  };
+  const walk = (start: number, first: number, closedStart = false) => {
+    const pts = [start, first];
+    if (isNode(first) && !closedStart) {
+      const key = Math.min(start, first) * W * H + Math.max(start, first);
+      if (seenPair.has(key)) return;
+      seenPair.add(key);
+      paths.push({ pts, closed: false });
+      return;
+    }
+    visited[first] = 1;
+    let prev = start;
+    let cur = first;
+    for (;;) {
+      // A node is a valid stop, except the start node right after leaving it (staircase pixels touch it diagonally).
+      const cand = neighbours(cur).filter((q) => q !== prev && (isNode(q) ? !closedStart && (q !== start || pts.length > 4) : !visited[q]));
+      // Back at the start of a loop.
+      if (closedStart && neighbours(cur).includes(start) && pts.length > 3 && !cand.length) {
+        paths.push({ pts, closed: true });
+        return;
+      }
+      if (!cand.length) break;
+      const node = cand.find(isNode);
+      const next = node ?? cand[0];
+      pts.push(next);
+      if (node !== undefined) break;
+      visited[next] = 1;
+      prev = cur;
+      cur = next;
+    }
+    paths.push({ pts, closed: false });
+  };
+  for (let i = 0; i < skel.length; i++) {
+    if (!skel[i] || !isNode(i)) continue;
+    visited[i] = 1;
+    for (const q of neighbours(i)) if (isNode(q) || !visited[q]) walk(i, q);
+  }
+  for (let i = 0; i < skel.length; i++) {
+    if (!skel[i] || visited[i] || isNode(i)) continue;
+    visited[i] = 1;
+    const n = neighbours(i).filter((q) => !visited[q]);
+    if (n.length) walk(i, n[0], true);
+  }
+  return paths;
+}
+
+/** Joins paths that meet end to end at a pixel shared by exactly two of them. */
+function mergePaths(paths: { pts: number[]; closed: boolean }[]): { pts: number[]; closed: boolean }[] {
+  let list = paths.filter((p) => p.pts.length >= 2);
+  for (let guard = 0; guard < 4; guard++) {
+    const ends = new Map<number, number[]>();
+    list.forEach((p, i) => {
+      if (p.closed) return;
+      for (const e of [p.pts[0], p.pts[p.pts.length - 1]]) ends.set(e, [...(ends.get(e) ?? []), i]);
+    });
+    const used = new Set<number>();
+    const out: typeof list = [];
+    let merged = false;
+    list.forEach((p, i) => {
+      if (used.has(i)) return;
+      used.add(i);
+      let pts = p.pts;
+      if (!p.closed) {
+        for (let side = 0; side < 2; side++) {
+          for (;;) {
+            const end = pts[pts.length - 1];
+            const at = ends.get(end);
+            if (!at || at.length !== 2) break;
+            const j = at[0] === i ? at[1] : at[0];
+            if (j === i || used.has(j)) break;
+            used.add(j);
+            const q = list[j].pts;
+            pts = pts.concat((q[0] === end ? q : q.slice().reverse()).slice(1));
+            merged = true;
+          }
+          pts = pts.slice().reverse();
+        }
+      }
+      out.push({ pts, closed: p.closed || (pts.length > 3 && pts[0] === pts[pts.length - 1]) });
+    });
+    list = out;
+    if (!merged) break;
+  }
+  return list;
+}
+
+/** Laplacian smoothing of an open polyline; the end points stay put. */
+function smoothOpen(pts: Vec2[], iterations: number): Vec2[] {
+  let cur = pts;
+  for (let it = 0; it < iterations; it++) {
+    const next = cur.slice();
+    for (let i = 1; i < cur.length - 1; i++) next[i] = { x: (cur[i - 1].x + 2 * cur[i].x + cur[i + 1].x) / 4, y: (cur[i - 1].y + 2 * cur[i].y + cur[i + 1].y) / 4 };
+    cur = next;
+  }
+  return cur;
+}
+
+/** Fits an open polyline with cubic Beziers and returns open-path anchors. */
+export function fitOpen(pts: Vec2[], opts: Pick<TraceOptions, 'detail' | 'cornerAngle'>, place: Placement): Anchor[] {
+  const n = pts.length;
+  if (n < 2) return [];
+  const k = Math.max(2, Math.min(6, Math.round(n / 40) + 2));
+  const corners = cornerIndices(pts, opts.cornerAngle, k).filter((i) => i >= k && i < n - k);
+  const cut = [0, ...corners, n - 1];
+  const maxError = 0.25 + (1 - Math.max(0, Math.min(1, opts.detail))) * 2.75;
+  const cubics: { c: Cubic; corner: boolean }[] = [];
+  for (let ci = 0; ci < cut.length - 1; ci++) {
+    const run = pts.slice(cut[ci], cut[ci + 1] + 1);
+    if (run.length < 2) continue;
+    const fit = run.length === 2 ? [[run[0], run[0], run[1], run[1]] as Cubic] : fitCurve(run, maxError);
+    fit.forEach((c, j) => cubics.push({ c, corner: j === 0 && ci > 0 }));
+  }
+  if (!cubics.length) return [];
+  const T = (p: Vec2) => ({ x: p.x * place.scale + place.offset.x, y: p.y * place.scale + place.offset.y });
+  const anchors: Anchor[] = cubics.map(({ c, corner }, i) => {
+    const p = T(c[0]);
+    const hout = handle(p, T(c[1]));
+    const hin = i > 0 ? handle(p, T(cubics[i - 1].c[2])) : null;
+    return { id: aid(), x: p.x, y: p.y, hin, hout, type: corner || !hin || !hout ? 'corner' : 'smooth' };
+  });
+  const last = cubics[cubics.length - 1].c;
+  const p = T(last[3]);
+  anchors.push({ id: aid(), x: p.x, y: p.y, hin: handle(p, T(last[2])), hout: null, type: 'corner' });
+  return anchors;
+}
+
+/** Line art as single strokes along the middle of each ink line. */
+function traceCenterlines(img: TraceImage, o: TraceOptions, place: Placement, onProgress?: (f: number) => void): TracedShape[] {
+  const { width: W, height: H } = img;
+  const mask = bandMasks(img, { ...o, levels: 1 })[0];
+  const dist = inkDistance(mask, W, H);
+  onProgress?.(0.2);
+  const skel = thin(mask, W, H);
+  onProgress?.(0.6);
+  const raw = skeletonPaths(skel, W, H);
+  // Typical ink thickness, so tiny side branches from thinning can be dropped.
+  let sum = 0;
+  let cnt = 0;
+  for (let i = 0; i < skel.length; i++)
+    if (skel[i]) {
+      sum += dist[i];
+      cnt++;
+    }
+  const halfW = cnt ? sum / cnt : 1;
+  // A tip is the loose end of a line: one skeleton neighbour, or two that touch each other.
+  const isTip = (i: number) => {
+    const x = i % W;
+    const y = (i - x) / W;
+    const n: Vec2[] = [];
+    for (let k = 0; k < 8; k++) {
+      const xx = x + NX[k];
+      const yy = y + NY[k];
+      if (xx >= 0 && yy >= 0 && xx < W && yy < H && skel[yy * W + xx]) n.push({ x: xx, y: yy });
+    }
+    return n.length <= 1 || (n.length === 2 && Math.abs(n[0].x - n[1].x) <= 1 && Math.abs(n[0].y - n[1].y) <= 1);
+  };
+  const spur = Math.max(3, halfW * 2.5);
+  const kept = raw.filter((p) => {
+    if (p.closed) return p.pts.length * halfW * 2 >= o.noise;
+    const freeEnds = [p.pts[0], p.pts[p.pts.length - 1]].filter(isTip).length;
+    if (freeEnds === 2) return p.pts.length * halfW * 2 >= Math.max(o.noise, 4);
+    if (freeEnds === 1) return p.pts.length >= spur;
+    // Junction to junction: drop the 1–2 pixel links inside a crossing blob.
+    return p.pts.length >= 3;
+  });
+  const paths = mergePaths(kept);
+  const iterations = Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6) + 1;
+  const out: TracedShape[] = [];
+  paths.forEach((p, idx) => {
+    let pts = p.pts.map((i) => ({ x: (i % W) + 0.5, y: Math.floor(i / W) + 0.5 }));
+    let closed = p.closed;
+    if (closed && pts.length > 1 && pts[0].x === pts[pts.length - 1].x && pts[0].y === pts[pts.length - 1].y) pts.pop();
+    if (closed && pts.length < 8) closed = false;
+    const anchors = closed ? fitLoop(smoothLoop(pts, iterations), o, place) : fitOpen((pts = smoothOpen(pts, iterations)), o, place);
+    if (anchors.length < 2) return;
+    let wsum = 0;
+    for (const i of p.pts) wsum += dist[i];
+    const width = Math.max(0.5, ((2 * wsum) / p.pts.length - 1) * place.scale);
+    const box = p.pts.map((i) => ({ x: i % W, y: Math.floor(i / W) }));
+    out.push({ outer: anchors, holes: [], color: averageColor(img, mask, [...box, ...box.map((b) => ({ x: b.x + 1, y: b.y + 1 }))]), level: 0, line: { width, closed } });
+    if (onProgress && idx % 40 === 0) onProgress(0.6 + (0.4 * idx) / paths.length);
+  });
+  onProgress?.(1);
+  return out;
+}
+
 export function trace(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): TracedShape[] {
+  if (o.mode !== 'colors' && o.centerline) return traceCenterlines(img, o, place, onProgress);
   // Colours mode uses the palette colour of each region (exact, unaffected by anti-aliased edges).
   const palette = o.mode === 'colors' ? colorMasks(img, o.colors) : null;
   const masks = palette ? palette.masks : bandMasks(img, o);
