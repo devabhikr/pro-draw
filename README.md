@@ -2,7 +2,7 @@
 
 A browser-based vector illustration, painting and reveal-animation editor (React + TypeScript + Vite, SVG vector engine, IndexedDB storage).
 
-**Current build:** Phase 1 (editor UI) and Phase 2 (Bezier vector engine) are complete. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture, data model and roadmap.
+**Current build:** Phases 1–2 (editor UI, Bezier vector engine) and 4–5 (painting layers, brushes) are complete. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture, data model and roadmap.
 
 ## Run
 
@@ -12,7 +12,7 @@ npm run dev        # http://localhost:5173
 npm test           # engine unit tests (vitest)
 npm run build      # type-check + production build
 # browser smoke test (Playwright must be installed):
-npx vite preview --port 4173 & node e2e/editor-smoke.cjs
+npx vite preview --port 4173 & node e2e/editor-smoke.cjs && node e2e/paint-smoke.cjs
 ```
 
 ## What works now
@@ -26,8 +26,10 @@ npx vite preview --port 4173 & node e2e/editor-smoke.cjs
 - **Eyedropper (I):** picks the fill and stroke of a shape.
 - **Hand (H) / Space-drag / scroll:** pan. Ctrl+scroll or pinch zooms at the cursor. Use +/−, Ctrl+0 (fit) and Ctrl+1 (100%).
 - **Layers:** add, rename (double-click), duplicate, delete, hide, lock, reorder (drag & drop or arrows), opacity, and a per-layer object list with per-object hide/lock.
+- **Painting (N / B / E):** pencil, brush, soft, marker and airbrush presets, plus an eraser. Each has its own size, opacity, hardness, flow, smoothing and pen-pressure settings, and `[`/`]` resize the brush. Painting happens on painting layers, and one is created automatically if needed, so vector shapes are never flattened.
+- **Paint bucket:** on a painting layer, the Fill tool fills an area bounded by the lines on all visible layers (vector outlines included), with tolerance and edge-expand settings.
 - **Undo/redo** for every edit (patch-based), autosave to IndexedDB, and an open/import/delete project dialog.
 - **Export:** PNG/JPG (0.5× to 4×, optional transparency), SVG (stays vector), and the project JSON file.
 - **Timeline:** play/pause/stop, frame stepping, scrubbing, 24/30/60 fps, duration, speed and loop.
 
-Pencil, Brush, Eraser (Phase 5) and Text (Phase 3) are visible but marked "coming in Phase N". They never fake their output.
+Text (Phase 3) is visible but marked "coming in Phase 3". It never fakes its output.

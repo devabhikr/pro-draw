@@ -78,6 +78,7 @@ export async function deleteProject(id: string): Promise<void> {
   await tx(['projects', 'summaries'], 'readwrite', (t) => {
     t.objectStore('projects').delete(id);
     t.objectStore('summaries').delete(id);
+    t.objectStore('assets').delete(IDBKeyRange.bound(`${id}:`, `${id}:\uffff`));
   });
 }
 

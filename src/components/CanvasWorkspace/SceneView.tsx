@@ -4,9 +4,10 @@
  * each object is a memoized component subscribed only to its own entity —
  * editing one shape re-renders only that shape.
  */
-import { memo } from 'react';
+import { memo, useEffect, useRef } from 'react';
 import type { Paint } from '@/types/document';
-import { useDocument } from '@/stores/hooks';
+import { useDocument, useTool } from '@/stores/hooks';
+import { getSurface } from '@/engine/raster/surfaces';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { toSvgPathData } from '@/engine/paths/pathOps';
 import { paintRef, paintServerId } from '@/engine/rendering/paint';
@@ -64,8 +65,41 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
   );
 });
 
+/** Mounts the layer's raster surface (and the live stroke buffer while painting). */
+const RasterLayerView = memo(function RasterLayerView({ id, width, height }: { id: string; width: number; height: number }) {
+  const layer = useDocument((s) => s.doc.layers[id]);
+  const preview = useTool((s) => (s.interaction.strokePreview?.layerId === id ? s.interaction.strokePreview : null));
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const c = getSurface(id, width, height);
+    el.prepend(c);
+    return () => c.remove();
+  }, [id, width, height]);
+  useEffect(() => {
+    const el = host.current;
+    if (!el || !preview) return;
+    const c = preview.canvas;
+    c.className = 'layer-canvas stroke-preview';
+    c.style.opacity = String(preview.opacity);
+    el.append(c);
+    return () => c.remove();
+  }, [preview]);
+  if (!layer) return null;
+  return (
+    <div
+      ref={host}
+      className="layer-raster"
+      data-layer={id}
+      style={{ opacity: layer.opacity, display: layer.visible ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
+    />
+  );
+});
+
 const LayerView = memo(function LayerView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
+  if (layer && (layer.type === 'raster' || layer.type === 'reference')) return <RasterLayerView id={id} width={width} height={height} />;
   if (!layer || layer.type !== 'vector') return null;
   return (
     <svg

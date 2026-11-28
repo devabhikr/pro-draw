@@ -79,7 +79,7 @@ function LayerRow({ id, index, dragState }: { id: string; index: number; dragSta
         <button type="button" className="mini" onClick={(e) => (e.stopPropagation(), setExpanded(!expanded))} title={expanded ? 'Collapse' : 'Expand'}>
           <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
         </button>
-        <Icon name={layer.type === 'vector' ? 'vector' : 'layers'} size={14} className="layer-type" />
+        <Icon name={layer.type === 'vector' ? 'vector' : layer.type === 'raster' ? 'brush' : 'layers'} size={14} className="layer-type" />
         {editing ? (
           <input
             autoFocus
@@ -96,7 +96,7 @@ function LayerRow({ id, index, dragState }: { id: string; index: number; dragSta
             {layer.name}
           </span>
         )}
-        <span className="count">{layer.objectIds.length}</span>
+        <span className="count">{layer.type === 'vector' ? layer.objectIds.length : ''}</span>
         <button type="button" className="mini" title={layer.visible ? 'Hide layer' : 'Show layer'} onClick={(e) => (e.stopPropagation(), cmd.setLayer(id, { visible: !layer.visible }, 'Toggle layer visibility'))}>
           <Icon name={layer.visible ? 'eye' : 'eyeOff'} size={14} />
         </button>
@@ -129,10 +129,11 @@ export function LayerPanel() {
       actions={
         <>
           <IconButton icon="plus" title="Add vector layer" onClick={cmd.addVectorLayer} size={14} />
+          <IconButton icon="brush" title="Add painting layer" onClick={cmd.addPaintingLayer} size={14} />
           <IconButton icon="copy" title="Duplicate layer" onClick={() => cmd.duplicateLayer(activeId)} size={14} />
           <IconButton icon="up" title="Move layer up" disabled={idx >= order.length - 1} onClick={() => cmd.moveLayerBy(activeId, 1)} size={14} />
           <IconButton icon="down" title="Move layer down" disabled={idx <= 0} onClick={() => cmd.moveLayerBy(activeId, -1)} size={14} />
-          <IconButton icon="group" title="Group layers — coming in Phase 4" disabled size={14} />
+          <IconButton icon="merge" title="Merge down into the layer below" disabled={idx <= 0} onClick={() => void cmd.mergeDown()} size={14} />
           <IconButton icon="trash" title="Delete layer" disabled={order.length <= 1} onClick={() => cmd.deleteLayer(activeId)} size={14} />
         </>
       }
@@ -142,6 +143,11 @@ export function LayerPanel() {
           <LayerRow key={id} id={id} index={i} dragState={dragState} />
         ))}
       </div>
+      {active?.type === 'raster' && (
+        <button type="button" className="btn small" onClick={() => cmd.clearPaintingLayer(activeId)}>
+          Clear painting layer
+        </button>
+      )}
       {active && (
         <Slider label="Layer opacity" suffix="%" value={Math.round(active.opacity * 100)} onChange={(v) => cmd.liveEdit('Layer opacity', (d) => ({ ...d, layers: { ...d.layers, [activeId]: { ...d.layers[activeId], opacity: v / 100 } } }))} />
       )}

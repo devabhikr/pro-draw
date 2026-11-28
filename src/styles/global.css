@@ -451,6 +451,14 @@ kbd {
   box-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
 }
 .artboard-bg,
+.layer-raster,
+.layer-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 .layer-svg {
   position: absolute;
   inset: 0;
@@ -662,8 +670,18 @@ kbd {
 .field.num input {
   font-variant-numeric: tabular-nums;
 }
+.tool-options .field,
+.tool-options .seg,
+.tool-options .chip,
+.tool-options .btn {
+  flex: none;
+}
 .tool-options .field.num input {
-  width: 64px;
+  width: 54px;
+}
+.tool-options .field-suffix {
+  min-width: 0;
+  margin-left: -2px;
 }
 .field input:focus,
 .field select:focus {

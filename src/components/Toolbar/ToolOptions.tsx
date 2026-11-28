@@ -5,6 +5,7 @@ import { prefsStore } from '@/stores/prefsStore';
 import { TOOLS } from '@/engine/tools/registry';
 import { finishPath } from '@/engine/tools/PenTool';
 import type { ShapeKind } from '@/engine/paths/primitives';
+import type { BrushKind } from '@/engine/brushes/brushEngine';
 import { NumberField } from '../common/Fields';
 import { IconButton } from '../common/Fields';
 import * as cmd from '@/app/commands';
@@ -31,6 +32,52 @@ function ShapeOptions() {
       {shape.kind === 'rectangle' && <NumberField label="Radius" value={shape.cornerRadius} min={0} onChange={(v) => set({ cornerRadius: v })} />}
       {(shape.kind === 'polygon' || shape.kind === 'star') && <NumberField label={shape.kind === 'star' ? 'Points' : 'Sides'} value={shape.sides} min={3} max={64} step={1} precision={0} onChange={(v) => set({ sides: Math.round(v) })} />}
       {shape.kind === 'star' && <NumberField label="Inner %" value={Math.round(shape.innerRatio * 100)} min={5} max={95} precision={0} onChange={(v) => set({ innerRatio: v / 100 })} />}
+    </>
+  );
+}
+
+function BrushOptions({ tool }: { tool: 'pencil' | 'brush' | 'eraser' }) {
+  const b = useTool((s) => s.brushes[tool]);
+  const set = (patch: Partial<typeof b>) => toolStore.getState().setBrush(tool, patch);
+  const presets: { value: BrushKind; label: string }[] = [
+    { value: 'brush', label: 'Brush' },
+    { value: 'soft', label: 'Soft' },
+    { value: 'marker', label: 'Marker' },
+    { value: 'airbrush', label: 'Airbrush' },
+  ];
+  return (
+    <>
+      {tool === 'brush' && (
+        <div className="seg">
+          {presets.map((k) => (
+            <button key={k.value} type="button" className={b.kind === k.value ? 'active' : ''} onClick={() => set({ kind: k.value })}>
+              {k.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <NumberField label="Size" value={b.size} min={1} max={500} precision={1} suffix="px" onChange={(v) => set({ size: v })} />
+      <NumberField label="Opacity" value={Math.round(b.opacity * 100)} min={1} max={100} precision={0} suffix="%" onChange={(v) => set({ opacity: v / 100 })} />
+      <NumberField label="Hardness" value={Math.round(b.hardness * 100)} min={0} max={100} precision={0} suffix="%" onChange={(v) => set({ hardness: v / 100 })} />
+      <NumberField label="Flow" value={Math.round(b.flow * 100)} min={1} max={100} precision={0} suffix="%" onChange={(v) => set({ flow: v / 100 })} />
+      <NumberField label="Smooth" value={Math.round(b.smoothing * 100)} min={0} max={100} precision={0} suffix="%" onChange={(v) => set({ smoothing: v / 100 })} />
+      <button type="button" className={`chip ${b.pressureSize ? 'active' : ''}`} title="Pen pressure controls size" onClick={() => set({ pressureSize: !b.pressureSize })}>
+        Pressure
+      </button>
+    </>
+  );
+}
+
+function BucketOptions() {
+  const bucket = useTool((s) => s.bucket);
+  const set = (patch: Partial<typeof bucket>) => toolStore.setState({ bucket: { ...toolStore.getState().bucket, ...patch } });
+  return (
+    <>
+      <NumberField label="Tolerance" value={bucket.tolerance} min={0} max={255} precision={0} onChange={(v) => set({ tolerance: v })} title="Painting layers: how different a colour can be and still fill" />
+      <NumberField label="Expand" value={bucket.gap} min={0} max={4} precision={0} suffix="px" onChange={(v) => set({ gap: v })} title="Grow the fill under anti-aliased line edges" />
+      <button type="button" className={`chip ${bucket.sampleAll ? 'active' : ''}`} title="Use lines on all visible layers as boundaries" onClick={() => set({ sampleAll: !bucket.sampleAll })}>
+        Sample all layers
+      </button>
     </>
   );
 }
@@ -80,6 +127,8 @@ export function ToolOptions() {
       {active === 'shape' && <ShapeOptions />}
       {active === 'pen' && <PenOptions />}
       {active === 'node' && <NodeOptions />}
+      {(active === 'pencil' || active === 'brush' || active === 'eraser') && <BrushOptions tool={active} />}
+      {active === 'fill' && <BucketOptions />}
       <span className="tool-hint" title={tool.hint}>
         {status || tool.hint}
       </span>

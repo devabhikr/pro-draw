@@ -6,6 +6,7 @@
  * those entities (before and after), never a full copy of the artwork.
  */
 import type { ProjectDocument } from '@/types/document';
+import type { RasterPatch } from '../raster/surfaces';
 
 type EntityChanges<T> = Record<string, [T | undefined, T | undefined]>;
 
@@ -15,6 +16,8 @@ export interface Patch {
   objects: EntityChanges<ProjectDocument['objects'][string]>;
   layers: EntityChanges<ProjectDocument['layers'][string]>;
   fields: Partial<Record<FieldKey, [unknown, unknown]>>;
+  /** Pixel changes (dirty-rect snapshots) for raster layers. */
+  raster?: RasterPatch[];
 }
 
 const FIELD_KEYS = ['name', 'canvas', 'layerOrder', 'timeline'] as const;

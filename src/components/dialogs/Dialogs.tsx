@@ -5,8 +5,7 @@ import { toast } from '@/stores/uiStore';
 import { documentStore } from '@/stores/documentStore';
 import { prefsStore } from '@/stores/prefsStore';
 import * as storage from '@/services/storageService';
-import { parseProject } from '@/services/projectService';
-import { downloadBlob, exportImage, exportProjectFile, safeFileName, type ImageFormat } from '@/services/exportService';
+import { downloadBlob, exportImage, safeFileName, type ImageFormat } from '@/services/exportService';
 import { Icon } from '../common/Icon';
 import { ColorField, NumberField, Select } from '../common/Fields';
 import * as cmd from '@/app/commands';
@@ -113,8 +112,7 @@ function OpenDialog() {
   }, []);
   const importFile = async (f: File) => {
     try {
-      const doc = parseProject(await f.text());
-      cmd.loadDocument(doc);
+      const doc = await cmd.importProjectText(await f.text());
       await cmd.saveNow(true);
       toast(`Imported "${doc.name}"`, 'success');
       close();
@@ -245,7 +243,7 @@ function ExportDialog() {
       title="Export"
       footer={
         <>
-          <button type="button" className="btn" onClick={() => downloadBlob(exportProjectFile(doc), `${safeFileName(doc.name)}.prodraw.json`)}>
+          <button type="button" className="btn" onClick={() => downloadBlob(cmd.projectFileBlob(), `${safeFileName(doc.name)}.prodraw.json`)}>
             Download project file
           </button>
           <button type="button" className="btn primary" disabled={busy} onClick={run}>

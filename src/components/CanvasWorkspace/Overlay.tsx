@@ -210,6 +210,22 @@ function Transient({ view }: { view: Matrix }) {
   return <>{out}</>;
 }
 
+function BrushCursor({ view }: { view: Matrix }) {
+  const tool = useTool((s) => s.active);
+  const pos = useTool((s) => s.interaction.brushCursor);
+  const size = useTool((s) => (tool === 'pencil' || tool === 'brush' || tool === 'eraser' ? s.brushes[tool].size : 0));
+  if (!pos || !size) return null;
+  const p = sp(view, pos);
+  const r = Math.max(1.5, (size * view[0]) / 2);
+  return (
+    <g>
+      <circle cx={p.x} cy={p.y} r={r} fill="none" stroke="#000" strokeOpacity={0.6} strokeWidth={1.5} />
+      <circle cx={p.x} cy={p.y} r={r} fill="none" stroke="#fff" strokeWidth={0.75} />
+      <circle cx={p.x} cy={p.y} r={1} fill="#000" />
+    </g>
+  );
+}
+
 export function Overlay() {
   const zoom = useView((s) => s.zoom);
   const panX = useView((s) => s.panX);
@@ -220,6 +236,7 @@ export function Overlay() {
       <SelectionLayer view={view} />
       <PenPreview view={view} />
       <Transient view={view} />
+      <BrushCursor view={view} />
     </svg>
   );
 }

@@ -12,7 +12,6 @@ import { Dialogs, Toasts } from '@/components/dialogs/Dialogs';
 import { useDocument, usePrefs, useSelection, useView } from '@/stores/hooks';
 import { prefsStore } from '@/stores/prefsStore';
 import { toast } from '@/stores/uiStore';
-import { parseProject } from '@/services/projectService';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { Icon } from '@/components/common/Icon';
 import * as cmd from './commands';
@@ -77,7 +76,7 @@ export function App() {
       if (!f) return;
       if (f.name.endsWith('.json') || f.type === 'application/json') {
         try {
-          cmd.loadDocument(parseProject(await f.text()));
+          await cmd.importProjectText(await f.text());
           toast(`Opened "${f.name}"`, 'success');
         } catch (err) {
           toast(`Could not open file: ${(err as Error).message}`, 'error');

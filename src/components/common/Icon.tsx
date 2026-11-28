@@ -57,6 +57,7 @@ const P: Record<string, string> = {
   symmetric: 'M4 17c3-12 13-12 16 0M6 8h12M12 6v4',
   closePath: 'M6 6a6 6 0 1 0 12 0M6 6l12 0',
   openPath: 'M6 9a6 6 0 1 0 12 0M15 5l3 4',
+  merge: 'M7 4v6l5 5 5-5V4M12 15v5M8 20h8',
   wand: 'M4 20L15 9M14 4v3M18 6l-2 2M20 10h-3M17 4l1 1',
 };
 
