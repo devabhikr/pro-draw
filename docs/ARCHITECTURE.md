@@ -39,7 +39,7 @@ services/: projectService (factories, JSON validation) · storageService (Indexe
 | Undo for large documents | Structural patches (changed entities only), capped at 300 steps. Brush strokes store only the dirty rectangle's before/after pixels, within a 400 MB pixel-history budget. |
 | Smoothing rough paths | Schneider least-squares curve fitting (`bezier/fit.ts`) with corner preservation. Catmull-Rom auto-handles for the "Smooth" action. |
 | Vector + raster in one stack | Each layer is its own element (SVG for vector, `<canvas>` for raster) stacked in the artboard, so layer order holds across both types. |
-| Non-destructive reveal (Phase 6) | The mask layer is a separate alpha canvas composited with `destination-out` over a white cover. The artwork is never modified. Reveal strokes are recorded as data and replayed. |
+| Non-destructive reveal (Phase 6) | A "Reveal cover" layer (type `mask`) is a solid canvas (white by default) above the artwork. The Reveal tool erases it with `destination-out` and records each stroke (points, pressure, time, brush) in `layer.reveal.strokes`. The artwork is never modified. `RevealPlayer` (`engine/animation/reveal.ts`) rebuilds the cover at any timeline time by replaying the strokes through the same brush engine, incrementally while time moves forward. Stroke pixels and stroke data share one undo step. |
 | Heavy image work (tracing, Phase 7) | Runs in a Web Worker (threshold → edge/contour detection → `fitCurve`). Output is ordinary editable path objects on a new layer. |
 | Video export (Phase 8) | Offscreen canvas renderer → `captureStream()` + `MediaRecorder` (WebM). The export pipeline has an encoder interface so FFmpeg.wasm (MP4) can be added later. |
 
@@ -112,7 +112,7 @@ docs/             this file
 | 3 Fill engine | Solid/linear/radial fills, stroke settings, fill tool, gradient tool, eyedropper (**already working**). Remaining: on-canvas gradient stop editing, pattern/texture/image fills, text tool, swatches/colour history | Partly done |
 | 4 Layers | Add/rename/duplicate/delete/hide/lock/reorder (drag & drop)/opacity, painting layers, merge down, clear, move shapes between layers. Remaining: groups | Mostly done |
 | 5 Painting | Painting layers on canvas; pencil, brush, soft, marker, airbrush, eraser; pen pressure, smoothing, `[`/`]` sizing; boundary-aware paint bucket; dirty-rect pixel undo; pixels persisted as PNG assets | **Done** |
-| 6 Reveal animation | White cover and non-destructive mask, reveal brush, stroke recording, deterministic replay | Planned |
+| 6 Reveal animation | Reveal cover layer (any colour), Reveal tool (R) with size/hardness/strength/smoothing/pressure and see-through, stroke recording with real timing, deterministic replay on play/scrub, speed and max-pause controls, stroke blocks on the timeline, fit timeline, reset, persistence. `renderComposite({ time })` renders covers at a given time for video export | **Done** |
 | 7 Image tracing | Import PNG/JPG/SVG/WebP to reference layer, worker-based contour detection to editable paths | Planned |
 | 8 Timeline & export | Keyframes, tracks, easing, WebM via MediaRecorder (720p/1080p/4K, 24/30/60), MP4 hook | Clock, transport and image export done |
 | 9 Hardening | Performance passes, large-doc tests, cross-browser checks | Ongoing |

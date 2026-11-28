@@ -1,3 +1,4 @@
+import { animationStore } from '@/stores/animationStore';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app/App';
@@ -9,7 +10,7 @@ import { viewStore } from './stores/viewStore';
 import './styles/global.css';
 
 // Expose stores for debugging and automated tests.
-(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore };
+(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore };
 
 restoreLastProject().finally(() => {
   startAutosave();

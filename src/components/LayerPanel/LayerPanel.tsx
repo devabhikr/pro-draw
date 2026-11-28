@@ -79,7 +79,7 @@ function LayerRow({ id, index, dragState }: { id: string; index: number; dragSta
         <button type="button" className="mini" onClick={(e) => (e.stopPropagation(), setExpanded(!expanded))} title={expanded ? 'Collapse' : 'Expand'}>
           <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
         </button>
-        <Icon name={layer.type === 'vector' ? 'vector' : layer.type === 'raster' ? 'brush' : 'layers'} size={14} className="layer-type" />
+        <Icon name={layer.type === 'vector' ? 'vector' : layer.type === 'raster' ? 'brush' : layer.type === 'mask' ? 'reveal' : 'layers'} size={14} className="layer-type" />
         {editing ? (
           <input
             autoFocus
@@ -130,6 +130,7 @@ export function LayerPanel() {
         <>
           <IconButton icon="plus" title="Add vector layer" onClick={cmd.addVectorLayer} size={14} />
           <IconButton icon="brush" title="Add painting layer" onClick={cmd.addPaintingLayer} size={14} />
+          <IconButton icon="reveal" title="Add reveal cover (for reveal animations)" onClick={cmd.addRevealCover} size={14} />
           <IconButton icon="copy" title="Duplicate layer" onClick={() => cmd.duplicateLayer(activeId)} size={14} />
           <IconButton icon="up" title="Move layer up" disabled={idx >= order.length - 1} onClick={() => cmd.moveLayerBy(activeId, 1)} size={14} />
           <IconButton icon="down" title="Move layer down" disabled={idx <= 0} onClick={() => cmd.moveLayerBy(activeId, -1)} size={14} />
@@ -146,6 +147,11 @@ export function LayerPanel() {
       {active?.type === 'raster' && (
         <button type="button" className="btn small" onClick={() => cmd.clearPaintingLayer(activeId)}>
           Clear painting layer
+        </button>
+      )}
+      {active?.type === 'mask' && active.reveal && (
+        <button type="button" className="btn small" disabled={!active.reveal.strokes.length} onClick={() => cmd.resetReveal(activeId)}>
+          Reset reveal ({active.reveal.strokes.length} stroke{active.reveal.strokes.length === 1 ? '' : 's'})
         </button>
       )}
       {active && (

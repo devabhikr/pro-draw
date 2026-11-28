@@ -4,7 +4,7 @@
  * creating one above the current layer when needed, so vector shapes are never
  * flattened.
  */
-import type { Vec2 } from '@/types/document';
+import type { ProjectDocument, Vec2 } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { colorOfPaint, toolStore } from '@/stores/toolStore';
@@ -59,6 +59,12 @@ export interface StrokeHooks {
   label: string;
   settings: () => BrushSettings;
   onEnd?: (s: Stroke) => void;
+  /** Document change recorded in the same undo step as the stroke's pixels. */
+  docChange?: (s: Stroke) => ((d: ProjectDocument) => ProjectDocument) | undefined;
+  /** Called before a stroke starts (e.g. to stop playback). */
+  onStart?: () => void;
+  /** Brush tool id whose size [ and ] change. */
+  sizeKey?: () => { get(): number; set(size: number): void } | null;
 }
 
 /** Shared pointer handling for every brush-like tool. */
@@ -70,6 +76,7 @@ export function makeStrokeTool(base: Omit<Tool, 'onDown' | 'onMove' | 'onUp' | '
       if (p.button !== 0) return;
       const layerId = hooks.targetLayer ? hooks.targetLayer() : ensurePaintLayer();
       if (!layerId) return;
+      hooks.onStart?.();
       const { width, height } = documentStore.getState().doc.canvas;
       const surface = getSurface(layerId, width, height);
       const settings = hooks.settings();
@@ -92,7 +99,8 @@ export function makeStrokeTool(base: Omit<Tool, 'onDown' | 'onMove' | 'onUp' | '
       const patch = s.end();
       toolStore.getState().setInteraction({ strokePreview: null });
       notifySurface(s.layerId);
-      if (patch) documentStore.getState().pushRaster(strokeLabel, [patch]);
+      const fn = hooks.docChange?.(s);
+      if (patch || fn) documentStore.getState().pushRaster(strokeLabel, patch ? [patch] : [], fn);
       hooks.onEnd?.(s);
     },
     onDeactivate() {
@@ -107,10 +115,9 @@ export function makeStrokeTool(base: Omit<Tool, 'onDown' | 'onMove' | 'onUp' | '
       // [ and ] resize the brush, like most painting apps.
       if ((e.key === '[' || e.key === ']') && !e.ctrlKey && !e.metaKey) {
         const id = base.id as 'pencil' | 'brush' | 'eraser';
-        const cur = toolStore.getState().brushes[id];
-        if (!cur) return false;
-        const size = Math.max(1, Math.min(500, Math.round(cur.size * (e.key === ']' ? 1.15 : 1 / 1.15))));
-        toolStore.getState().setBrush(id, { size });
+        const sz = hooks.sizeKey ? hooks.sizeKey() : toolStore.getState().brushes[id] ? { get: () => toolStore.getState().brushes[id].size, set: (size: number) => toolStore.getState().setBrush(id, { size }) } : null;
+        if (!sz) return false;
+        sz.set(Math.max(1, Math.min(500, Math.round(sz.get() * (e.key === ']' ? 1.15 : 1 / 1.15)))));
         return true;
       }
       return false;

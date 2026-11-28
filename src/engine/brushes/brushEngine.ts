@@ -89,6 +89,8 @@ export interface StrokeOptions {
   erase: boolean;
   /** Use pressure (false for mouse input, which reports a constant). */
   usePressure: boolean;
+  /** Skip the undo snapshot (replay / rendering only). */
+  skipUndo?: boolean;
 }
 
 /**
@@ -97,7 +99,7 @@ export interface StrokeOptions {
  */
 export class Stroke {
   private buffer: HTMLCanvasElement | null = null;
-  private backup: HTMLCanvasElement;
+  private backup: HTMLCanvasElement | null = null;
   private last: StrokePoint | null = null;
   private smoothed: Vec2 | null = null;
   private residue = 0;
@@ -112,10 +114,12 @@ export class Stroke {
     readonly opts: StrokeOptions,
   ) {
     // Snapshot for undo: a GPU copy is far cheaper than getImageData of the whole canvas.
-    this.backup = document.createElement('canvas');
-    this.backup.width = target.width;
-    this.backup.height = target.height;
-    this.backup.getContext('2d')!.drawImage(target, 0, 0);
+    if (!opts.skipUndo) {
+      this.backup = document.createElement('canvas');
+      this.backup.width = target.width;
+      this.backup.height = target.height;
+      this.backup.getContext('2d')!.drawImage(target, 0, 0);
+    }
     if (!opts.erase) {
       this.buffer = document.createElement('canvas');
       this.buffer.width = target.width;
@@ -210,7 +214,7 @@ export class Stroke {
       ctx.drawImage(this.buffer, 0, 0);
       ctx.restore();
     }
-    if (!this.dirty) return null;
+    if (!this.dirty || !this.backup) return null;
     const rect = clampRect({ x: this.dirty.x0, y: this.dirty.y0, w: this.dirty.x1 - this.dirty.x0, h: this.dirty.y1 - this.dirty.y0 }, target.width, target.height);
     if (!rect) return null;
     return snapshotPatch(this.layerId, this.backup, target, rect);
@@ -218,6 +222,7 @@ export class Stroke {
 
   cancel() {
     if (this.sprayTimer) clearInterval(this.sprayTimer);
+    if (!this.backup) return;
     const ctx = ctxOf(this.target);
     ctx.clearRect(0, 0, this.target.width, this.target.height);
     ctx.drawImage(this.backup, 0, 0);

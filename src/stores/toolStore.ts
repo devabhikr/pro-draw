@@ -1,5 +1,6 @@
 import { createStore } from 'zustand/vanilla';
-import type { Anchor, Paint, StrokeStyle, Vec2 } from '@/types/document';
+import type { Anchor, Paint, RevealBrush, StrokeStyle, Vec2 } from '@/types/document';
+import { DEFAULT_REVEAL_BRUSH } from '@/engine/animation/reveal';
 import type { Rect } from '@/engine/bezier/cubic';
 import type { ShapeKind } from '@/engine/paths/primitives';
 import { BRUSH_PRESETS, type BrushKind, type BrushSettings } from '@/engine/brushes/brushEngine';
@@ -14,6 +15,7 @@ export type ToolId =
   | 'pencil'
   | 'brush'
   | 'eraser'
+  | 'reveal'
   | 'shape'
   | 'fill'
   | 'gradient'
@@ -54,6 +56,11 @@ export interface ToolState {
   brushPresets: Partial<Record<BrushKind, BrushToolSettings>>;
   /** Paint bucket: colour tolerance (0..255) and whether to sample all visible layers. */
   bucket: { tolerance: number; sampleAll: boolean; gap: number };
+  /** Reveal tool brush (snapshotted into each recorded reveal stroke). */
+  revealBrush: RevealBrush;
+  /** Show the artwork faintly through the reveal cover while editing. */
+  revealGhost: boolean;
+  setRevealBrush(patch: Partial<RevealBrush>): void;
   interaction: Interaction;
   setBrush(tool: 'pencil' | 'brush' | 'eraser', patch: Partial<BrushToolSettings>): void;
   setActive(id: ToolId): void;
@@ -86,6 +93,11 @@ export const toolStore = createStore<ToolState>((set, get) => ({
   brushes: { pencil: { ...BRUSH_PRESETS.pencil }, brush: { ...BRUSH_PRESETS.brush }, eraser: { ...BRUSH_PRESETS.eraser } },
   brushPresets: {},
   bucket: { tolerance: 32, sampleAll: true, gap: 1 },
+  revealBrush: { ...DEFAULT_REVEAL_BRUSH },
+  revealGhost: true,
+  setRevealBrush(patch) {
+    set({ revealBrush: { ...get().revealBrush, ...patch } });
+  },
   interaction: emptyInteraction,
   setBrush(tool, patch) {
     const cur = get().brushes[tool];

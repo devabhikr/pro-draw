@@ -1235,3 +1235,42 @@ kbd {
     display: none;
   }
 }
+
+/* Reveal tool */
+.tool-sep-v {
+  width: 1px;
+  height: 18px;
+  background: var(--border, #333);
+  flex: none;
+}
+.tool-options .color-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-dim, #aaa);
+}
+.tool-options .color-field input[type='color'] {
+  width: 26px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border, #333);
+  background: none;
+  border-radius: 4px;
+}
+.tl-track-lane .reveal-block {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  min-width: 2px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #7aa7ff, #4d7be0);
+  opacity: 0.85;
+}
+.tl-track-lane .reveal-block.done {
+  opacity: 0.45;
+}
+.tool-options .muted.small {
+  white-space: nowrap;
+  flex: none;
+}

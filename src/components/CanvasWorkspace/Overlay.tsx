@@ -213,7 +213,7 @@ function Transient({ view }: { view: Matrix }) {
 function BrushCursor({ view }: { view: Matrix }) {
   const tool = useTool((s) => s.active);
   const pos = useTool((s) => s.interaction.brushCursor);
-  const size = useTool((s) => (tool === 'pencil' || tool === 'brush' || tool === 'eraser' ? s.brushes[tool].size : 0));
+  const size = useTool((s) => (tool === 'pencil' || tool === 'brush' || tool === 'eraser' ? s.brushes[tool].size : tool === 'reveal' ? s.revealBrush.size : 0));
   if (!pos || !size) return null;
   const p = sp(view, pos);
   const r = Math.max(1.5, (size * view[0]) / 2);

@@ -6,8 +6,9 @@
  */
 import { memo, useEffect, useRef } from 'react';
 import type { Paint } from '@/types/document';
-import { useDocument, useTool } from '@/stores/hooks';
+import { useAnimation, useDocument, useTool } from '@/stores/hooks';
 import { getSurface } from '@/engine/raster/surfaces';
+import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { toSvgPathData } from '@/engine/paths/pathOps';
 import { paintRef, paintServerId } from '@/engine/rendering/paint';
@@ -97,8 +98,44 @@ const RasterLayerView = memo(function RasterLayerView({ id, width, height }: { i
   );
 });
 
+/**
+ * Reveal cover: shows the live cover while editing, and the replayed cover
+ * (from the recorded strokes) when the timeline is playing or scrubbed.
+ */
+const RevealCoverView = memo(function RevealCoverView({ id, width, height }: { id: string; width: number; height: number }) {
+  const layer = useDocument((s) => s.doc.layers[id]);
+  const time = useAnimation((s) => s.time);
+  const playing = useAnimation((s) => s.playing);
+  const ghost = useTool((s) => s.revealGhost && s.active === 'reveal');
+  const host = useRef<HTMLDivElement>(null);
+  const reveal = isRevealCover(layer) ? layer.reveal : null;
+  const replay = !!reveal && reveal.strokes.length > 0 && (playing || time > 0);
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    const c = replay ? revealPlayerFor(id, width, height).canvas : getSurface(id, width, height);
+    c.classList.add('layer-canvas');
+    el.prepend(c);
+    return () => c.remove();
+  }, [id, width, height, replay]);
+  useEffect(() => {
+    if (replay && reveal) revealPlayerFor(id, width, height).renderAt(reveal, time, width, height);
+  }, [replay, reveal, time, id, width, height]);
+  if (!layer) return null;
+  return (
+    <div
+      ref={host}
+      className="layer-raster"
+      data-layer={id}
+      data-reveal={replay ? 'replay' : 'live'}
+      style={{ opacity: layer.opacity * (ghost && !replay ? 0.55 : 1), display: layer.visible ? undefined : 'none' }}
+    />
+  );
+});
+
 const LayerView = memo(function LayerView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
+  if (layer && layer.type === 'mask') return <RevealCoverView id={id} width={width} height={height} />;
   if (layer && (layer.type === 'raster' || layer.type === 'reference')) return <RasterLayerView id={id} width={width} height={height} />;
   if (!layer || layer.type !== 'vector') return null;
   return (
