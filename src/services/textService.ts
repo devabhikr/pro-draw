@@ -66,10 +66,11 @@ export async function addTextShapes(o: TextOptions, at: Vec2, layerId: Id): Prom
   const scale = Math.max(1, Math.min(6, 220 / o.size));
   const r = rasterize(o, scale);
   const img = r.canvas.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, r.width, r.height);
-  const shapes = await runTrace(
+  const result = await runTrace(
     { image: img, place: { scale: 1 / scale, offset: { x: at.x - r.pad / scale, y: at.y - r.pad / scale } } },
     { ...DEFAULT_TRACE, mode: 'shapes', threshold: 128, levels: 1, noise: Math.max(4, scale * scale * 2), smoothing: 0.35, detail: 0.75, cornerAngle: 60 },
   );
+  const shapes = result?.fills;
   if (!shapes?.length) throw new Error('No letters could be drawn with this font.');
   const label = o.text.replace(/\s+/g, ' ').trim().slice(0, 24);
   const objects: PathObject[] = shapes.map((s, i) => ({

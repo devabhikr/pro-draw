@@ -13,10 +13,12 @@ import {
 } from "@/engine/trace/trace";
 import { toSvgPathData } from "@/engine/paths/pathOps";
 import {
+  addCartoonTrace,
   addTracedShapes,
   runTrace,
   traceSource,
   type TraceOutput,
+  type TraceResult,
   type TraceSource,
 } from "@/services/traceService";
 import { ColorField, Select, Slider } from "../common/Fields";
@@ -25,6 +27,13 @@ import * as cmd from "@/app/commands";
 
 const shapeData = (s: TracedShape) =>
   toSvgPathData({ anchors: s.outer, closed: true, holes: s.holes });
+
+const MODES: { mode: TraceOptions["mode"]; label: string; title: string; patch: Partial<TraceOptions> }[] = [
+  { mode: "cartoon", label: "Cartoon", title: "Black outlines become smooth lines, areas become colours. Best for clean cartoons and colouring pages.", patch: { threshold: 90, colors: 12 } },
+  { mode: "colors", label: "Colours", title: "One shape per colour area: for pictures without outlines", patch: { colors: 8 } },
+  { mode: "shapes", label: "Line art", title: "Dark areas become shapes", patch: { threshold: 128 } },
+  { mode: "edges", label: "Edges", title: "Edges of the picture", patch: { threshold: 40, levels: 1 } },
+];
 
 export function TraceDialog() {
   const layerId = useSelection((s) => s.activeLayerId);
@@ -37,7 +46,10 @@ export function TraceDialog() {
   });
   const [hideSource, setHideSource] = useState(true);
   const [animate, setAnimate] = useState(true);
-  const [shapes, setShapes] = useState<TracedShape[] | null>(null);
+  const [result, setResult] = useState<TraceResult | null>(null);
+  const shapes = result?.fills ?? null;
+  const lines = result?.lines ?? [];
+  const cartoon = opts.mode === "cartoon";
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +68,7 @@ export function TraceDialog() {
       runTrace(src, opts, (f) => alive && setProgress(f))
         .then((r) => {
           if (!alive || !r) return;
-          setShapes(r);
+          setResult(r);
           setBusy(false);
         })
         .catch((e) => {
@@ -72,10 +84,11 @@ export function TraceDialog() {
   }, [src, opts]);
 
   const nodes =
-    shapes?.reduce(
+    (shapes?.reduce(
       (n, s) => n + s.outer.length + s.holes.reduce((m, h) => m + h.length, 0),
       0,
-    ) ?? 0;
+    ) ?? 0) + lines.reduce((n, l) => n + l.anchors.length, 0);
+  const count = (shapes?.length ?? 0) + lines.length;
   const view = src
     ? {
         x: src.place.offset.x,
@@ -86,7 +99,17 @@ export function TraceDialog() {
     : null;
 
   const create = () => {
-    if (!shapes?.length || !layerId) return;
+    if (!result || !count || !layerId) return;
+    if (cartoon) {
+      addCartoonTrace(layerId, result, hideSource, animate ? (d, ids) => cmd.withCartoonAnim(d, ids.lines, ids.colours) : undefined);
+      toast(
+        `Created ${lines.length} lines and ${shapes?.length ?? 0} colour shapes on two layers (Lines on top, Colours below).${animate ? " Press Play: lines draw first, then the colours." : ""}`,
+        "success",
+      );
+      closeDialog();
+      return;
+    }
+    if (!shapes?.length) return;
     // One undo step: shapes, hidden source and (optionally) the animation.
     const newLayer = addTracedShapes(layerId, shapes, out, hideSource, animate ? (d, id) => cmd.withDrawAnim(d, id) : undefined);
     toast(
@@ -108,12 +131,12 @@ export function TraceDialog() {
           <button
             type="button"
             className="btn primary"
-            disabled={busy || !shapes?.length}
+            disabled={busy || !count}
             onClick={create}
           >
             {busy
               ? `Tracing… ${Math.round(progress * 100)}%`
-              : `Create ${shapes?.length ?? 0} shapes`}
+              : `Create ${count} shapes`}
           </button>
         </>
       }
@@ -135,7 +158,21 @@ export function TraceDialog() {
                   height={view.h}
                   fill="#fff"
                 />
-                {shapes?.map((s, i) => (
+                {cartoon && shapes?.map((s, i) => (
+                  <path key={i} d={shapeData(s)} fill={s.color} />
+                ))}
+                {cartoon && lines.map((l, i) => (
+                  <path
+                    key={`l${i}`}
+                    d={toSvgPathData({ anchors: l.anchors, closed: l.closed })}
+                    fill="none"
+                    stroke={l.color}
+                    strokeWidth={l.width}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                ))}
+                {!cartoon && shapes?.map((s, i) => (
                   <path
                     key={i}
                     d={shapeData(s)}
@@ -164,36 +201,38 @@ export function TraceDialog() {
                 ? "Tracing…"
                 : error
                   ? ""
-                  : `${shapes?.length ?? 0} shapes · ${nodes} nodes`}
+                  : cartoon
+                    ? `${lines.length} lines · ${shapes?.length ?? 0} colours · ${nodes} nodes`
+                    : `${shapes?.length ?? 0} shapes · ${nodes} nodes`}
             </div>
           </div>
           <div className="trace-controls">
             <div className="seg wide">
-              <button
-                type="button"
-                className={opts.mode === "colors" ? "active" : ""}
-                onClick={() => set({ mode: "colors" })}
-                title="One shape per colour area: best for coloured pictures"
-              >
-                Colours
-              </button>
-              <button
-                type="button"
-                className={opts.mode === "shapes" ? "active" : ""}
-                onClick={() => set({ mode: "shapes", threshold: 128 })}
-                title="Dark areas become shapes: best for black line art"
-              >
-                Line art
-              </button>
-              <button
-                type="button"
-                className={opts.mode === "edges" ? "active" : ""}
-                onClick={() => set({ mode: "edges", threshold: 40, levels: 1 })}
-              >
-                Edges
-              </button>
+              {MODES.map((m) => (
+                <button
+                  key={m.mode}
+                  type="button"
+                  className={opts.mode === m.mode ? "active" : ""}
+                  onClick={() => set({ mode: m.mode, ...m.patch })}
+                  title={m.title}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
-            {opts.mode === "colors" ? (
+            {cartoon && (
+              <p className="note">Lines go on a Lines layer and colours on a Colours layer below it. The lines draw first, then each area is coloured in.</p>
+            )}
+            {cartoon && (
+              <Slider
+                label="Line darkness"
+                min={20}
+                max={200}
+                value={opts.threshold}
+                onChange={(v) => set({ threshold: v })}
+              />
+            )}
+            {opts.mode === "colors" || cartoon ? (
               <Slider
                 label="Colours"
                 min={2}
@@ -251,7 +290,7 @@ export function TraceDialog() {
               value={opts.cornerAngle}
               onChange={(v) => set({ cornerAngle: v })}
             />
-            {opts.mode !== "colors" && (
+            {(opts.mode === "shapes" || opts.mode === "edges") && (
               <label className="check">
                 <input
                   type="checkbox"
@@ -261,6 +300,7 @@ export function TraceDialog() {
                 Invert (trace light areas)
               </label>
             )}
+            {!cartoon && (<>
             <Select
               label="Colour"
               value={out.colorMode}
@@ -287,6 +327,7 @@ export function TraceDialog() {
               />{" "}
               Outlines only (no fill)
             </label>
+            </>)}
             <label className="check">
               <input
                 type="checkbox"

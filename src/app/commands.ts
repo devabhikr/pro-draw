@@ -588,7 +588,7 @@ const growTimeline = (d: ProjectDocument): ProjectDocument => {
 
 // ---------------------------------------------------------------- draw & colour animation
 /** Turns on the auto "draw the lines, then colour in" animation for a vector layer. */
-export function enableDrawAnim(layerId: Id, preset: DrawOrderPreset = 'top-bottom') {
+export function enableDrawAnim(layerId: Id, preset: DrawOrderPreset = 'smart') {
   const d = doc();
   const l = d.layers[layerId];
   if (!l || l.type !== 'vector') {
@@ -603,9 +603,53 @@ export function enableDrawAnim(layerId: Id, preset: DrawOrderPreset = 'top-botto
 }
 
 /** Document with the draw & colour animation turned on for a vector layer (timeline grown to fit). */
-export function withDrawAnim(d: ProjectDocument, layerId: Id, preset: DrawOrderPreset = 'top-bottom'): ProjectDocument {
+export function withDrawAnim(d: ProjectDocument, layerId: Id, preset: DrawOrderPreset = 'smart', patch: Partial<DrawAnimation> = {}): ProjectDocument {
   const order = orderByPreset(d, d.layers[layerId].objectIds, preset);
-  return growTimeline(updateLayer(d, layerId, { drawAnim: { ...DEFAULT_DRAW_ANIM, order, orderPreset: preset } }));
+  return growTimeline(updateLayer(d, layerId, { drawAnim: { ...DEFAULT_DRAW_ANIM, order, orderPreset: preset, ...patch } }));
+}
+
+/**
+ * Animation for a cartoon trace: the Lines layer draws itself first (pencil, no palette),
+ * then the Colours layer only colours in (brush and palette), starting when the lines are done.
+ */
+export function withCartoonAnim(d: ProjectDocument, lines: Id | null, colours: Id | null): ProjectDocument {
+  let x = d;
+  if (lines) x = withDrawAnim(x, lines, 'smart', { palette: false, pencil: true, keepLines: true, minDraw: 0.3, gap: 0.1 });
+  if (colours) x = withDrawAnim(x, colours, 'smart', { colourOnly: true, startAfter: lines, startAt: lines ? 0.4 : 0.5, pencil: false, keepLines: false, palette: true, pickDuration: 0.6, fillDuration: 0.9, gap: 0.1 });
+  return x;
+}
+
+/** Starts "click shapes in order": the next clicks on this layer's shapes set the drawing order. */
+export function startOrderPick(layerId: Id) {
+  if (!hasDrawAnim(doc().layers[layerId])) return;
+  selectionStore.getState().clear();
+  uiStore.setState({ orderPick: { layerId, picked: [] } });
+  toast('Click the shapes in the order they should be drawn. Press Esc or Done to finish.', 'info');
+}
+
+export function endOrderPick() {
+  const p = uiStore.getState().orderPick;
+  uiStore.setState({ orderPick: null });
+  if (p?.picked.length) toast(`Order set: ${p.picked.length} shape${p.picked.length === 1 ? '' : 's'} first, the rest keep their order.`, 'success');
+}
+
+/** In pick mode: the clicked shape becomes the next one drawn. Clicking it again takes it back out. */
+export function pickInOrder(objectId: Id) {
+  const p = uiStore.getState().orderPick;
+  const d = doc();
+  const l = p ? d.layers[p.layerId] : undefined;
+  if (!p || !hasDrawAnim(l) || d.objects[objectId]?.layerId !== l.id) return;
+  const picked = p.picked.includes(objectId) ? p.picked.filter((id) => id !== objectId) : [...p.picked, objectId];
+  uiStore.setState({ orderPick: { ...p, picked } });
+  const rest = drawOrder(d, l).filter((id) => !picked.includes(id));
+  apply('Pick drawing order', (x) => updateLayer(x, l.id, { drawAnim: { ...l.drawAnim, order: [...picked, ...rest], orderPreset: 'custom' } }));
+}
+
+/** Sets the whole drawing order of a layer (becomes a custom order). */
+export function setDrawOrder(layerId: Id, order: Id[]) {
+  const l = doc().layers[layerId];
+  if (!hasDrawAnim(l)) return;
+  apply('Change drawing order', (x) => updateLayer(x, layerId, { drawAnim: { ...l.drawAnim, order, orderPreset: 'custom' } }));
 }
 
 export function removeDrawAnim(layerId: Id) {
