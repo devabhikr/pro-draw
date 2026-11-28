@@ -18,12 +18,14 @@ export interface CompositeOptions {
   canvas?: HTMLCanvasElement;
   /** Render reveal covers and draw & colour animations as they look at this timeline time (seconds). */
   time?: number;
+  /** Don't keep the rendered vector image in the cache (video frames are each used once). */
+  noCache?: boolean;
 }
 
 const imageCache = new Map<string, HTMLImageElement>();
 
-async function svgImage(svg: string): Promise<HTMLImageElement> {
-  const cached = imageCache.get(svg);
+async function svgImage(svg: string, cache = true): Promise<HTMLImageElement> {
+  const cached = cache ? imageCache.get(svg) : undefined;
   if (cached) return cached;
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
@@ -34,8 +36,10 @@ async function svgImage(svg: string): Promise<HTMLImageElement> {
       img.src = url;
     });
     await img.decode().catch(() => undefined);
-    if (imageCache.size > 24) imageCache.clear();
-    imageCache.set(svg, img);
+    if (cache) {
+      if (imageCache.size > 24) imageCache.clear();
+      imageCache.set(svg, img);
+    }
     return img;
   } finally {
     // Keep the URL alive until decoded; the decoded image no longer needs it.
@@ -66,7 +70,7 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
     if (!batch.length) return;
     const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time });
     batch = [];
-    ctx.drawImage(await svgImage(svg), 0, 0, W, H);
+    ctx.drawImage(await svgImage(svg, !opts.noCache), 0, 0, W, H);
   };
 
   for (const lid of doc.layerOrder) {

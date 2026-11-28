@@ -188,7 +188,7 @@ export function Timeline() {
         <button type="button" className="btn small" disabled title="Keyframes arrive in Phase 8">
           <Icon name="keyframe" size={13} /> Add keyframe
         </button>
-        <button type="button" className="btn small" disabled title="Animation export (WebM) arrives in Phase 8">
+        <button type="button" className="btn small primary" onClick={() => cmd.openDialog('export-video')} title="Export the animation as a WebM video (720p, 1080p or 4K)">
           Export video
         </button>
       </div>

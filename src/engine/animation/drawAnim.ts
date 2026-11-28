@@ -255,11 +255,25 @@ interface PaletteLayout {
 /** On-screen colour palette: one paint well per colour used, in the order they are first painted. */
 function paletteFor(doc: ProjectDocument, items: DrawItem[]): PaletteLayout {
   const colors: string[] = [];
+  // Near-identical colours share one paint well.
+  const alias = new Map<string, string>();
+  const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) || 0);
+  const near = (a: string, b: string) => {
+    const x = rgb(a);
+    const y = rgb(b);
+    return (x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2 < 28 * 28;
+  };
   for (const it of [...items].sort((a, b) => a.fillStart - b.fillStart)) {
     const o = doc.objects[it.objectId];
     if (!o || it.fillEnd <= it.fillStart) continue;
     const c = fillColor(o).toLowerCase();
-    if (!colors.includes(c)) colors.push(c);
+    if (alias.has(c)) continue;
+    const same = colors.find((x) => near(x, c));
+    if (same) alias.set(c, same);
+    else {
+      colors.push(c);
+      alias.set(c, c);
+    }
   }
   const { width: W, height: H } = doc.canvas;
   const n = Math.max(1, colors.length);
@@ -271,12 +285,13 @@ function paletteFor(doc: ProjectDocument, items: DrawItem[]): PaletteLayout {
   const y0 = H - trayH - r * 0.6;
   const pos = new Map<string, Vec2>();
   colors.forEach((c, i) => pos.set(c, { x: x0 + r * 0.4 + gapX * (i + 0.5), y: y0 + trayH / 2 }));
+  for (const [c, to] of alias) pos.set(c, pos.get(to)!);
   const markup = (active: string | null) =>
     `<g class="palette" pointer-events="none"><rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${trayW.toFixed(1)}" height="${trayH.toFixed(1)}" rx="${(r * 0.9).toFixed(1)}" fill="#ffffff" stroke="#d6d8e0" stroke-width="${(r * 0.12).toFixed(2)}"/>` +
     colors
       .map((c) => {
         const p = pos.get(c)!;
-        const on = c === active;
+        const on = !!active && alias.get(active) === c;
         return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(on ? r * 1.12 : r).toFixed(1)}" fill="${c}" stroke="${on ? '#1d1d24' : '#00000026'}" stroke-width="${(r * (on ? 0.14 : 0.08)).toFixed(2)}"/>`;
       })
       .join('') +
