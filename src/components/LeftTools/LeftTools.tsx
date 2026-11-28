@@ -45,7 +45,7 @@ export function LeftTools() {
     <nav className="left-tools" aria-label="Tools">
       {TOOL_ORDER.map(({ id, key }, i) => {
         const t = TOOLS[id];
-        const sep = i === 4 || i === 7 || i === 11;
+        const sep = i === 4 || i === 8 || i === 12;
         return (
           <div key={id} className="tool-slot">
             {sep && <div className="tool-sep" />}

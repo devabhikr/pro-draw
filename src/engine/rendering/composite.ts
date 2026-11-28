@@ -6,6 +6,7 @@
 import type { ProjectDocument } from '@/types/document';
 import { documentToSvg } from './paint';
 import { peekSurface } from '../raster/surfaces';
+import { isRevealCover, revealPlayerFor } from '../animation/reveal';
 
 export interface CompositeOptions {
   scale?: number;
@@ -15,6 +16,8 @@ export interface CompositeOptions {
   /** Hook to draw extra content per layer (mask layers / reveal in Phase 6). */
   drawLayer?: (ctx: CanvasRenderingContext2D, layerId: string) => boolean;
   canvas?: HTMLCanvasElement;
+  /** Render reveal covers as they look at this timeline time (seconds) instead of their live state. */
+  time?: number;
 }
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -75,7 +78,14 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
     }
     await flush();
     if (opts.drawLayer?.(ctx, lid)) continue;
-    const surface = peekSurface(lid);
+    const surface =
+      opts.time !== undefined && isRevealCover(l) && l.reveal.strokes.length
+        ? (() => {
+            const p = revealPlayerFor(`export:${lid}`, doc.canvas.width, doc.canvas.height);
+            p.renderAt(l.reveal, opts.time!, doc.canvas.width, doc.canvas.height);
+            return p.canvas;
+          })()
+        : peekSurface(lid);
     if (!surface) continue;
     ctx.save();
     ctx.globalAlpha = l.opacity;

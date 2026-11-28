@@ -1,7 +1,8 @@
 /**
  * Bottom timeline: transport (play/pause/stop/frame step), FPS + duration,
  * a scrubbable ruler with a live playhead, and per-object tracks.
- * Keyframe editing and animation export arrive in Phase 8.
+ * Reveal covers show their recorded strokes as blocks. Keyframe editing and
+ * animation export arrive in Phase 8.
  */
 import { useRef } from 'react';
 import { useAnimation, useDocument } from '@/stores/hooks';
@@ -10,6 +11,28 @@ import { animationStore } from '@/stores/animationStore';
 import { pause, play, seek, stepFrame, stop } from '@/engine/animation/playback';
 import { IconButton, NumberField, Select } from '../common/Fields';
 import { Icon } from '../common/Icon';
+import { isRevealCover, revealSchedule } from '@/engine/animation/reveal';
+import type { Layer } from '@/types/document';
+import * as cmd from '@/app/commands';
+
+/** Recorded reveal strokes as blocks on the cover layer's lane. */
+function RevealBlocks({ layer, duration, time }: { layer: Layer; duration: number; time: number }) {
+  if (!isRevealCover(layer)) return null;
+  const { strokes } = revealSchedule(layer.reveal);
+  if (!strokes.length) return <span className="lane-empty">Reveal cover: no strokes recorded yet (Reveal tool, R)</span>;
+  return (
+    <>
+      {strokes.map((s) => (
+        <div
+          key={s.index}
+          className={`reveal-block ${time >= s.end ? 'done' : ''}`}
+          title={`Reveal stroke ${s.index + 1}: ${s.start.toFixed(2)}s – ${s.end.toFixed(2)}s`}
+          style={{ left: `${(s.start / duration) * 100}%`, width: `${((s.end - s.start) / duration) * 100}%` }}
+        />
+      ))}
+    </>
+  );
+}
 
 const fmt = (t: number, fps: number) => {
   const m = Math.floor(t / 60);
@@ -78,7 +101,7 @@ function Tracks({ duration }: { duration: number }) {
             </div>
             <div className="tl-track-lane">
               <div className="playhead-line" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }} />
-              {n === 0 && <span className="lane-empty">No keyframes</span>}
+              {isRevealCover(l) ? <RevealBlocks layer={l} duration={duration} time={time} /> : n === 0 && <span className="lane-empty">No keyframes</span>}
             </div>
           </div>
         );
@@ -130,6 +153,9 @@ export function Timeline() {
           onChange={(v) => setTimeline({ fps: Number(v) as 24 | 30 | 60 })}
         />
         <NumberField label="Duration" value={duration} min={1} max={3600} suffix="s" precision={1} onChange={(v) => setTimeline({ duration: v })} />
+        <button type="button" className="btn small" onClick={cmd.fitTimelineToReveal} title="Set the duration to the length of the recorded reveal">
+          <Icon name="reveal" size={13} /> Fit to reveal
+        </button>
         <button type="button" className="btn small" disabled title="Keyframes arrive in Phase 8">
           <Icon name="keyframe" size={13} /> Add keyframe
         </button>

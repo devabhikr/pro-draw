@@ -32,6 +32,9 @@ import { uid } from '@/utils/id';
 import { clearAllSurfaces, copySurface, getSurface, loadSurfaceFromBlob, notifySurface, onSurfaceChange, peekSurface, surfaceToBlob } from '@/engine/raster/surfaces';
 import { beginSurfaceEdit } from '@/engine/brushes/brushEngine';
 import { renderComposite } from '@/engine/rendering/composite';
+import { isRevealCover, renderFullCover, revealTotal } from '@/engine/animation/reveal';
+import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
+import type { RevealData } from '@/types/document';
 
 const doc = () => documentStore.getState().doc;
 const sel = () => selectionStore.getState();
@@ -78,7 +81,8 @@ export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, stri
       if (src) {
         const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src;
         await loadSurfaceFromBlob(lid, blob, d.canvas.width, d.canvas.height);
-      } else getSurface(lid, d.canvas.width, d.canvas.height);
+      } else if (isRevealCover(l)) renderFullCover(getSurface(lid, d.canvas.width, d.canvas.height), l.reveal);
+      else getSurface(lid, d.canvas.width, d.canvas.height);
     } catch (e) {
       toast(`Could not load pixels for layer "${l.name}": ${(e as Error).message}`, 'error');
     }
@@ -358,7 +362,7 @@ export function duplicateLayer(id: Id) {
     return r.doc;
   });
   const d = doc();
-  if (d.layers[id]?.type === 'raster') copySurface(id, nid, d.canvas.width, d.canvas.height);
+  if (d.layers[id] && d.layers[id].type !== 'vector') copySurface(id, nid, d.canvas.width, d.canvas.height);
   sel().setActiveLayer(nid);
 }
 
@@ -429,6 +433,10 @@ export async function mergeDown() {
     toast('Unlock both layers to merge them.', 'warning');
     return;
   }
+  if (top.type === 'mask' || below.type === 'mask') {
+    toast('Reveal covers stay separate so the reveal animation remains editable.', 'info');
+    return;
+  }
   if (below.type === 'vector' && top.type === 'vector') {
     apply('Merge layers', (x) => removeLayer(moveObjectsToLayer(x, top.objectIds, below.id), top.id));
     sel().setActiveLayer(below.id);
@@ -475,4 +483,57 @@ export function moveSelectionToActiveLayer() {
     return;
   }
   if (ids.length) apply(`Move to ${target.name}`, (x) => moveObjectsToLayer(x, ids, target.id));
+}
+
+// ---------------------------------------------------------------- reveal animation
+export function addRevealCover() {
+  addCover();
+  toolStore.getState().setActive('reveal');
+}
+
+/** Clears every recorded stroke and restores the full cover (undoable). */
+export function resetReveal(id: Id) {
+  const d = doc();
+  const l = d.layers[id];
+  if (!isRevealCover(l)) return;
+  const target = getSurface(id, d.canvas.width, d.canvas.height);
+  const finish = beginSurfaceEdit(target, id);
+  const next = { ...l.reveal, strokes: [] };
+  renderFullCover(target, next);
+  notifySurface(id);
+  const patch = finish();
+  documentStore.getState().pushRaster('Reset reveal', patch ? [patch] : [], (x) => updateLayer(x, id, { reveal: next }));
+}
+
+/** Changes the cover colour and rebuilds the cover from the recorded strokes (undoable). */
+export function setRevealCoverColor(id: Id, color: string) {
+  const d = doc();
+  const l = d.layers[id];
+  if (!isRevealCover(l) || l.reveal.coverColor === color) return;
+  const target = getSurface(id, d.canvas.width, d.canvas.height);
+  const finish = beginSurfaceEdit(target, id);
+  const next = { ...l.reveal, coverColor: color };
+  renderFullCover(target, next);
+  notifySurface(id);
+  const patch = finish();
+  documentStore.getState().pushRaster('Cover colour', patch ? [patch] : [], (x) => updateLayer(x, id, { reveal: next }));
+}
+
+/** Timing settings (speed, max pause, lead-in); coalesced while dragging a field. */
+export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' | 'maxGap' | 'leadIn'>>) {
+  liveEdit('Reveal timing', (x) => {
+    const l = x.layers[id];
+    return isRevealCover(l) ? updateLayer(x, id, { reveal: { ...l.reveal, ...patch } }) : x;
+  });
+}
+
+/** Sets the timeline duration to the end of the reveal (plus a short hold). */
+export function fitTimelineToReveal() {
+  const total = revealTotal(doc().layers);
+  if (!total) {
+    toast('Record some reveal strokes first (Reveal tool, R).', 'info');
+    return;
+  }
+  const duration = Math.max(1, Math.ceil((total + 1) * 10) / 10);
+  apply('Fit timeline to reveal', (x) => ({ ...x, timeline: { ...x.timeline, duration } }));
 }

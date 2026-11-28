@@ -1,5 +1,6 @@
 /** Context bar with options for the active tool. */
-import { usePrefs, useSelection, useTool } from '@/stores/hooks';
+import { useDocument, usePrefs, useSelection, useTool } from '@/stores/hooks';
+import { isRevealCover } from '@/engine/animation/reveal';
 import { toolStore } from '@/stores/toolStore';
 import { prefsStore } from '@/stores/prefsStore';
 import { TOOLS } from '@/engine/tools/registry';
@@ -68,6 +69,56 @@ function BrushOptions({ tool }: { tool: 'pencil' | 'brush' | 'eraser' }) {
   );
 }
 
+function RevealOptions() {
+  const b = useTool((s) => s.revealBrush);
+  const ghost = useTool((s) => s.revealGhost);
+  const activeId = useSelection((s) => s.activeLayerId);
+  const cover = useDocument((s) => {
+    const l = s.doc.layers[activeId];
+    if (isRevealCover(l)) return l;
+    const id = [...s.doc.layerOrder].reverse().find((lid) => isRevealCover(s.doc.layers[lid]));
+    return id ? s.doc.layers[id] : null;
+  });
+  const set = (patch: Partial<typeof b>) => toolStore.getState().setRevealBrush(patch);
+  const r = cover?.reveal;
+  return (
+    <>
+      <NumberField label="Size" value={b.size} min={1} max={500} precision={1} suffix="px" onChange={(v) => set({ size: v })} />
+      <NumberField label="Hardness" value={Math.round(b.hardness * 100)} min={0} max={100} precision={0} suffix="%" onChange={(v) => set({ hardness: v / 100 })} />
+      <NumberField label="Strength" value={Math.round(b.opacity * 100)} min={1} max={100} precision={0} suffix="%" onChange={(v) => set({ opacity: v / 100 })} title="How much each pass removes the cover" />
+      <NumberField label="Smooth" value={Math.round(b.smoothing * 100)} min={0} max={100} precision={0} suffix="%" onChange={(v) => set({ smoothing: v / 100 })} />
+      <button type="button" className={`chip ${b.pressureSize ? 'active' : ''}`} title="Pen pressure controls size" onClick={() => set({ pressureSize: !b.pressureSize })}>
+        Pressure
+      </button>
+      <button type="button" className={`chip ${ghost ? 'active' : ''}`} title="Show the artwork faintly through the cover while using this tool" onClick={() => toolStore.setState({ revealGhost: !ghost })}>
+        See through
+      </button>
+      {cover && r ? (
+        <>
+          <span className="tool-sep-v" />
+          <label className="field color-field" title="Cover colour">
+            <span>Cover</span>
+            <input type="color" value={r.coverColor} onChange={(e) => cmd.setRevealCoverColor(cover.id, e.target.value)} />
+          </label>
+          <NumberField label="Speed" value={r.speed} min={0.1} max={10} step={0.1} precision={1} suffix="×" onChange={(v) => cmd.setRevealTiming(cover.id, { speed: v })} title="Playback speed of the recorded strokes" />
+          <NumberField label="Max pause" value={r.maxGap} min={0} max={5} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setRevealTiming(cover.id, { maxGap: v })} title="Longest pause kept between strokes" />
+          <span className="muted small">{r.strokes.length} stroke{r.strokes.length === 1 ? '' : 's'}</span>
+          <button type="button" className="btn small" onClick={cmd.fitTimelineToReveal} title="Set the timeline duration to the length of the reveal">
+            Fit timeline
+          </button>
+          <button type="button" className="btn small" disabled={!r.strokes.length} onClick={() => cmd.resetReveal(cover.id)} title="Delete all recorded strokes and restore the cover (undoable)">
+            Reset
+          </button>
+        </>
+      ) : (
+        <button type="button" className="btn small" onClick={cmd.addRevealCover}>
+          Add reveal cover
+        </button>
+      )}
+    </>
+  );
+}
+
 function BucketOptions() {
   const bucket = useTool((s) => s.bucket);
   const set = (patch: Partial<typeof bucket>) => toolStore.setState({ bucket: { ...toolStore.getState().bucket, ...patch } });
@@ -129,6 +180,7 @@ export function ToolOptions() {
       {active === 'node' && <NodeOptions />}
       {(active === 'pencil' || active === 'brush' || active === 'eraser') && <BrushOptions tool={active} />}
       {active === 'fill' && <BucketOptions />}
+      {active === 'reveal' && <RevealOptions />}
       <span className="tool-hint" title={tool.hint}>
         {status || tool.hint}
       </span>

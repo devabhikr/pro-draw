@@ -47,6 +47,8 @@ const P: Record<string, string> = {
   swap: 'M7 4L3 8l4 4M3 8h13M17 12l4 4-4 4M21 16H8',
   vector: 'M5 19L19 5M5 16a3 3 0 1 1 0 6M19 2a3 3 0 1 1 0 6',
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
+  reveal: 'M4 4h16v16H4zM4 14c4-1 6-6 10-6M9 20c2-5 6-8 11-9',
+  speed: 'M5 17a8 8 0 1 1 14 0M12 13l4-4',
   keyframe: 'M12 4l6 8-6 8-6-8z',
   grid: 'M4 4h16v16H4zM4 10h16M4 16h16M10 4v16M16 4v16',
   ruler: 'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',

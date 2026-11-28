@@ -111,6 +111,40 @@ export interface Layer {
   assetId?: Id | null;
   /** Mask layers: the layers this mask reveals (Phase 6). */
   maskTargets?: Id[];
+  /** Reveal cover layers: cover colour and the recorded reveal strokes. */
+  reveal?: RevealData;
+}
+
+/** Brush settings captured with each reveal stroke so replay is exact. */
+export interface RevealBrush {
+  size: number;
+  hardness: number;
+  opacity: number;
+  flow: number;
+  smoothing: number;
+  spacing: number;
+  pressureSize: boolean;
+}
+
+export interface RevealStroke {
+  id: Id;
+  brush: RevealBrush;
+  usePressure: boolean;
+  /** Flattened [x, y, pressure, tMs, …] relative to the stroke start. */
+  points: number[];
+  /** Idle time before this stroke while recording (ms), capped when replaying. */
+  pauseBefore: number;
+}
+
+export interface RevealData {
+  coverColor: string;
+  strokes: RevealStroke[];
+  /** Playback speed multiplier for the recorded strokes. */
+  speed: number;
+  /** Maximum pause between strokes during playback (seconds). */
+  maxGap: number;
+  /** Delay before the first stroke (seconds). */
+  leadIn: number;
 }
 
 export interface CanvasSettings {

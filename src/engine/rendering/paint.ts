@@ -75,7 +75,7 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   for (const lid of doc.layerOrder) {
     const l = doc.layers[lid];
     if (!l || !l.visible || (opts.layerIds && !opts.layerIds.has(lid))) continue;
-    if (l.type === 'raster' || l.type === 'reference') {
+    if (l.type === 'raster' || l.type === 'reference' || l.type === 'mask') {
       const c = opts.embedRaster ? peekSurface(lid) : null;
       if (c) parts.push(`<image id="${esc(l.id)}" data-name="${esc(l.name)}" width="${width}" height="${height}"${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''} href="${c.toDataURL('image/png')}"/>`);
       continue;
