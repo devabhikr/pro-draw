@@ -145,7 +145,12 @@ export interface DrawAnimation {
   fillDuration: number;
   /** Pause between shapes, seconds. */
   gap: number;
-  fillStyle: 'wipe' | 'fade';
+  /** brush: painted in with back-and-forth brush strokes; wipe: left-to-right sweep; fade: fades in. */
+  fillStyle: 'brush' | 'wipe' | 'fade';
+  /** Show a colour palette on screen; the brush visits it to pick each colour before painting. */
+  palette?: boolean;
+  /** Seconds the brush takes to go to the palette, pick the colour and come back. */
+  pickDuration?: number;
   /** Line used while drawing shapes that have no stroke of their own. */
   lineColor: string;
   lineWidth: number;

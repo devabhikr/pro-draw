@@ -21,7 +21,7 @@ function docWithSquares(): { doc: ProjectDocument; layer: Layer; ids: string[] }
     ids.push(o.id);
     doc = addObject(doc, o);
   }
-  doc = updateLayer(doc, lid, { drawAnim: { ...DEFAULT_DRAW_ANIM, startAt: 0, drawSpeed: 400, minDraw: 0, maxDraw: 10, fillDuration: 1, gap: 0, order: orderByPreset(doc, doc.layers[lid].objectIds, 'top-bottom') } });
+  doc = updateLayer(doc, lid, { drawAnim: { ...DEFAULT_DRAW_ANIM, palette: false, fillStyle: 'wipe', pencil: false, startAt: 0, drawSpeed: 400, minDraw: 0, maxDraw: 10, fillDuration: 1, gap: 0, order: orderByPreset(doc, doc.layers[lid].objectIds, 'top-bottom') } });
   return { doc, layer: doc.layers[lid], ids };
 }
 
@@ -63,6 +63,24 @@ describe('draw & colour animation', () => {
     const end = at(10);
     expect(end).not.toMatch(/dasharray|clip-path/);
     expect((end.match(/fill="#ff0000"/g) ?? []).length).toBe(2);
-    expect(frameOf({ objectId: 'x', drawStart: 1, drawEnd: 2, fillStart: 3, fillEnd: 3 }, 3)).toEqual({ draw: 1, fill: 1 });
+    expect(frameOf({ objectId: 'x', pickStart: 3, drawStart: 1, drawEnd: 2, fillStart: 3, fillEnd: 3 }, 3)).toEqual({ draw: 1, fill: 1 });
+  });
+
+  it('visits the palette before painting each shape with brush strokes', () => {
+    const { doc, layer } = docWithSquares();
+    const l = { ...layer, drawAnim: { ...layer.drawAnim!, palette: true, pickDuration: 0.5, fillStyle: 'brush' as const, pencil: true } };
+    const { items, total } = drawSchedule(doc, l as never);
+    expect(items[0].pickStart).toBeCloseTo(2, 1);
+    expect(items[0].fillStart).toBeCloseTo(2.5, 1);
+    expect(total).toBeCloseTo(5, 1);
+    const at = (t: number) => drawLayerMarkup(doc, l as never, t, objectMarkup);
+    expect(at(0.5)).toContain('#ffb627'); // pencil while drawing lines
+    const picking = at(2.25);
+    expect(picking).toContain('class="palette"');
+    expect(picking).toContain('#8b5a2b'); // brush handle
+    const painting = at(2.9);
+    expect(painting).toMatch(/<mask id="paint-/);
+    expect(painting).toContain('#8b5a2b');
+    expect(at(20)).not.toContain('class="palette"');
   });
 });

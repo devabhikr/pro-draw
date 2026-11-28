@@ -69,7 +69,8 @@ export function DrawAnimLayerSection() {
         label="Colouring"
         value={a.fillStyle}
         options={[
-          { value: 'wipe', label: 'Colour in (sweep)' },
+          { value: 'brush', label: 'Brush strokes' },
+          { value: 'wipe', label: 'Sweep' },
           { value: 'fade', label: 'Fade in' },
         ]}
         onChange={(v) => set({ fillStyle: v })}
@@ -92,7 +93,11 @@ export function DrawAnimLayerSection() {
         <input type="checkbox" checked={a.keepLines} onChange={(e) => set({ keepLines: e.target.checked })} /> Keep lines after colouring
       </label>
       <label className="check">
-        <input type="checkbox" checked={a.pencil} onChange={(e) => set({ pencil: e.target.checked })} /> Show pencil tip while drawing
+        <input type="checkbox" checked={!!a.palette} onChange={(e) => set({ palette: e.target.checked })} /> Show colour palette (brush picks each colour)
+      </label>
+      {a.palette && <NumberField label="Pick time" value={a.pickDuration ?? 0.7} min={0.1} max={5} step={0.1} precision={1} suffix="s" onChange={(v) => set({ pickDuration: v })} title="Time for the brush to go to the palette and back" />}
+      <label className="check">
+        <input type="checkbox" checked={a.pencil} onChange={(e) => set({ pencil: e.target.checked })} /> Show pencil while drawing lines
       </label>
       <div className="row">
         <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation}>

@@ -33,26 +33,26 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   assert.ok((await page.locator('.draw-block.line').count()) === 3);
   assert.ok((await page.locator('.draw-block.fill').count()) === 3);
 
-  // Enable pencil to check it appears (it's off by default).
-  await page.click('text=Show pencil tip while drawing');
 
   const sched = await page.evaluate(() => {
     const d = window.prodraw.documentStore.getState().doc; const l = d.layers[d.layerOrder[d.layerOrder.length - 1]];
     return l.drawAnim;
   });
   const setT = async (t) => { await page.evaluate((t) => window.prodraw.animationStore.getState().setTime(t), t); await page.waitForTimeout(60); };
-  const frame = () => page.evaluate(() => { const s = document.querySelector('svg[data-draw-anim]'); return s ? { html: s.innerHTML.length, dash: (s.innerHTML.match(/stroke-dasharray/g) || []).length, clip: (s.innerHTML.match(/clip-path="url/g) || []).length, fills: (s.innerHTML.match(/fill="#(?!none)[0-9a-f]{6}"/g) || []).length, pencil: s.innerHTML.includes('#ffb627') } : null; });
+  const frame = () => page.evaluate(() => { const s = document.querySelector('svg[data-draw-anim]'); return s ? { html: s.innerHTML.length, dash: (s.innerHTML.match(/stroke-dasharray/g) || []).length, clip: (s.innerHTML.match(/clip-path="url/g) || []).length, fills: (s.innerHTML.match(/fill="#(?!none)[0-9a-f]{6}"/g) || []).length, pencil: s.innerHTML.includes('#ffb627'), brush: s.innerHTML.includes('#8b5a2b'), palette: s.innerHTML.includes('class="palette"') } : null; });
   await setT(0.01); let f = await frame(); console.log('t=0', f); assert.ok(f && f.fills === 0);
   await setT(sched.startAt + 0.2); f = await frame(); console.log('drawing first', f); assert.equal(f.dash, 1); assert.ok(f.pencil);
   await page.screenshot({ path: 'e2e/drawanim-lines.png' });
   // Find a time in the colouring phase from the schedule computed in page.
   const times = await page.evaluate(() => { const blocks = [...document.querySelectorAll('.draw-block.fill')].map((b) => b.getAttribute('title')); return blocks; });
   console.log('fill blocks', times);
-  const firstFill = parseFloat(/colour ([\d.]+)/.exec(times.sort()[0])[1]);
-  await setT(firstFill + 0.3); f = await frame(); console.log('colouring', f); assert.equal(f.dash, 0); assert.equal(f.clip, 1);
+  const firstFill = Math.min(...times.map((x) => parseFloat(/colour ([\d.]+)/.exec(x)[1])));
+  await setT(firstFill - 0.3); f = await frame(); console.log('picking', f); assert.ok(f.palette && f.brush);
+  await page.screenshot({ path: 'e2e/drawanim-pick.png' });
+  await setT(firstFill + 0.3); f = await frame(); console.log('colouring', f); assert.equal(f.dash, 1, 'brush mask stroke'); assert.ok(f.brush && f.palette);
   await page.screenshot({ path: 'e2e/drawanim-colour.png' });
   const dur = await page.evaluate(() => window.prodraw.documentStore.getState().doc.timeline.duration);
-  await setT(dur); f = await frame(); console.log('end', f); assert.equal(f.clip, 0); assert.equal(f.dash, 0); assert.ok(f.fills >= 3);
+  await setT(dur); f = await frame(); console.log('end', f); assert.equal(f.dash, 0); assert.ok(!f.palette && !f.brush && !f.pencil); assert.ok(f.fills >= 3);
 
   // Stop returns to the editable static view.
   await page.click('button[title="Stop"]'); await page.waitForTimeout(100);
@@ -70,7 +70,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
 
   await page.keyboard.press('Control+s'); await page.waitForTimeout(800);
   await page.reload(); await page.waitForSelector('.workspace'); await page.waitForTimeout(1200);
-  const persisted = await page.evaluate(() => { const d = window.prodraw.documentStore.getState().doc; return Object.values(d.layers).some((l) => l.drawAnim && l.drawAnim.pencil && l.drawAnim.orderPreset === 'custom'); });
+  const persisted = await page.evaluate(() => { const d = window.prodraw.documentStore.getState().doc; return Object.values(d.layers).some((l) => l.drawAnim && l.drawAnim.palette && l.drawAnim.orderPreset === 'custom'); });
   assert.ok(persisted);
   console.log('errors', JSON.stringify(errors)); assert.deepEqual(errors, []);
   console.log('DRAWANIM OK');
