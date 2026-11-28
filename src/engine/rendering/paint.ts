@@ -4,6 +4,7 @@ import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
 import { peekSurface } from '../raster/surfaces';
 import { drawLayerMarkup, hasDrawAnim } from '../animation/drawAnim';
+import { syncAnimated } from '../animation/keyframes';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
 
@@ -63,11 +64,12 @@ export interface SvgOptions {
   layerIds?: Set<string>;
   /** Embed raster layers as PNG images (SVG export). */
   embedRaster?: boolean;
-  /** Render draw & colour animations as they look at this time (seconds). */
+  /** Render keyframed shapes and draw & colour animations as they look at this time (seconds). */
   time?: number;
 }
 
 export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
+  if (opts.time !== undefined) doc = syncAnimated(doc, opts.time);
   const { width, height, background } = doc.canvas;
   const transparent = opts.transparent ?? doc.canvas.transparent;
   const outW = opts.width ?? width;

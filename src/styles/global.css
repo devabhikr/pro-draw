@@ -1361,3 +1361,19 @@ kbd {
 .row.end {
   justify-content: flex-end;
 }
+.tl-track-lane .key-diamond {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  transform: rotate(45deg);
+  background: #ffcc4d;
+  border: 1px solid #00000080;
+  cursor: ew-resize;
+  z-index: 2;
+}
+.tl-track-lane .key-diamond.sel {
+  background: #fff;
+  outline: 2px solid var(--accent, #8b6cff);
+}
