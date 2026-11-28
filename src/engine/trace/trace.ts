@@ -276,7 +276,7 @@ function rgbAt(data: Uint8ClampedArray, p: number): [number, number, number] {
  * into slivers. Returns one mask per colour, the background colour (most common
  * on the border) left out.
  */
-export function colorMasks(img: TraceImage, k: number): Uint8Array[] {
+export function colorMasks(img: TraceImage, k: number): { masks: Uint8Array[]; colors: string[] } {
   const { data, width: W, height: H } = img;
   const N = W * H;
   const K = Math.max(2, Math.min(24, Math.round(k)));
@@ -284,21 +284,28 @@ export function colorMasks(img: TraceImage, k: number): Uint8Array[] {
   const samples: [number, number, number][] = [];
   for (let p = 0; p < N; p += step) samples.push(rgbAt(data, p));
   const d2 = (a: number[], b: number[]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
-  const centers: number[][] = [samples[0].slice()];
-  while (centers.length < K) {
-    let best = -1;
-    let bestD = -1;
-    for (let i = 0; i < samples.length; i++) {
-      let m = Infinity;
-      for (const c of centers) m = Math.min(m, d2(samples[i], c));
-      if (m > bestD) {
-        bestD = m;
-        best = i;
-      }
-    }
-    if (bestD < 64) break; // fewer distinct colours than K
-    centers.push(samples[best].slice());
+  // Seed with the most common colours (5-bit histogram) that are clearly different from each other.
+  // Rare in-between colours (anti-aliased edges) are not seeds, so they don't become sliver shapes.
+  const hist = new Map<number, { n: number; r: number; g: number; b: number }>();
+  for (const [r, g, b] of samples) {
+    const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    const h = hist.get(key);
+    if (h) {
+      h.n++;
+      h.r += r;
+      h.g += g;
+      h.b += b;
+    } else hist.set(key, { n: 1, r, g, b });
   }
+  const bins = [...hist.values()].sort((a, b) => b.n - a.n);
+  const centers: number[][] = [];
+  const minShare = samples.length * 0.0006;
+  for (const bin of bins) {
+    if (centers.length >= K || bin.n < minShare) break;
+    const c = [bin.r / bin.n, bin.g / bin.n, bin.b / bin.n];
+    if (centers.every((x) => d2(x, c) > 40 * 40)) centers.push(c);
+  }
+  if (!centers.length) centers.push(samples[0].slice());
   const nearest = (c: number[]) => {
     let bi = 0;
     let bd = Infinity;
@@ -321,6 +328,11 @@ export function colorMasks(img: TraceImage, k: number): Uint8Array[] {
       sum[j][3]++;
     }
     sum.forEach((v, j) => v[3] && (centers[j] = [v[0] / v[3], v[1] / v[3], v[2] / v[3]]));
+    // Drop colours that ended up with almost no pixels; their pixels join the nearest real colour.
+    if (it === 4) {
+      const keep = centers.filter((_, j) => sum[j][3] >= minShare);
+      if (keep.length && keep.length < centers.length) centers.splice(0, centers.length, ...keep);
+    }
   }
   let label = new Uint8Array(N);
   for (let p = 0; p < N; p++) label[p] = nearest(rgbAt(data, p));
@@ -353,6 +365,7 @@ export function colorMasks(img: TraceImage, k: number): Uint8Array[] {
   let bg = 0;
   for (let j = 1; j < centers.length; j++) if (border[j] > border[bg]) bg = j;
   const masks: Uint8Array[] = [];
+  const colors: string[] = [];
   for (let j = 0; j < centers.length; j++) {
     if (j === bg) continue;
     const m = new Uint8Array(N);
@@ -362,13 +375,15 @@ export function colorMasks(img: TraceImage, k: number): Uint8Array[] {
         m[p] = 1;
         any = true;
       }
-    if (any) masks.push(m);
+    if (any) {
+      masks.push(m);
+      colors.push(`#${hex(centers[j][0])}${hex(centers[j][1])}${hex(centers[j][2])}`);
+    }
   }
-  return masks;
+  return { masks, colors };
 }
 
 function bandMasks(img: TraceImage, o: TraceOptions): Uint8Array[] {
-  if (o.mode === 'colors') return colorMasks(img, o.colors);
   const { width: W, height: H } = img;
   const lum = luminance(img);
   if (o.mode === 'edges') {
@@ -419,7 +434,9 @@ function averageColor(img: TraceImage, mask: Uint8Array, outer: Vec2[]): string 
 }
 
 export function trace(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): TracedShape[] {
-  const masks = bandMasks(img, o);
+  // Colours mode uses the palette colour of each region (exact, unaffected by anti-aliased edges).
+  const palette = o.mode === 'colors' ? colorMasks(img, o.colors) : null;
+  const masks = palette ? palette.masks : bandMasks(img, o);
   const found: { shape: TracedShape; area: number }[] = [];
   const iterations = Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   masks.forEach((mask, level) => {
@@ -437,7 +454,7 @@ export function trace(img: TraceImage, o: TraceOptions, place: Placement = { sca
       const outer = fitLoop(smoothLoop(ou.pts, iterations), o, place);
       if (outer.length < 2) return;
       const holes = ou.holes.map((h) => fitLoop(smoothLoop(h, iterations), o, place)).filter((h) => h.length >= 2);
-      found.push({ shape: { outer, holes, color: averageColor(img, mask, ou.pts), level }, area: ou.area });
+      found.push({ shape: { outer, holes, color: palette ? palette.colors[level] : averageColor(img, mask, ou.pts), level }, area: ou.area });
       if (onProgress && i % 20 === 0) onProgress((level + i / Math.max(1, outers.length)) / masks.length);
     });
   });

@@ -11,6 +11,7 @@ import { ColorField, NumberField, Select } from '../common/Fields';
 import * as cmd from '@/app/commands';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
 import { TraceDialog } from './TraceDialog';
+import { ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoSettings } from '@/services/video/videoExport';
 
 export const closeDialog = () => uiStore.getState().openDialog(null);
 
@@ -218,15 +219,114 @@ function CanvasDialog() {
   );
 }
 
-function ExportDialog() {
+type ExportFormat = ImageFormat | 'webm';
+
+function VideoExport() {
   const doc = useDocument((s) => s.doc);
-  const [format, setFormat] = useState<ImageFormat>('png');
+  const [height, setHeight] = useState<VideoSettings['height']>(1080);
+  const [fps, setFps] = useState<VideoSettings['fps']>(doc.timeline.fps);
+  const [quality, setQuality] = useState<'standard' | 'high'>('high');
+  const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  useEffect(() => () => abort.current?.abort(), []);
+  const duration = doc.timeline.duration;
+  const size = outputSize(doc, height);
+  const base = height === 720 ? 5e6 : height === 1080 ? 10e6 : 35e6;
+  const bitrate = Math.round(base * (quality === 'high' ? 1.6 : 1) * (fps === 60 ? 1.5 : 1));
+  const busy = !!progress;
+  const run = async () => {
+    setError(null);
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    setProgress({ frame: 0, frames: Math.round(duration * fps), phase: 'rendering' });
+    try {
+      const res = await exportVideo(documentStore.getState().doc, { height, fps, duration, bitrate }, setProgress, ctrl.signal);
+      // Success is reported only once the file exists and the download has started.
+      downloadBlob(res.blob, `${safeFileName(doc.name)}-${res.height}p${fps}.webm`);
+      toast(`Exported video: ${res.width}×${res.height}, ${fps} fps, ${duration.toFixed(1)} s (${res.blob.size > 1048576 ? `${(res.blob.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(res.blob.size / 1024))} KB`})`, 'success');
+      closeDialog();
+    } catch (e) {
+      if (e instanceof ExportCancelled) toast('Video export cancelled.', 'info');
+      else setError((e as Error).message || String(e));
+    } finally {
+      abort.current = null;
+      setProgress(null);
+    }
+  };
+  const pct = progress ? Math.round((progress.frame / Math.max(1, progress.frames)) * 100) : 0;
+  return (
+    <>
+      <Select
+        label="Resolution"
+        value={String(height) as '1080'}
+        options={[
+          { value: '720' as '1080', label: `720p HD (${outputSize(doc, 720).width}×720)` },
+          { value: '1080', label: `1080p Full HD (${outputSize(doc, 1080).width}×1080)` },
+          { value: '2160' as '1080', label: `4K (${outputSize(doc, 2160).width}×2160)` },
+        ]}
+        onChange={(v) => setHeight(Number(v) as VideoSettings['height'])}
+      />
+      <Select
+        label="Frame rate"
+        value={String(fps) as '30'}
+        options={[
+          { value: '24' as '30', label: '24 fps' },
+          { value: '30', label: '30 fps' },
+          { value: '60' as '30', label: '60 fps' },
+        ]}
+        onChange={(v) => setFps(Number(v) as VideoSettings['fps'])}
+      />
+      <Select
+        label="Quality"
+        value={quality}
+        options={[
+          { value: 'standard', label: 'Standard (smaller file)' },
+          { value: 'high', label: 'High' },
+        ]}
+        onChange={setQuality}
+      />
+      <div className="row">
+        <span className="muted small">
+          Length {duration.toFixed(1)} s ({Math.round(duration * fps)} frames) · {size.width}×{size.height}
+        </span>
+        <button type="button" className="btn small" disabled={busy} onClick={cmd.fitTimelineToAnimation} title="Set the timeline length to the end of the animation">
+          Fit length to animation
+        </button>
+      </div>
+      {progress && (
+        <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="progress-bar" style={{ width: `${pct}%` }} />
+          <span>{progress.phase === 'finishing' ? 'Finishing the file…' : `Rendering frame ${progress.frame} of ${progress.frames} (${pct}%)`}</span>
+        </div>
+      )}
+      <p className="note">WebM video (VP9). Frames are rendered one by one at exact times, so the video is smooth even if rendering is slow. MP4 export can be added later.</p>
+      {error && <p className="error">Video export failed: {error}</p>}
+      <div className="row end">
+        {busy ? (
+          <button type="button" className="btn" onClick={() => abort.current?.abort()}>
+            Cancel
+          </button>
+        ) : (
+          <button type="button" className="btn primary" onClick={run} data-testid="export-video">
+            Export video
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ExportDialog({ initial = 'png' }: { initial?: ExportFormat }) {
+  const doc = useDocument((s) => s.doc);
+  const [format, setFormat] = useState<ExportFormat>(initial);
   const [scale, setScale] = useState(1);
   const [transparent, setTransparent] = useState(doc.canvas.transparent);
   const [quality, setQuality] = useState(92);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async () => {
+    if (format === 'webm') return;
     setBusy(true);
     setError(null);
     try {
@@ -243,42 +343,49 @@ function ExportDialog() {
     <Dialog
       title="Export"
       footer={
-        <>
-          <button type="button" className="btn" onClick={() => downloadBlob(cmd.projectFileBlob(), `${safeFileName(doc.name)}.prodraw.json`)}>
-            Download project file
-          </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={run}>
-            {busy ? 'Exporting…' : `Export ${format.toUpperCase()}`}
-          </button>
-        </>
+        format === 'webm' ? undefined : (
+          <>
+            <button type="button" className="btn" onClick={() => downloadBlob(cmd.projectFileBlob(), `${safeFileName(doc.name)}.prodraw.json`)}>
+              Download project file
+            </button>
+            <button type="button" className="btn primary" disabled={busy} onClick={run}>
+              {busy ? 'Exporting…' : `Export ${format.toUpperCase()}`}
+            </button>
+          </>
+        )
       }
     >
       <div className="seg wide">
-        {(['png', 'jpg', 'svg'] as ImageFormat[]).map((f) => (
+        {(['png', 'jpg', 'svg', 'webm'] as ExportFormat[]).map((f) => (
           <button key={f} type="button" className={format === f ? 'active' : ''} onClick={() => setFormat(f)}>
-            {f.toUpperCase()}
+            {f === 'webm' ? 'Video' : f.toUpperCase()}
           </button>
         ))}
       </div>
-      {format !== 'svg' && (
+      {format === 'webm' ? (
+        <VideoExport />
+      ) : (
         <>
-          <Select
-            label="Resolution"
-            value={String(scale) as '0.5'}
-            options={[0.5, 1, 2, 3, 4].map((s) => ({ value: String(s) as '0.5', label: `${s}× — ${Math.round(doc.canvas.width * s)}×${Math.round(doc.canvas.height * s)}` }))}
-            onChange={(v) => setScale(Number(v))}
-          />
-          {format === 'jpg' && <NumberField label="Quality" value={quality} min={10} max={100} suffix="%" precision={0} onChange={setQuality} />}
+          {format !== 'svg' && (
+            <>
+              <Select
+                label="Resolution"
+                value={String(scale) as '0.5'}
+                options={[0.5, 1, 2, 3, 4].map((s) => ({ value: String(s) as '0.5', label: `${s}× — ${Math.round(doc.canvas.width * s)}×${Math.round(doc.canvas.height * s)}` }))}
+                onChange={(v) => setScale(Number(v))}
+              />
+              {format === 'jpg' && <NumberField label="Quality" value={quality} min={10} max={100} suffix="%" precision={0} onChange={setQuality} />}
+            </>
+          )}
+          {format !== 'jpg' && (
+            <label className="check">
+              <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Transparent background
+            </label>
+          )}
+          {format === 'svg' && <p className="note">SVG keeps every shape as an editable vector path.</p>}
+          {error && <p className="error">Export failed: {error}</p>}
         </>
       )}
-      {format !== 'jpg' && (
-        <label className="check">
-          <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Transparent background
-        </label>
-      )}
-      {format === 'svg' && <p className="note">SVG keeps every shape as an editable vector path.</p>}
-      <p className="note">Video export (WebM, 720p–4K, 24/30/60 fps) arrives with the timeline in Phase 8.</p>
-      {error && <p className="error">Export failed: {error}</p>}
     </Dialog>
   );
 }
@@ -362,6 +469,8 @@ export function Dialogs() {
       return <CanvasDialog />;
     case 'export':
       return <ExportDialog />;
+    case 'export-video':
+      return <ExportDialog initial="webm" />;
     case 'settings':
       return <SettingsDialog />;
     case 'trace':

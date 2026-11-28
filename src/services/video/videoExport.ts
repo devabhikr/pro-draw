@@ -1,0 +1,217 @@
+/**
+ * Animation → video export.
+ *
+ * Frames are rendered offline, one by one at exact times, with the same
+ * renderer as image export (`renderComposite({ time })`), so the video matches
+ * the editor preview and never depends on how fast the computer renders.
+ *
+ * Encoders are pluggable (`VideoEncoderBackend`):
+ *  - WebCodecs (VP9/VP8) + the built-in WebM muxer: frame-accurate, default.
+ *  - MediaRecorder fallback for browsers without WebCodecs (paced in real time).
+ *  - An FFmpeg.wasm backend (MP4/H.264) can be added later by implementing the
+ *    same interface; nothing else needs to change.
+ */
+import type { ProjectDocument } from '@/types/document';
+import { renderComposite } from '@/engine/rendering/composite';
+import { WebmMuxer } from './webmMuxer';
+
+export interface VideoSettings {
+  /** Output height in px (width follows the canvas aspect ratio, rounded to even). */
+  height: 720 | 1080 | 2160;
+  fps: 24 | 30 | 60;
+  /** Seconds (defaults to the timeline duration). */
+  duration: number;
+  /** Bits per second. */
+  bitrate: number;
+}
+
+export interface VideoEncoderBackend {
+  readonly name: string;
+  start(width: number, height: number, fps: number, bitrate: number): Promise<void>;
+  addFrame(canvas: HTMLCanvasElement, timeUs: number, durationUs: number, keyFrame: boolean): Promise<void>;
+  finish(durationMs: number): Promise<Blob>;
+  cancel(): void;
+}
+
+export const outputSize = (doc: ProjectDocument, h: number) => {
+  const height = Math.round(h / 2) * 2;
+  const width = Math.round((doc.canvas.width / doc.canvas.height) * height / 2) * 2;
+  return { width, height };
+};
+
+// ---------------------------------------------------------------- WebCodecs
+
+class WebCodecsBackend implements VideoEncoderBackend {
+  readonly name = 'WebCodecs';
+  private encoder: VideoEncoder | null = null;
+  private muxer: WebmMuxer | null = null;
+  private error: Error | null = null;
+
+  static async pickCodec(width: number, height: number, fps: number, bitrate: number) {
+    if (typeof VideoEncoder === 'undefined') return null;
+    for (const [codec, mux] of [
+      ['vp09.00.40.08', 'V_VP9'],
+      ['vp09.00.10.08', 'V_VP9'],
+      ['vp8', 'V_VP8'],
+    ] as const) {
+      try {
+        const cfg: VideoEncoderConfig = { codec, width, height, framerate: fps, bitrate, latencyMode: 'quality' };
+        const r = await VideoEncoder.isConfigSupported(cfg);
+        if (r.supported) return { cfg, mux };
+      } catch {
+        /* try the next codec */
+      }
+    }
+    return null;
+  }
+
+  async start(width: number, height: number, fps: number, bitrate: number) {
+    const pick = await WebCodecsBackend.pickCodec(width, height, fps, bitrate);
+    if (!pick) throw new Error('This browser cannot encode WebM video (VP8/VP9) at this size.');
+    this.muxer = new WebmMuxer({ codec: pick.mux, width, height, fps });
+    this.encoder = new VideoEncoder({
+      output: (chunk) => {
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        this.muxer!.addFrame(data, chunk.timestamp, chunk.type === 'key');
+      },
+      error: (e) => {
+        this.error = e instanceof Error ? e : new Error(String(e));
+      },
+    });
+    this.encoder.configure(pick.cfg);
+  }
+
+  async addFrame(canvas: HTMLCanvasElement, timeUs: number, durationUs: number, keyFrame: boolean) {
+    if (this.error) throw this.error;
+    const enc = this.encoder!;
+    // Back-pressure: let the encoder catch up so memory stays bounded.
+    while (enc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 4));
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(timeUs), duration: Math.round(durationUs) });
+    try {
+      enc.encode(frame, { keyFrame });
+    } finally {
+      frame.close();
+    }
+  }
+
+  async finish(durationMs: number) {
+    await this.encoder!.flush();
+    if (this.error) throw this.error;
+    this.encoder!.close();
+    if (!this.muxer!.frameCount) throw new Error('The encoder produced no frames.');
+    return this.muxer!.finalize(durationMs);
+  }
+
+  cancel() {
+    try {
+      this.encoder?.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+// ---------------------------------------------------------------- MediaRecorder fallback
+
+class MediaRecorderBackend implements VideoEncoderBackend {
+  readonly name = 'MediaRecorder';
+  private rec: MediaRecorder | null = null;
+  private chunks: Blob[] = [];
+  private out: HTMLCanvasElement | null = null;
+  private track: CanvasCaptureMediaStreamTrack | null = null;
+  private startWall = 0;
+
+  async start(width: number, height: number, fps: number, bitrate: number) {
+    if (typeof MediaRecorder === 'undefined') throw new Error('This browser cannot record video.');
+    this.out = document.createElement('canvas');
+    this.out.width = width;
+    this.out.height = height;
+    const stream = this.out.captureStream(0);
+    this.track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+    if (!mime) throw new Error('This browser cannot record WebM video.');
+    this.rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate });
+    this.rec.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
+    this.rec.start();
+    this.startWall = performance.now();
+    void fps;
+  }
+
+  async addFrame(canvas: HTMLCanvasElement, timeUs: number) {
+    // MediaRecorder stamps frames with wall-clock time, so pace them in real time.
+    const due = this.startWall + timeUs / 1000;
+    const wait = due - performance.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    this.out!.getContext('2d')!.drawImage(canvas, 0, 0);
+    this.track!.requestFrame();
+  }
+
+  async finish() {
+    const rec = this.rec!;
+    await new Promise<void>((res) => {
+      rec.onstop = () => res();
+      rec.stop();
+    });
+    const blob = new Blob(this.chunks, { type: 'video/webm' });
+    if (!blob.size) throw new Error('The recording is empty.');
+    return blob;
+  }
+
+  cancel() {
+    if (this.rec && this.rec.state !== 'inactive') this.rec.stop();
+  }
+}
+
+export async function createBackend(width: number, height: number, fps: number, bitrate: number): Promise<VideoEncoderBackend> {
+  if (await WebCodecsBackend.pickCodec(width, height, fps, bitrate)) return new WebCodecsBackend();
+  return new MediaRecorderBackend();
+}
+
+// ---------------------------------------------------------------- export loop
+
+export interface ExportProgress {
+  frame: number;
+  frames: number;
+  phase: 'rendering' | 'finishing';
+}
+
+export class ExportCancelled extends Error {
+  constructor() {
+    super('Export cancelled');
+  }
+}
+
+/** Renders the animation to a WebM blob. Abort with the signal. */
+export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<{ blob: Blob; backend: string; width: number; height: number }> {
+  const { width, height } = outputSize(doc, s.height);
+  const frames = Math.max(1, Math.round(s.duration * s.fps));
+  const backend = await createBackend(width, height, s.fps, s.bitrate);
+  await backend.start(width, height, s.fps, s.bitrate);
+  const scale = height / doc.canvas.height;
+  const frameCanvas = document.createElement('canvas');
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const octx = out.getContext('2d')!;
+  const frameUs = 1e6 / s.fps;
+  try {
+    for (let i = 0; i < frames; i++) {
+      if (signal?.aborted) throw new ExportCancelled();
+      const t = i / s.fps;
+      // Video frames always have an opaque background.
+      const img = await renderComposite(doc, { scale, time: t, canvas: frameCanvas, transparent: false, noCache: true });
+      octx.fillStyle = doc.canvas.transparent ? '#ffffff' : doc.canvas.background;
+      octx.fillRect(0, 0, width, height);
+      octx.drawImage(img, 0, 0, width, height);
+      await backend.addFrame(out, i * frameUs, frameUs, i % (s.fps * 2) === 0);
+      onProgress({ frame: i + 1, frames, phase: 'rendering' });
+    }
+    onProgress({ frame: frames, frames, phase: 'finishing' });
+    const blob = await backend.finish(frames * (1000 / s.fps));
+    return { blob, backend: backend.name, width, height };
+  } catch (e) {
+    backend.cancel();
+    throw e;
+  }
+}

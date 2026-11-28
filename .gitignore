@@ -3,3 +3,4 @@ dist
 *.log
 e2e/*.png
 *.tsbuildinfo
+e2e/*.webm
