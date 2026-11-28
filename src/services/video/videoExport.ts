@@ -7,13 +7,15 @@
  *
  * Encoders are pluggable (`VideoEncoderBackend`):
  *  - WebCodecs (VP9/VP8) + the built-in WebM muxer: frame-accurate, default.
- *  - MediaRecorder fallback for browsers without WebCodecs (paced in real time).
- *  - An FFmpeg.wasm backend (MP4/H.264) can be added later by implementing the
- *    same interface; nothing else needs to change.
+ *  - WebCodecs (H.264) + the built-in MP4 muxer: frame-accurate MP4 that
+ *    plays everywhere (phones, YouTube, editors). No FFmpeg download needed.
+ *  - MediaRecorder fallback for browsers without WebCodecs (WebM only, paced
+ *    in real time).
  */
 import type { ProjectDocument } from '@/types/document';
 import { renderComposite } from '@/engine/rendering/composite';
 import { WebmMuxer } from './webmMuxer';
+import { Mp4Muxer } from './mp4Muxer';
 
 export interface VideoSettings {
   /** Output height in px (width follows the canvas aspect ratio, rounded to even). */
@@ -23,7 +25,11 @@ export interface VideoSettings {
   duration: number;
   /** Bits per second. */
   bitrate: number;
+  /** File type (default WebM). */
+  container?: VideoContainer;
 }
+
+export type VideoContainer = 'webm' | 'mp4';
 
 export interface VideoEncoderBackend {
   readonly name: string;
@@ -112,6 +118,81 @@ class WebCodecsBackend implements VideoEncoderBackend {
   }
 }
 
+// ---------------------------------------------------------------- WebCodecs H.264 → MP4
+
+/** H.264 profiles/levels to try, most capable first (High 5.1 covers 4K). */
+const AVC_CODECS = ['avc1.640033', 'avc1.640028', 'avc1.4d0033', 'avc1.4d0028', 'avc1.42e033', 'avc1.42e028', 'avc1.42e01f'];
+
+class Mp4Backend implements VideoEncoderBackend {
+  readonly name = 'WebCodecs H.264';
+  private encoder: VideoEncoder | null = null;
+  private muxer: Mp4Muxer | null = null;
+  private error: Error | null = null;
+
+  static async pickCodec(width: number, height: number, fps: number, bitrate: number) {
+    if (typeof VideoEncoder === 'undefined') return null;
+    for (const codec of AVC_CODECS) {
+      try {
+        const cfg: VideoEncoderConfig = { codec, width, height, framerate: fps, bitrate, latencyMode: 'quality', avc: { format: 'avc' } };
+        const r = await VideoEncoder.isConfigSupported(cfg);
+        if (r.supported) return cfg;
+      } catch {
+        /* try the next profile */
+      }
+    }
+    return null;
+  }
+
+  async start(width: number, height: number, fps: number, bitrate: number) {
+    const cfg = await Mp4Backend.pickCodec(width, height, fps, bitrate);
+    if (!cfg) throw new Error('This browser cannot encode MP4 (H.264) video at this size. Try a smaller size or WebM.');
+    this.muxer = new Mp4Muxer({ width, height });
+    this.encoder = new VideoEncoder({
+      output: (chunk, meta) => {
+        if (meta?.decoderConfig?.description) this.muxer!.setDecoderConfig(meta.decoderConfig.description);
+        const data = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(data);
+        this.muxer!.addFrame(data, chunk.timestamp, chunk.type === 'key');
+      },
+      error: (e) => {
+        this.error = e instanceof Error ? e : new Error(String(e));
+      },
+    });
+    this.encoder.configure(cfg);
+  }
+
+  async addFrame(canvas: HTMLCanvasElement, timeUs: number, durationUs: number, keyFrame: boolean) {
+    if (this.error) throw this.error;
+    const enc = this.encoder!;
+    while (enc.encodeQueueSize > 6) await new Promise((r) => setTimeout(r, 4));
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(timeUs), duration: Math.round(durationUs) });
+    try {
+      enc.encode(frame, { keyFrame });
+    } finally {
+      frame.close();
+    }
+  }
+
+  async finish(durationMs: number) {
+    await this.encoder!.flush();
+    if (this.error) throw this.error;
+    this.encoder!.close();
+    if (!this.muxer!.frameCount) throw new Error('The encoder produced no frames.');
+    return this.muxer!.finalize(durationMs);
+  }
+
+  cancel() {
+    try {
+      this.encoder?.close();
+    } catch {
+      /* already closed */
+    }
+  }
+}
+
+/** Whether this browser can make MP4 files at this size. */
+export const canExportMp4 = async (width: number, height: number, fps: number, bitrate: number) => !!(await Mp4Backend.pickCodec(width, height, fps, bitrate));
+
 // ---------------------------------------------------------------- MediaRecorder fallback
 
 class MediaRecorderBackend implements VideoEncoderBackend {
@@ -163,7 +244,8 @@ class MediaRecorderBackend implements VideoEncoderBackend {
   }
 }
 
-export async function createBackend(width: number, height: number, fps: number, bitrate: number): Promise<VideoEncoderBackend> {
+export async function createBackend(width: number, height: number, fps: number, bitrate: number, container: VideoContainer = 'webm'): Promise<VideoEncoderBackend> {
+  if (container === 'mp4') return new Mp4Backend();
   if (await WebCodecsBackend.pickCodec(width, height, fps, bitrate)) return new WebCodecsBackend();
   return new MediaRecorderBackend();
 }
@@ -182,11 +264,11 @@ export class ExportCancelled extends Error {
   }
 }
 
-/** Renders the animation to a WebM blob. Abort with the signal. */
+/** Renders the animation to a WebM or MP4 blob. Abort with the signal. */
 export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<{ blob: Blob; backend: string; width: number; height: number }> {
   const { width, height } = outputSize(doc, s.height);
   const frames = Math.max(1, Math.round(s.duration * s.fps));
-  const backend = await createBackend(width, height, s.fps, s.bitrate);
+  const backend = await createBackend(width, height, s.fps, s.bitrate, s.container);
   await backend.start(width, height, s.fps, s.bitrate);
   const scale = height / doc.canvas.height;
   const frameCanvas = document.createElement('canvas');

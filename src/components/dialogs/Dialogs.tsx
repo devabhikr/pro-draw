@@ -12,7 +12,7 @@ import * as cmd from '@/app/commands';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
 import { TraceDialog } from './TraceDialog';
 import { TextDialog } from './TextDialog';
-import { ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoSettings } from '@/services/video/videoExport';
+import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
 
 export const closeDialog = () => uiStore.getState().openDialog(null);
 
@@ -227,6 +227,8 @@ function VideoExport() {
   const [height, setHeight] = useState<VideoSettings['height']>(1080);
   const [fps, setFps] = useState<VideoSettings['fps']>(doc.timeline.fps);
   const [quality, setQuality] = useState<'standard' | 'high'>('high');
+  const [container, setContainer] = useState<VideoContainer>(() => (localStorage.getItem('prodraw.videoContainer') === 'webm' ? 'webm' : 'mp4'));
+  const [mp4Ok, setMp4Ok] = useState<boolean | null>(null);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -236,15 +238,32 @@ function VideoExport() {
   const base = height === 720 ? 5e6 : height === 1080 ? 10e6 : 35e6;
   const bitrate = Math.round(base * (quality === 'high' ? 1.6 : 1) * (fps === 60 ? 1.5 : 1));
   const busy = !!progress;
+  useEffect(() => {
+    let live = true;
+    setMp4Ok(null);
+    void canExportMp4(size.width, size.height, fps, bitrate).then((ok) => live && setMp4Ok(ok));
+    return () => {
+      live = false;
+    };
+  }, [size.width, size.height, fps, bitrate]);
+  const useMp4 = container === 'mp4' && mp4Ok !== false;
+  const pickContainer = (c: VideoContainer) => {
+    setContainer(c);
+    try {
+      localStorage.setItem('prodraw.videoContainer', c);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const run = async () => {
     setError(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
     setProgress({ frame: 0, frames: Math.round(duration * fps), phase: 'rendering' });
     try {
-      const res = await exportVideo(documentStore.getState().doc, { height, fps, duration, bitrate }, setProgress, ctrl.signal);
+      const res = await exportVideo(documentStore.getState().doc, { height, fps, duration, bitrate, container: useMp4 ? 'mp4' : 'webm' }, setProgress, ctrl.signal);
       // Success is reported only once the file exists and the download has started.
-      downloadBlob(res.blob, `${safeFileName(doc.name)}-${res.height}p${fps}.webm`);
+      downloadBlob(res.blob, `${safeFileName(doc.name)}-${res.height}p${fps}.${useMp4 ? 'mp4' : 'webm'}`);
       toast(`Exported video: ${res.width}×${res.height}, ${fps} fps, ${duration.toFixed(1)} s (${res.blob.size > 1048576 ? `${(res.blob.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(res.blob.size / 1024))} KB`})`, 'success');
       closeDialog();
     } catch (e) {
@@ -258,6 +277,15 @@ function VideoExport() {
   const pct = progress ? Math.round((progress.frame / Math.max(1, progress.frames)) * 100) : 0;
   return (
     <>
+      <Select
+        label="File type"
+        value={useMp4 ? 'mp4' : 'webm'}
+        options={[
+          { value: 'mp4', label: mp4Ok === false ? 'MP4 (not supported by this browser at this size)' : 'MP4 (H.264) – plays everywhere', disabled: mp4Ok === false },
+          { value: 'webm', label: 'WebM (VP9)' },
+        ]}
+        onChange={(v) => pickContainer(v as VideoContainer)}
+      />
       <Select
         label="Resolution"
         value={String(height) as '1080'}
@@ -301,7 +329,7 @@ function VideoExport() {
           <span>{progress.phase === 'finishing' ? 'Finishing the file…' : `Rendering frame ${progress.frame} of ${progress.frames} (${pct}%)`}</span>
         </div>
       )}
-      <p className="note">WebM video (VP9). Frames are rendered one by one at exact times, so the video is smooth even if rendering is slow. MP4 export can be added later.</p>
+      <p className="note">{useMp4 ? 'MP4 video (H.264), ready for phones, YouTube and video editors.' : 'WebM video (VP9).'} Frames are rendered one by one at exact times, so the video is smooth even if rendering is slow.</p>
       {error && <p className="error">Video export failed: {error}</p>}
       <div className="row end">
         {busy ? (
