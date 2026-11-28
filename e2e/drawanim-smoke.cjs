@@ -68,7 +68,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   console.log('order', before.indexOf(selId), '->', after.order.indexOf(selId), after.preset);
   assert.equal(after.order.indexOf(selId), before.indexOf(selId) + 1); assert.equal(after.preset, 'custom');
 
-  await page.keyboard.press('Control+s'); await page.waitForTimeout(800);
+  await page.keyboard.press('Control+s'); await page.waitForTimeout(2000);
   await page.reload(); await page.waitForSelector('.workspace'); await page.waitForTimeout(1200);
   const persisted = await page.evaluate(() => { const d = window.prodraw.documentStore.getState().doc; return Object.values(d.layers).some((l) => l.drawAnim && l.drawAnim.palette && l.drawAnim.orderPreset === 'custom'); });
   assert.ok(persisted);

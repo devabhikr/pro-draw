@@ -1,4 +1,5 @@
 /** World-space geometry helpers for scene objects. */
+import { layerLocked, layerShown } from '../document/groups';
 import type { PathObject, ProjectDocument, SceneObject, Vec2 } from '@/types/document';
 import { applyToPoint, fromTransform, invert, type Matrix } from '../math/matrix';
 import { bounds as cubicBounds, nearestT, type Cubic, type Rect } from '../bezier/cubic';
@@ -119,7 +120,7 @@ export function hitTestObject(o: SceneObject, p: Vec2, opts: HitOptions): boolea
 export function hitTestDocument(doc: ProjectDocument, p: Vec2, opts: HitOptions & { includeLocked?: boolean }): SceneObject | null {
   for (let li = doc.layerOrder.length - 1; li >= 0; li--) {
     const layer = doc.layers[doc.layerOrder[li]];
-    if (!layer || !layer.visible || (layer.locked && !opts.includeLocked)) continue;
+    if (!layer || !layerShown(doc, layer) || (layerLocked(doc, layer) && !opts.includeLocked)) continue;
     for (let oi = layer.objectIds.length - 1; oi >= 0; oi--) {
       const o = doc.objects[layer.objectIds[oi]];
       if (!o || (o.locked && !opts.includeLocked)) continue;
@@ -134,7 +135,7 @@ export function objectsInRect(doc: ProjectDocument, r: Rect): string[] {
   const out: string[] = [];
   for (const lid of doc.layerOrder) {
     const layer = doc.layers[lid];
-    if (!layer || !layer.visible || layer.locked) continue;
+    if (!layer || !layerShown(doc, layer) || layerLocked(doc, layer)) continue;
     for (const id of layer.objectIds) {
       const o = doc.objects[id];
       if (o && o.visible && !o.locked && rectsIntersect(worldBounds(o), r)) out.push(id);

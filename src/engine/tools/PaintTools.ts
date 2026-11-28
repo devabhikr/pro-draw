@@ -4,6 +4,7 @@
  * creating one above the current layer when needed, so vector shapes are never
  * flattened.
  */
+import { layerLocked, layerShown } from '@/engine/document/groups';
 import type { ProjectDocument, Vec2 } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
@@ -23,11 +24,11 @@ export function ensurePaintLayer(create = true): string | null {
   const sel = selectionStore.getState();
   const active = doc.layers[sel.activeLayerId];
   if (active && active.type === 'raster') {
-    if (active.locked) {
+    if (layerLocked(doc, active)) {
       toast(`Layer "${active.name}" is locked.`, 'warning');
       return null;
     }
-    if (!active.visible) {
+    if (!layerShown(doc, active)) {
       toast(`Layer "${active.name}" is hidden. Show it to paint on it.`, 'warning');
       return null;
     }

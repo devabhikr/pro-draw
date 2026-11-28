@@ -118,6 +118,9 @@ export function moveObjectsToLayer(doc: ProjectDocument, ids: Id[], layerId: Id)
 // ---------------------------------------------------------------------------
 
 export function addLayer(doc: ProjectDocument, layer: Layer, aboveId?: Id): ProjectDocument {
+  // Added above a layer inside a group: the new layer joins that group.
+  const above = aboveId ? doc.layers[aboveId] : undefined;
+  if (above && layer.type !== 'group' && above.parentId && doc.layers[above.parentId]?.type === 'group') layer = { ...layer, parentId: above.parentId };
   const order = doc.layerOrder.slice();
   const idx = aboveId ? order.indexOf(aboveId) + 1 : order.length;
   order.splice(idx <= 0 ? order.length : idx, 0, layer.id);
