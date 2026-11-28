@@ -1404,3 +1404,13 @@ kbd {
 .layer-row.dimmed {
   opacity: 0.5;
 }
+
+.image-fill-thumb {
+  width: 44px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background-size: cover;
+  background-position: center;
+  flex: none;
+}

@@ -10,7 +10,7 @@ import { useAnimation, useDocument, useTool } from '@/stores/hooks';
 import { getSurface } from '@/engine/raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
-import { toSvgPathData } from '@/engine/paths/pathOps';
+import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
 import { gradientMarkup, objectMarkup, paintRef, paintServerId } from '@/engine/rendering/paint';
 import { drawLayerMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
@@ -48,7 +48,9 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
   const hasGradient = o.fill.kind === 'linear' || o.fill.kind === 'radial' || o.stroke.paint.kind === 'linear' || o.stroke.paint.kind === 'radial';
-  const patterns = (o.fill.kind === 'pattern' ? gradientMarkup(o.fill, paintServerId(o.id, 'fill')) : '') + (o.stroke.paint.kind === 'pattern' ? gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke')) : '');
+  const served = (p: Paint) => p.kind === 'pattern' || p.kind === 'texture' || p.kind === 'image';
+  const box = o.fill.kind === 'image' || o.stroke.paint.kind === 'image' ? geometryBounds(o.geometry) : undefined;
+  const patterns = (served(o.fill) ? gradientMarkup(o.fill, paintServerId(o.id, 'fill'), box) : '') + (served(o.stroke.paint) ? gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke'), box) : '');
   return (
     <>
       {hasGradient && (

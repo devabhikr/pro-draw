@@ -8,12 +8,13 @@ import { Icon } from '../common/Icon';
 import { IconButton, Section, Slider } from '../common/Fields';
 import * as cmd from '@/app/commands';
 import { isGroup } from '@/engine/document/groups';
+import { colorOfPaint } from '@/stores/toolStore';
 
 function ObjectRow({ id }: { id: string }) {
   const o = useDocument((s) => s.doc.objects[id]);
   const selected = useSelection((s) => s.objectIds.includes(id));
   if (!o) return null;
-  const swatch = o.fill.kind === 'solid' ? o.fill.color : o.fill.kind === 'none' ? 'transparent' : o.fill.kind === 'linear' || o.fill.kind === 'radial' ? `linear-gradient(90deg, ${o.fill.stops.map((s) => s.color).join(',')})` : '#999';
+  const swatch = o.fill.kind === 'none' ? 'transparent' : o.fill.kind === 'linear' || o.fill.kind === 'radial' ? `linear-gradient(90deg, ${o.fill.stops.map((s) => s.color).join(',')})` : o.fill.kind === 'image' ? `center / cover url(${o.fill.src})` : colorOfPaint(o.fill, '#999999');
   const toggle = (key: 'visible' | 'locked') => documentStore.getState().apply(key === 'visible' ? 'Toggle visibility' : 'Toggle lock', (d) => updateObject(d, id, (x) => ({ ...x, [key]: !x[key] })));
   return (
     <div

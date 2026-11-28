@@ -56,7 +56,13 @@ export type Paint =
   | { kind: 'linear'; stops: GradientStop[]; x1: number; y1: number; x2: number; y2: number }
   | { kind: 'radial'; stops: GradientStop[]; cx: number; cy: number; r: number }
   /** Repeating vector pattern in two colours (tile size scales with `scale`). */
-  | { kind: 'pattern'; pattern: PatternName; color: string; background: string; scale: number; rotation: number };
+  | { kind: 'pattern'; pattern: PatternName; color: string; background: string; scale: number; rotation: number }
+  /** Colour with a natural-media grain (paper, crayon…), drawn with SVG noise so it stays resolution independent. */
+  | { kind: 'texture'; texture: TextureName; color: string; scale: number; strength: number }
+  /** A picture inside the shape. `src` is a data URL (downscaled on import) so projects stay self-contained. */
+  | { kind: 'image'; src: string; fit: 'cover' | 'contain' | 'tile'; scale: number; averageColor: string };
+
+export type TextureName = 'paper' | 'crayon' | 'canvas' | 'watercolor' | 'chalk';
 
 export type PatternName = 'dots' | 'stripes' | 'checks' | 'grid' | 'zigzag' | 'stars' | 'hearts' | 'waves';
 

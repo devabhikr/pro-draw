@@ -1,8 +1,10 @@
-/** Editor for a Paint value: none / solid / linear / radial / pattern (texture and image fills come later). */
+/** Editor for a Paint value: none / solid / linear / radial / pattern / texture / image. */
 import type { GradientStop, Paint } from '@/types/document';
 import { colorOfPaint } from '@/stores/toolStore';
 import { ColorField, NumberField, Select, IconButton } from '../common/Fields';
-import { PATTERN_NAMES } from '@/engine/rendering/paint';
+import { useRef, useState } from 'react';
+import { PATTERN_NAMES, TEXTURE_NAMES, textureLabel } from '@/engine/rendering/paint';
+import { loadImageFill } from '@/services/imageFill';
 
 type Kind = 'none' | 'solid' | 'linear' | 'radial' | 'pattern' | 'texture' | 'image';
 
@@ -26,6 +28,8 @@ function convert(p: Paint, kind: Kind, secondary: string): Paint {
       return { kind: 'radial', stops, cx: 0.5, cy: 0.5, r: 0.5 };
     case 'pattern':
       return p.kind === 'pattern' ? p : { kind: 'pattern', pattern: 'dots', color: base, background: secondary === base ? '#ffffff' : secondary, scale: 1, rotation: 0 };
+    case 'texture':
+      return p.kind === 'texture' ? p : { kind: 'texture', texture: 'crayon', color: base, scale: 1, strength: 1 };
     default:
       return p;
   }
@@ -50,14 +54,63 @@ export function PaintEditor({ paint, onChange, onLive, secondary, allowGradient 
           { value: 'linear' as Kind, label: 'Linear gradient' },
           { value: 'radial' as Kind, label: 'Radial gradient' },
           { value: 'pattern' as Kind, label: 'Pattern' },
-          { value: 'texture' as Kind, label: 'Texture (coming later)', disabled: true },
-          { value: 'image' as Kind, label: 'Image fill (coming later)', disabled: true },
+          { value: 'texture' as Kind, label: 'Texture (crayon, paper…)' },
+          { value: 'image' as Kind, label: 'Picture…' },
         ]
       : []),
   ];
+  const file = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pick = (k: Kind) => {
+    setError(null);
+    // A picture needs a file first; the paint changes once it has loaded.
+    if (k === 'image' && paint.kind !== 'image') file.current?.click();
+    else onChange(convert(paint, k, secondary));
+  };
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    try {
+      const img = await loadImageFill(f, paint.kind === 'image' ? paint.fit : 'cover');
+      onChange(paint.kind === 'image' ? { ...img, scale: paint.scale } : img);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
   return (
     <div className="paint-editor">
-      <Select value={paint.kind as Kind} options={kinds} onChange={(k) => onChange(convert(paint, k, secondary))} />
+      <Select value={paint.kind as Kind} options={kinds} onChange={pick} />
+      <input ref={file} type="file" accept="image/*" hidden data-testid="image-fill-file" onChange={(e) => (void onFile(e.target.files?.[0]), (e.target.value = ''))} />
+      {error && <p className="error">{error}</p>}
+      {paint.kind === 'texture' && (
+        <>
+          <Select value={paint.texture} options={TEXTURE_NAMES.map((n) => ({ value: n, label: textureLabel(n) }))} onChange={(n) => onChange({ ...paint, texture: n })} />
+          <ColorField value={paint.color} onChange={(c) => onLive({ ...paint, color: c })} />
+          <div className="row">
+            <NumberField label="Grain" value={Math.round(paint.scale * 100)} min={10} max={1000} suffix="%" precision={0} onChange={(v) => onChange({ ...paint, scale: v / 100 })} />
+            <NumberField label="Strength" value={Math.round(paint.strength * 100)} min={0} max={200} suffix="%" precision={0} onChange={(v) => onChange({ ...paint, strength: v / 100 })} />
+          </div>
+        </>
+      )}
+      {paint.kind === 'image' && (
+        <>
+          <div className="row">
+            <span className="image-fill-thumb" style={{ backgroundImage: `url(${paint.src})` }} />
+            <button type="button" className="btn small" onClick={() => file.current?.click()}>
+              Change picture…
+            </button>
+          </div>
+          <Select
+            value={paint.fit}
+            options={[
+              { value: 'cover', label: 'Fill the shape' },
+              { value: 'contain', label: 'Fit inside the shape' },
+              { value: 'tile', label: 'Repeat' },
+            ]}
+            onChange={(fit) => onChange({ ...paint, fit })}
+          />
+          <NumberField label={paint.fit === 'tile' ? 'Tile size' : 'Zoom'} value={Math.round(paint.scale * 100)} min={5} max={1000} suffix="%" precision={0} onChange={(v) => onChange({ ...paint, scale: v / 100 })} />
+        </>
+      )}
       {paint.kind === 'solid' && <ColorField value={paint.color} onChange={(c) => onLive({ ...paint, color: c })} />}
       {paint.kind === 'pattern' && (
         <>

@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import { gradientMarkup, paintRef, TEXTURE_NAMES } from './paint';
+
+describe('texture and picture fills', () => {
+  it('every texture is an SVG pattern with noise filters and the base colour', () => {
+    for (const texture of TEXTURE_NAMES) {
+      const m = gradientMarkup({ kind: 'texture', texture, color: '#ff0000', scale: 1, strength: 1 }, 'p1');
+      expect(m).toMatch(/^<pattern id="p1"/);
+      expect(m).toContain('fill="#ff0000"');
+      expect(m).toContain('feTurbulence');
+    }
+    // Strength 0 leaves the plain colour.
+    expect(gradientMarkup({ kind: 'texture', texture: 'paper', color: '#00ff00', scale: 1, strength: 0 }, 'p2')).not.toContain('feTurbulence');
+  });
+
+  it('a picture covers the shape box, or repeats as tiles', () => {
+    const img = { kind: 'image' as const, src: 'data:image/png;base64,AAA', fit: 'cover' as const, scale: 1, averageColor: '#123456' };
+    const cover = gradientMarkup(img, 'p3', { minX: 10, minY: 20, maxX: 110, maxY: 70 });
+    expect(cover).toContain('x="10" y="20" width="100" height="50"');
+    expect(cover).toContain('preserveAspectRatio="xMidYMid slice"');
+    expect(gradientMarkup({ ...img, fit: 'contain' }, 'p3', { minX: 0, minY: 0, maxX: 10, maxY: 10 })).toContain('meet');
+    expect(gradientMarkup({ ...img, fit: 'tile', scale: 0.5 }, 'p3')).toContain('width="100" height="100"');
+    expect(paintRef(img, 'o1', 'fill').value).toBe('url(#ps-fill-o1)');
+  });
+});
