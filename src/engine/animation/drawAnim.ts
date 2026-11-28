@@ -10,6 +10,7 @@
  * with a time), so what you preview is exactly what gets rendered to video.
  * Nothing here changes the document; shapes stay fully editable.
  */
+import { colorOfPaint } from '@/stores/toolStore';
 import { layerShown } from '../document/groups';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
@@ -344,7 +345,7 @@ export function scribbleFor(o: PathObject): Scribble {
   return sc;
 }
 
-const fillColor = (o: PathObject) => (o.fill.kind === 'solid' || o.fill.kind === 'pattern' ? o.fill.color : o.fill.kind === 'linear' || o.fill.kind === 'radial' ? (o.fill.stops[0]?.color ?? '#888888') : '#888888');
+const fillColor = (o: PathObject) => colorOfPaint(o.fill, '#888888');
 
 interface PaletteLayout {
   colors: string[];

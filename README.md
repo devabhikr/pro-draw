@@ -41,4 +41,5 @@ npx vite preview --port 4173 & node e2e/editor-smoke.cjs && node e2e/paint-smoke
 - **Text (T):** click where the text should start, type, then pick font, size, colour, bold, italic and centred lines. Letters become ordinary editable shapes (with holes for letters like "o"), so they can be recoloured, node-edited, keyframed and drawn in a draw & colour video.
 - **Pattern fills:** in the Fill panel choose Pattern, then dots, stripes, checks, grid, zigzag, stars, hearts or waves, with pattern and background colours, size and angle. Patterns stay vector in SVG export.
 
-Texture and image fills are listed in the Fill panel but disabled and marked "coming later".
+- **Texture fills:** paper, crayon, canvas, watercolour and chalk grain over any colour, with grain size and strength. They are drawn with SVG noise, so they stay sharp at any size and in SVG export.
+- **Picture fills:** choose "Picture…" in the Fill panel to put an image inside a shape: fill the shape, fit inside it, or repeat, with zoom. The picture is stored in the project (downscaled to 1024 px).

@@ -1,8 +1,9 @@
 /** Paint → SVG conversions shared by the live renderer and the SVG exporter. */
 import { layerAlpha, layerShown } from '../document/groups';
-import type { Paint, PathObject, PatternName, ProjectDocument } from '@/types/document';
+import type { Paint, PathObject, PatternName, ProjectDocument, TextureName } from '@/types/document';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
-import { toSvgPathData } from '../paths/pathOps';
+import { geometryBounds, toSvgPathData } from '../paths/pathOps';
+import type { Rect } from '../bezier/cubic';
 import { peekSurface } from '../raster/surfaces';
 import { drawLayerMarkup, hasDrawAnim } from '../animation/drawAnim';
 import { syncAnimated } from '../animation/keyframes';
@@ -19,6 +20,8 @@ export function paintRef(p: Paint, objectId: string, role: 'fill' | 'stroke'): {
     case 'radial':
       return { value: `url(#${paintServerId(objectId, role)})` };
     case 'pattern':
+    case 'texture':
+    case 'image':
       return { value: `url(#${paintServerId(objectId, role)})` };
   }
 }
@@ -39,8 +42,61 @@ const PATTERN_TILES: Record<PatternName, (c: string) => string> = {
 
 export const PATTERN_NAMES = Object.keys(PATTERN_TILES) as PatternName[];
 
-/** SVG paint server (gradient or pattern) for a paint, or '' for plain colours. */
-export function gradientMarkup(p: Paint, id: string): string {
+/**
+ * Natural-media textures: SVG noise (feTurbulence) turned into dark and light
+ * grain over the colour. Each entry: noise frequency (x y), octaves, noise type,
+ * and how strongly the grain darkens / lightens.
+ */
+const TEXTURES: Record<TextureName, { label: string; freq: string; octaves: number; type: 'fractalNoise' | 'turbulence'; dark: number; light: number; tile: number }> = {
+  paper: { label: 'Paper', freq: '0.9', octaves: 3, type: 'fractalNoise', dark: 0.5, light: 0.35, tile: 160 },
+  crayon: { label: 'Crayon', freq: '0.95 0.09', octaves: 2, type: 'fractalNoise', dark: 0.3, light: 1.1, tile: 160 },
+  canvas: { label: 'Canvas', freq: '0.45', octaves: 2, type: 'fractalNoise', dark: 0.6, light: 0.3, tile: 120 },
+  watercolor: { label: 'Watercolour', freq: '0.018', octaves: 4, type: 'fractalNoise', dark: 0.32, light: 0.6, tile: 400 },
+  chalk: { label: 'Chalk', freq: '0.7', octaves: 2, type: 'turbulence', dark: 0.1, light: 1.4, tile: 160 },
+};
+export const TEXTURE_NAMES = Object.keys(TEXTURES) as TextureName[];
+export const textureLabel = (t: TextureName) => TEXTURES[t]?.label ?? t;
+
+function textureMarkup(p: Extract<Paint, { kind: 'texture' }>, id: string): string {
+  const t = TEXTURES[p.texture] ?? TEXTURES.paper;
+  const size = +(t.tile * Math.max(0.1, p.scale)).toFixed(2);
+  const k = Math.max(0, Math.min(2, p.strength));
+  // Grain: noise → alpha, painted black (dark specks) and white (light specks) over the colour.
+  const layer = (name: string, rgb: [number, number, number], a: number, invert: boolean) =>
+    `<filter id="${id}-${name}" x="0" y="0" width="${size}" height="${size}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">` +
+    `<feTurbulence type="${t.type}" baseFrequency="${t.freq}" numOctaves="${t.octaves}" seed="${name === 'd' ? 3 : 7}" stitchTiles="stitch"/>` +
+    `<feColorMatrix type="matrix" values="0 0 0 0 ${rgb[0]}  0 0 0 0 ${rgb[1]}  0 0 0 0 ${rgb[2]}  ${invert ? -2.6 * a : 2.6 * a} 0 0 0 ${invert ? 1.3 * a - 0.1 : -1.1 * a}"/>` +
+    `</filter><rect width="${size}" height="${size}" filter="url(#${id}-${name})"/>`;
+  return (
+    `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${size}" height="${size}"><rect width="${size}" height="${size}" fill="${p.color}"/>` +
+    (t.dark * k > 0 ? layer('d', [0, 0, 0], t.dark * k * 0.5, false) : '') +
+    (t.light * k > 0 ? layer('l', [1, 1, 1], t.light * k * 0.5, true) : '') +
+    // Canvas: a fine woven grid under the grain.
+    (p.texture === 'canvas' ? `<path d="${Array.from({ length: Math.ceil(size / 4) }, (_, i) => `M0 ${i * 4 + 1}H${size}M${i * 4 + 1} 0V${size}`).join('')}" stroke="#000" stroke-opacity="${(0.09 * k).toFixed(3)}" stroke-width="1.4"/>` : '') +
+    `</pattern>`
+  );
+}
+
+function imageMarkup(p: Extract<Paint, { kind: 'image' }>, id: string, b: Rect | undefined): string {
+  const href = p.src.replace(/"/g, '%22');
+  if (p.fit === 'tile' || !b) {
+    const size = +(200 * Math.max(0.05, p.scale)).toFixed(2);
+    return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${size}" height="${size}"><image href="${href}" width="${size}" height="${size}" preserveAspectRatio="xMidYMid slice"/></pattern>`;
+  }
+  // Cover / contain the shape's own box (local coordinates), zoomed around its centre.
+  const s = Math.max(0.05, p.scale);
+  const w = (b.maxX - b.minX) * s;
+  const h = (b.maxY - b.minY) * s;
+  const x = (b.minX + b.maxX) / 2 - w / 2;
+  const y = (b.minY + b.maxY) / 2 - h / 2;
+  const f = (n: number) => +n.toFixed(2);
+  return `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"><image href="${href}" width="${f(w)}" height="${f(h)}" preserveAspectRatio="xMidYMid ${p.fit === 'cover' ? 'slice' : 'meet'}"/></pattern>`;
+}
+
+/** SVG paint server (gradient, pattern, texture or image) for a paint, or '' for plain colours. `bounds` = the shape's local box (image fills). */
+export function gradientMarkup(p: Paint, id: string, bounds?: Rect): string {
+  if (p.kind === 'texture') return textureMarkup(p, id);
+  if (p.kind === 'image') return imageMarkup(p, id, bounds);
   if (p.kind === 'pattern') {
     const size = 20 * Math.max(0.05, p.scale);
     const tile = (PATTERN_TILES[p.pattern] ?? PATTERN_TILES.dots)(p.color);
@@ -55,7 +111,8 @@ export function gradientMarkup(p: Paint, id: string): string {
 export function objectMarkup(o: PathObject, extraAttrs = ''): string {
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
-  const defs = gradientMarkup(o.fill, paintServerId(o.id, 'fill')) + gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke'));
+  const b = o.fill.kind === 'image' || o.stroke.paint.kind === 'image' ? geometryBounds(o.geometry) : undefined;
+  const defs = gradientMarkup(o.fill, paintServerId(o.id, 'fill'), b) + gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke'), b);
   const attrs = [
     `d="${toSvgPathData(o.geometry)}"`,
     `transform="${toSvgMatrix(fromTransform(o.transform))}"`,

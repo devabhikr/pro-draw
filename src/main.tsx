@@ -7,10 +7,11 @@ import { documentStore } from './stores/documentStore';
 import { selectionStore } from './stores/selectionStore';
 import { toolStore } from './stores/toolStore';
 import { viewStore } from './stores/viewStore';
+import { renderComposite } from './engine/rendering/composite';
 import './styles/global.css';
 
 // Expose stores for debugging and automated tests.
-(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore };
+(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore, renderComposite };
 
 restoreLastProject().finally(() => {
   startAutosave();
