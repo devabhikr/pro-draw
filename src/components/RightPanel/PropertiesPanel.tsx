@@ -8,6 +8,7 @@ import { geometryBounds } from '@/engine/paths/pathOps';
 import { selectionBounds } from '@/engine/selection/geometry';
 import { rotateTransform } from '@/engine/selection/transformBox';
 import { updateObjects } from '@/engine/document/mutations';
+import { DrawAnimLayerSection, DrawAnimObjectSection } from './DrawAnimPanel';
 import { NumberField, Section, Select, Slider, ColorField, IconButton } from '../common/Fields';
 import { PaintEditor } from './PaintEditor';
 import * as cmd from '@/app/commands';
@@ -235,6 +236,7 @@ export function PropertiesPanel() {
             <strong>Nothing selected</strong>
             <span>Select a shape to edit its fill, stroke and curves.</span>
           </div>
+          <DrawAnimLayerSection />
           <DocumentSection />
           <DefaultStyleSection />
         </>
@@ -258,6 +260,7 @@ export function PropertiesPanel() {
           <FillSection objs={objs} />
           <StrokeSection objs={objs} />
           <PathSection objs={objs} />
+          {single && <DrawAnimObjectSection obj={single} />}
         </>
       )}
     </div>

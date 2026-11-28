@@ -33,8 +33,9 @@ import { clearAllSurfaces, copySurface, getSurface, loadSurfaceFromBlob, notifyS
 import { beginSurfaceEdit } from '@/engine/brushes/brushEngine';
 import { renderComposite } from '@/engine/rendering/composite';
 import { isRevealCover, renderFullCover, revealTotal } from '@/engine/animation/reveal';
+import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, hasDrawAnim, orderByPreset } from '@/engine/animation/drawAnim';
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
-import type { RevealData } from '@/types/document';
+import type { DrawAnimation, DrawOrderPreset, RevealData } from '@/types/document';
 import { importImageFile } from '@/services/importService';
 
 const doc = () => documentStore.getState().doc;
@@ -528,15 +529,91 @@ export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' 
   });
 }
 
-/** Sets the timeline duration to the end of the reveal (plus a short hold). */
-export function fitTimelineToReveal() {
-  const total = revealTotal(doc().layers);
+/** End of every animation in the document (reveal covers and draw & colour layers). */
+const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d));
+
+/** Sets the timeline duration to the end of all animations (plus a short hold on the final picture). */
+export function fitTimelineToAnimation() {
+  const total = animationTotal(doc());
   if (!total) {
-    toast('Record some reveal strokes first (Reveal tool, R).', 'info');
+    toast('Nothing is animated yet. Record reveal strokes (R), or use "Animate drawing" on a vector layer.', 'info');
     return;
   }
-  const duration = Math.max(1, Math.ceil((total + 1) * 10) / 10);
-  apply('Fit timeline to reveal', (x) => ({ ...x, timeline: { ...x.timeline, duration } }));
+  const duration = Math.max(1, Math.ceil((total + 1.5) * 10) / 10);
+  apply('Fit timeline', (x) => ({ ...x, timeline: { ...x.timeline, duration } }));
+}
+
+/** Grows the timeline so the whole animation fits (never shrinks it). */
+const growTimeline = (d: ProjectDocument): ProjectDocument => {
+  const need = Math.ceil((animationTotal(d) + 1.5) * 10) / 10;
+  return need > d.timeline.duration ? { ...d, timeline: { ...d.timeline, duration: need } } : d;
+};
+
+// ---------------------------------------------------------------- draw & colour animation
+/** Turns on the auto "draw the lines, then colour in" animation for a vector layer. */
+export function enableDrawAnim(layerId: Id, preset: DrawOrderPreset = 'top-bottom') {
+  const d = doc();
+  const l = d.layers[layerId];
+  if (!l || l.type !== 'vector') {
+    toast('Pick a vector layer (for example a traced image) to animate its drawing.', 'info');
+    return;
+  }
+  if (!l.objectIds.length) {
+    toast('This layer has no shapes to draw yet.', 'info');
+    return;
+  }
+  apply('Animate drawing', (x) => withDrawAnim(x, layerId, preset));
+}
+
+/** Document with the draw & colour animation turned on for a vector layer (timeline grown to fit). */
+export function withDrawAnim(d: ProjectDocument, layerId: Id, preset: DrawOrderPreset = 'top-bottom'): ProjectDocument {
+  const order = orderByPreset(d, d.layers[layerId].objectIds, preset);
+  return growTimeline(updateLayer(d, layerId, { drawAnim: { ...DEFAULT_DRAW_ANIM, order, orderPreset: preset } }));
+}
+
+export function removeDrawAnim(layerId: Id) {
+  apply('Remove drawing animation', (x) => updateLayer(x, layerId, { drawAnim: undefined }));
+}
+
+/** Changes draw & colour settings (coalesced while dragging). Choosing an order preset re-sorts the shapes. */
+export function setDrawAnim(layerId: Id, patch: Partial<DrawAnimation>) {
+  liveEdit('Drawing animation', (x) => {
+    const l = x.layers[layerId];
+    if (!hasDrawAnim(l)) return x;
+    const next = { ...l.drawAnim, ...patch };
+    if (patch.orderPreset && patch.orderPreset !== 'custom') next.order = orderByPreset(x, l.objectIds, patch.orderPreset);
+    return growTimeline(updateLayer(x, layerId, { drawAnim: next }));
+  });
+}
+
+/** Moves a shape earlier (-1) or later (+1) in the drawing order. */
+export function moveInDrawOrder(objectId: Id, delta: number) {
+  const d = doc();
+  const o = d.objects[objectId];
+  const l = o && d.layers[o.layerId];
+  if (!hasDrawAnim(l)) return;
+  const order = drawOrder(d, l);
+  const i = order.indexOf(objectId);
+  const j = Math.max(0, Math.min(order.length - 1, i + delta));
+  if (i < 0 || i === j) return;
+  order.splice(i, 1);
+  order.splice(j, 0, objectId);
+  apply('Change drawing order', (x) => updateLayer(x, l.id, { drawAnim: { ...l.drawAnim, order, orderPreset: 'custom' } }));
+}
+
+/** Per-shape timing override (undefined restores the automatic timing). */
+export function setDrawOverride(objectId: Id, patch: { draw?: number; fill?: number }) {
+  const o = doc().objects[objectId];
+  if (!o) return;
+  liveEdit('Shape timing', (x) => {
+    const l = x.layers[o.layerId];
+    if (!hasDrawAnim(l)) return x;
+    const cur = { ...l.drawAnim.overrides[objectId], ...patch };
+    for (const k of ['draw', 'fill'] as const) if (cur[k] === undefined) delete cur[k];
+    const overrides = { ...l.drawAnim.overrides, [objectId]: cur };
+    if (!Object.keys(cur).length) delete overrides[objectId];
+    return growTimeline(updateLayer(x, l.id, { drawAnim: { ...l.drawAnim, overrides } }));
+  });
 }
 
 // ---------------------------------------------------------------- image import & tracing

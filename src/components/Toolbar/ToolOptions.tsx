@@ -103,7 +103,7 @@ function RevealOptions() {
           <NumberField label="Speed" value={r.speed} min={0.1} max={10} step={0.1} precision={1} suffix="×" onChange={(v) => cmd.setRevealTiming(cover.id, { speed: v })} title="Playback speed of the recorded strokes" />
           <NumberField label="Max pause" value={r.maxGap} min={0} max={5} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setRevealTiming(cover.id, { maxGap: v })} title="Longest pause kept between strokes" />
           <span className="muted small">{r.strokes.length} stroke{r.strokes.length === 1 ? '' : 's'}</span>
-          <button type="button" className="btn small" onClick={cmd.fitTimelineToReveal} title="Set the timeline duration to the length of the reveal">
+          <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation} title="Set the timeline duration to the length of the reveal">
             Fit timeline
           </button>
           <button type="button" className="btn small" disabled={!r.strokes.length} onClick={() => cmd.resetReveal(cover.id)} title="Delete all recorded strokes and restore the cover (undoable)">

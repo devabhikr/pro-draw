@@ -40,7 +40,7 @@ describe('contours', () => {
 describe('trace', () => {
   it('produces a compound shape with a hole and drops specks', () => {
     const rows = ['..........', '.######...', '.#....#...', '.#....#..#', '.######...', '..........'];
-    const shapes = trace(img(rows, 8), { ...DEFAULT_TRACE, noise: 100 });
+    const shapes = trace(img(rows, 8), { ...DEFAULT_TRACE, mode: 'shapes', noise: 100 });
     expect(shapes).toHaveLength(1);
     expect(shapes[0].holes).toHaveLength(1);
     expect(shapes[0].color).toBe('#000000');
@@ -48,7 +48,7 @@ describe('trace', () => {
   });
 
   it('places anchors in document coordinates', () => {
-    const shapes = trace(img(['....', '.##.', '.##.', '....'], 10), { ...DEFAULT_TRACE, noise: 4 }, { scale: 2, offset: { x: 100, y: 50 } });
+    const shapes = trace(img(['....', '.##.', '.##.', '....'], 10), { ...DEFAULT_TRACE, mode: 'shapes', noise: 4 }, { scale: 2, offset: { x: 100, y: 50 } });
     expect(shapes).toHaveLength(1);
     const xs = shapes[0].outer.map((a) => a.x);
     const ys = shapes[0].outer.map((a) => a.y);
@@ -62,7 +62,22 @@ describe('trace', () => {
     const im = img(rows, 6);
     // Make the block mid-grey so it is only ink in the lighter band.
     for (let i = 0; i < im.data.length; i += 4) if (im.data[i] === 0) im.data.set([150, 150, 150], i);
-    const shapes = trace(im, { ...DEFAULT_TRACE, levels: 3 });
+    const shapes = trace(im, { ...DEFAULT_TRACE, mode: 'shapes', levels: 3 });
     expect(new Set(shapes.map((s) => s.level)).size).toBe(1);
+  });
+
+  it('separates touching regions of different colours in colours mode', () => {
+    const W = 60;
+    const H = 40;
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const inBlue = x >= 5 && x < 30 && y >= 5 && y < 35;
+        const inRed = x >= 30 && x < 55 && y >= 5 && y < 35;
+        data.set(inBlue ? [40, 100, 230, 255] : inRed ? [220, 40, 40, 255] : [255, 255, 255, 255], (y * W + x) * 4);
+      }
+    const shapes = trace({ data, width: W, height: H }, { ...DEFAULT_TRACE, colors: 4, noise: 10 });
+    expect(shapes).toHaveLength(2);
+    expect(shapes.map((s) => s.color).sort()).toEqual(['#2864e6', '#dc2828']);
   });
 });

@@ -11,7 +11,8 @@ import { getSurface } from '@/engine/raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { toSvgPathData } from '@/engine/paths/pathOps';
-import { paintRef, paintServerId } from '@/engine/rendering/paint';
+import { objectMarkup, paintRef, paintServerId } from '@/engine/rendering/paint';
+import { drawLayerMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 
 function GradientDef({ paint, id }: { paint: Paint; id: string }) {
   if (paint.kind === 'linear')
@@ -133,11 +134,33 @@ const RevealCoverView = memo(function RevealCoverView({ id, width, height }: { i
   );
 });
 
+/** A vector layer playing its draw & colour animation (same markup as export). */
+function AnimatedVectorLayer({ id, width, height }: { id: string; width: number; height: number }) {
+  const doc = useDocument((s) => s.doc);
+  const time = useAnimation((s) => s.time);
+  const layer = doc.layers[id];
+  if (!hasDrawAnim(layer)) return null;
+  return (
+    <svg
+      className="layer-svg"
+      data-layer={id}
+      data-draw-anim="playing"
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="none"
+      overflow="visible"
+      style={{ opacity: layer.opacity, display: layer.visible ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
+      dangerouslySetInnerHTML={{ __html: drawLayerMarkup(doc, layer, time, objectMarkup) }}
+    />
+  );
+}
+
 const LayerView = memo(function LayerView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
+  const animating = useAnimation((s) => s.playing || s.time > 0);
   if (layer && layer.type === 'mask') return <RevealCoverView id={id} width={width} height={height} />;
   if (layer && (layer.type === 'raster' || layer.type === 'reference')) return <RasterLayerView id={id} width={width} height={height} />;
   if (!layer || layer.type !== 'vector') return null;
+  if (animating && hasDrawAnim(layer)) return <AnimatedVectorLayer id={id} width={width} height={height} />;
   return (
     <svg
       className="layer-svg"

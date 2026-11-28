@@ -16,7 +16,7 @@ export interface CompositeOptions {
   /** Hook to draw extra content per layer (mask layers / reveal in Phase 6). */
   drawLayer?: (ctx: CanvasRenderingContext2D, layerId: string) => boolean;
   canvas?: HTMLCanvasElement;
-  /** Render reveal covers as they look at this timeline time (seconds) instead of their live state. */
+  /** Render reveal covers and draw & colour animations as they look at this timeline time (seconds). */
   time?: number;
 }
 
@@ -64,7 +64,7 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
   let batch: string[] = [];
   const flush = async () => {
     if (!batch.length) return;
-    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch) });
+    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time });
     batch = [];
     ctx.drawImage(await svgImage(svg), 0, 0, W, H);
   };

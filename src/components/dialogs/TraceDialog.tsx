@@ -3,28 +3,48 @@
  * Worker as settings change), then "Create shapes" adds them as editable paths
  * on a new vector layer above the source image.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { useDocument, useSelection } from '@/stores/hooks';
-import { toast } from '@/stores/uiStore';
-import { DEFAULT_TRACE, type TracedShape, type TraceOptions } from '@/engine/trace/trace';
-import { toSvgPathData } from '@/engine/paths/pathOps';
-import { addTracedShapes, runTrace, traceSource, type TraceOutput, type TraceSource } from '@/services/traceService';
-import { ColorField, Select, Slider } from '../common/Fields';
-import { Dialog, closeDialog } from './Dialogs';
+import { useEffect, useMemo, useState } from "react";
+import { useDocument, useSelection } from "@/stores/hooks";
+import { toast } from "@/stores/uiStore";
+import {
+  DEFAULT_TRACE,
+  type TracedShape,
+  type TraceOptions,
+} from "@/engine/trace/trace";
+import { toSvgPathData } from "@/engine/paths/pathOps";
+import {
+  addTracedShapes,
+  runTrace,
+  traceSource,
+  type TraceOutput,
+  type TraceSource,
+} from "@/services/traceService";
+import { ColorField, Select, Slider } from "../common/Fields";
+import { Dialog, closeDialog } from "./Dialogs";
+import * as cmd from "@/app/commands";
 
-const shapeData = (s: TracedShape) => toSvgPathData({ anchors: s.outer, closed: true, holes: s.holes });
+const shapeData = (s: TracedShape) =>
+  toSvgPathData({ anchors: s.outer, closed: true, holes: s.holes });
 
 export function TraceDialog() {
   const layerId = useSelection((s) => s.activeLayerId);
   const layer = useDocument((s) => s.doc.layers[layerId]);
   const [opts, setOpts] = useState<TraceOptions>(DEFAULT_TRACE);
-  const [out, setOut] = useState<TraceOutput>({ colorMode: 'image', color: '#1d1d24', strokeOnly: false });
+  const [out, setOut] = useState<TraceOutput>({
+    colorMode: "image",
+    color: "#1d1d24",
+    strokeOnly: false,
+  });
   const [hideSource, setHideSource] = useState(true);
+  const [animate, setAnimate] = useState(true);
   const [shapes, setShapes] = useState<TracedShape[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const src = useMemo<TraceSource | null>(() => (layerId ? traceSource(layerId) : null), [layerId]);
+  const src = useMemo<TraceSource | null>(
+    () => (layerId ? traceSource(layerId) : null),
+    [layerId],
+  );
   const set = (p: Partial<TraceOptions>) => setOpts((o) => ({ ...o, ...p }));
 
   useEffect(() => {
@@ -51,27 +71,49 @@ export function TraceDialog() {
     };
   }, [src, opts]);
 
-  const nodes = shapes?.reduce((n, s) => n + s.outer.length + s.holes.reduce((m, h) => m + h.length, 0), 0) ?? 0;
-  const view = src ? { x: src.place.offset.x, y: src.place.offset.y, w: src.image.width * src.place.scale, h: src.image.height * src.place.scale } : null;
+  const nodes =
+    shapes?.reduce(
+      (n, s) => n + s.outer.length + s.holes.reduce((m, h) => m + h.length, 0),
+      0,
+    ) ?? 0;
+  const view = src
+    ? {
+        x: src.place.offset.x,
+        y: src.place.offset.y,
+        w: src.image.width * src.place.scale,
+        h: src.image.height * src.place.scale,
+      }
+    : null;
 
   const create = () => {
     if (!shapes?.length || !layerId) return;
-    addTracedShapes(layerId, shapes, out, hideSource);
-    toast(`Created ${shapes.length} editable shape${shapes.length === 1 ? '' : 's'} (${nodes} nodes) on a new layer.`, 'success');
+    // One undo step: shapes, hidden source and (optionally) the animation.
+    const newLayer = addTracedShapes(layerId, shapes, out, hideSource, animate ? (d, id) => cmd.withDrawAnim(d, id) : undefined);
+    toast(
+      `Created ${shapes.length} editable shape${shapes.length === 1 ? "" : "s"} (${nodes} nodes) on a new layer.${newLayer && animate ? " Press Play to watch it draw and colour itself." : ""}`,
+      "success",
+    );
     closeDialog();
   };
 
   return (
     <Dialog
-      title={`Trace image${layer ? ` — ${layer.name}` : ''}`}
+      title={`Trace image${layer ? ` — ${layer.name}` : ""}`}
       wide
       footer={
         <>
           <button type="button" className="btn" onClick={closeDialog}>
             Cancel
           </button>
-          <button type="button" className="btn primary" disabled={busy || !shapes?.length} onClick={create}>
-            {busy ? `Tracing… ${Math.round(progress * 100)}%` : `Create ${shapes?.length ?? 0} shapes`}
+          <button
+            type="button"
+            className="btn primary"
+            disabled={busy || !shapes?.length}
+            onClick={create}
+          >
+            {busy
+              ? `Tracing… ${Math.round(progress * 100)}%`
+              : `Create ${shapes?.length ?? 0} shapes`}
           </button>
         </>
       }
@@ -82,55 +124,184 @@ export function TraceDialog() {
         <div className="trace-layout">
           <div className="trace-preview" aria-label="Trace preview">
             {view && (
-              <svg viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} preserveAspectRatio="xMidYMid meet">
-                <rect x={view.x} y={view.y} width={view.w} height={view.h} fill="#fff" />
+              <svg
+                viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <rect
+                  x={view.x}
+                  y={view.y}
+                  width={view.w}
+                  height={view.h}
+                  fill="#fff"
+                />
                 {shapes?.map((s, i) => (
                   <path
                     key={i}
                     d={shapeData(s)}
                     fillRule="evenodd"
-                    fill={out.strokeOnly ? 'none' : out.colorMode === 'image' ? s.color : out.color}
-                    stroke={out.strokeOnly ? (out.colorMode === 'image' ? s.color : out.color) : 'none'}
+                    fill={
+                      out.strokeOnly
+                        ? "none"
+                        : out.colorMode === "image"
+                          ? s.color
+                          : out.color
+                    }
+                    stroke={
+                      out.strokeOnly
+                        ? out.colorMode === "image"
+                          ? s.color
+                          : out.color
+                        : "none"
+                    }
                     strokeWidth={out.strokeOnly ? Math.max(1, view.w / 400) : 0}
                   />
                 ))}
               </svg>
             )}
-            <div className="trace-stats">{busy ? 'Tracing…' : error ? '' : `${shapes?.length ?? 0} shapes · ${nodes} nodes`}</div>
+            <div className="trace-stats">
+              {busy
+                ? "Tracing…"
+                : error
+                  ? ""
+                  : `${shapes?.length ?? 0} shapes · ${nodes} nodes`}
+            </div>
           </div>
           <div className="trace-controls">
             <div className="seg wide">
-              <button type="button" className={opts.mode === 'shapes' ? 'active' : ''} onClick={() => set({ mode: 'shapes', threshold: 128 })}>
-                Shapes
+              <button
+                type="button"
+                className={opts.mode === "colors" ? "active" : ""}
+                onClick={() => set({ mode: "colors" })}
+                title="One shape per colour area: best for coloured pictures"
+              >
+                Colours
               </button>
-              <button type="button" className={opts.mode === 'edges' ? 'active' : ''} onClick={() => set({ mode: 'edges', threshold: 40, levels: 1 })}>
+              <button
+                type="button"
+                className={opts.mode === "shapes" ? "active" : ""}
+                onClick={() => set({ mode: "shapes", threshold: 128 })}
+                title="Dark areas become shapes: best for black line art"
+              >
+                Line art
+              </button>
+              <button
+                type="button"
+                className={opts.mode === "edges" ? "active" : ""}
+                onClick={() => set({ mode: "edges", threshold: 40, levels: 1 })}
+              >
                 Edges
               </button>
             </div>
-            <Slider label={opts.mode === 'edges' ? 'Edge strength' : 'Threshold'} min={1} max={254} value={opts.threshold} onChange={(v) => set({ threshold: v })} />
-            {opts.mode === 'shapes' && <Slider label="Colour levels" min={1} max={6} value={opts.levels} onChange={(v) => set({ levels: v })} />}
-            <Slider label="Ignore specks" suffix=" px²" min={0} max={400} value={opts.noise} onChange={(v) => set({ noise: v })} />
-            <Slider label="Smoothing" suffix="%" min={0} max={100} value={Math.round(opts.smoothing * 100)} onChange={(v) => set({ smoothing: v / 100 })} />
-            <Slider label="Detail" suffix="%" min={0} max={100} value={Math.round(opts.detail * 100)} onChange={(v) => set({ detail: v / 100 })} />
-            <Slider label="Corner angle" suffix="°" min={20} max={150} value={opts.cornerAngle} onChange={(v) => set({ cornerAngle: v })} />
-            <label className="check">
-              <input type="checkbox" checked={opts.invert} onChange={(e) => set({ invert: e.target.checked })} /> Invert (trace light areas)
-            </label>
+            {opts.mode === "colors" ? (
+              <Slider
+                label="Colours"
+                min={2}
+                max={24}
+                value={opts.colors}
+                onChange={(v) => set({ colors: v })}
+              />
+            ) : (
+              <Slider
+                label={opts.mode === "edges" ? "Edge strength" : "Threshold"}
+                min={1}
+                max={254}
+                value={opts.threshold}
+                onChange={(v) => set({ threshold: v })}
+              />
+            )}
+            {opts.mode === "shapes" && (
+              <Slider
+                label="Grey levels"
+                min={1}
+                max={6}
+                value={opts.levels}
+                onChange={(v) => set({ levels: v })}
+              />
+            )}
+            <Slider
+              label="Ignore specks"
+              suffix=" px²"
+              min={0}
+              max={400}
+              value={opts.noise}
+              onChange={(v) => set({ noise: v })}
+            />
+            <Slider
+              label="Smoothing"
+              suffix="%"
+              min={0}
+              max={100}
+              value={Math.round(opts.smoothing * 100)}
+              onChange={(v) => set({ smoothing: v / 100 })}
+            />
+            <Slider
+              label="Detail"
+              suffix="%"
+              min={0}
+              max={100}
+              value={Math.round(opts.detail * 100)}
+              onChange={(v) => set({ detail: v / 100 })}
+            />
+            <Slider
+              label="Corner angle"
+              suffix="°"
+              min={20}
+              max={150}
+              value={opts.cornerAngle}
+              onChange={(v) => set({ cornerAngle: v })}
+            />
+            {opts.mode !== "colors" && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={opts.invert}
+                  onChange={(e) => set({ invert: e.target.checked })}
+                />{" "}
+                Invert (trace light areas)
+              </label>
+            )}
             <Select
               label="Colour"
               value={out.colorMode}
               options={[
-                { value: 'image', label: 'From image' },
-                { value: 'single', label: 'Single colour' },
+                { value: "image", label: "From image" },
+                { value: "single", label: "Single colour" },
               ]}
               onChange={(v) => setOut((o) => ({ ...o, colorMode: v }))}
             />
-            {out.colorMode === 'single' && <ColorField label="Shape colour" value={out.color} onChange={(c) => setOut((o) => ({ ...o, color: c }))} />}
+            {out.colorMode === "single" && (
+              <ColorField
+                label="Shape colour"
+                value={out.color}
+                onChange={(c) => setOut((o) => ({ ...o, color: c }))}
+              />
+            )}
             <label className="check">
-              <input type="checkbox" checked={out.strokeOnly} onChange={(e) => setOut((o) => ({ ...o, strokeOnly: e.target.checked }))} /> Outlines only (no fill)
+              <input
+                type="checkbox"
+                checked={out.strokeOnly}
+                onChange={(e) =>
+                  setOut((o) => ({ ...o, strokeOnly: e.target.checked }))
+                }
+              />{" "}
+              Outlines only (no fill)
             </label>
             <label className="check">
-              <input type="checkbox" checked={hideSource} onChange={(e) => setHideSource(e.target.checked)} /> Hide the source image afterwards
+              <input
+                type="checkbox"
+                checked={animate}
+                onChange={(e) => setAnimate(e.target.checked)}
+              />{" "}
+              Animate: draw the lines, then colour in
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={hideSource}
+                onChange={(e) => setHideSource(e.target.checked)}
+              />{" "}
+              Hide the source image afterwards
             </label>
             {error && <p className="error">Tracing failed: {error}</p>}
           </div>

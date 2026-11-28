@@ -3,6 +3,7 @@ import type { Paint, PathObject, ProjectDocument } from '@/types/document';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
 import { peekSurface } from '../raster/surfaces';
+import { drawLayerMarkup, hasDrawAnim } from '../animation/drawAnim';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
 
@@ -29,7 +30,7 @@ export function gradientMarkup(p: Paint, id: string): string {
   return `<radialGradient id="${id}" cx="${p.cx}" cy="${p.cy}" r="${p.r}">${stops}</radialGradient>`;
 }
 
-export function objectMarkup(o: PathObject): string {
+export function objectMarkup(o: PathObject, extraAttrs = ''): string {
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
   const defs = gradientMarkup(o.fill, paintServerId(o.id, 'fill')) + gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke'));
@@ -46,6 +47,7 @@ export function objectMarkup(o: PathObject): string {
     `stroke-linejoin="${o.stroke.join}"`,
     o.stroke.dash ? `stroke-dasharray="${o.stroke.dash.join(' ')}"` : '',
     o.opacity < 1 ? `opacity="${o.opacity}"` : '',
+    extraAttrs,
   ]
     .filter(Boolean)
     .join(' ');
@@ -61,6 +63,8 @@ export interface SvgOptions {
   layerIds?: Set<string>;
   /** Embed raster layers as PNG images (SVG export). */
   embedRaster?: boolean;
+  /** Render draw & colour animations as they look at this time (seconds). */
+  time?: number;
 }
 
 export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
@@ -82,10 +86,12 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
     }
     if (l.type !== 'vector') continue;
     parts.push(`<g id="${esc(l.id)}" data-name="${esc(l.name)}"${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''}>`);
-    for (const oid of l.objectIds) {
-      const o = doc.objects[oid];
-      if (o && o.visible) parts.push(objectMarkup(o));
-    }
+    if (opts.time !== undefined && hasDrawAnim(l)) parts.push(drawLayerMarkup(doc, l, opts.time, objectMarkup));
+    else
+      for (const oid of l.objectIds) {
+        const o = doc.objects[oid];
+        if (o && o.visible) parts.push(objectMarkup(o));
+      }
     parts.push('</g>');
   }
   parts.push('</svg>');
