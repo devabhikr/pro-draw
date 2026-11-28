@@ -2,7 +2,7 @@
 
 A browser-based vector illustration, painting and reveal-animation editor (React + TypeScript + Vite, SVG vector engine, IndexedDB storage).
 
-**Current build:** Phases 1–2 (editor UI, Bezier vector engine), 4–5 (painting layers, brushes) and 6 (reveal animation) are complete. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture, data model and roadmap.
+**Current build:** Phases 1–2 (editor UI, Bezier vector engine), 4–5 (painting layers, brushes) 6 (reveal animation) and 7 (image import + auto-tracing) are complete. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture, data model and roadmap.
 
 ## Run
 
@@ -12,7 +12,7 @@ npm run dev        # http://localhost:5173
 npm test           # engine unit tests (vitest)
 npm run build      # type-check + production build
 # browser smoke test (Playwright must be installed):
-npx vite preview --port 4173 & node e2e/editor-smoke.cjs && node e2e/paint-smoke.cjs && node e2e/reveal-smoke.cjs
+npx vite preview --port 4173 & node e2e/editor-smoke.cjs && node e2e/paint-smoke.cjs && node e2e/reveal-smoke.cjs && node e2e/trace-smoke.cjs
 ```
 
 ## What works now
@@ -29,6 +29,7 @@ npx vite preview --port 4173 & node e2e/editor-smoke.cjs && node e2e/paint-smoke
 - **Painting (N / B / E):** pencil, brush, soft, marker and airbrush presets, plus an eraser. Each has its own size, opacity, hardness, flow, smoothing and pen-pressure settings, and `[`/`]` resize the brush. Painting happens on painting layers, and one is created automatically if needed, so vector shapes are never flattened.
 - **Paint bucket:** on a painting layer, the Fill tool fills an area bounded by the lines on all visible layers (vector outlines included), with tolerance and edge-expand settings.
 - **Reveal animation (R):** the Reveal tool adds a white "Reveal cover" layer on top (or use the layer panel button) and brushes it away to uncover the artwork, which is never modified. Every stroke is recorded with its real timing and pressure. Press Play or scrub the timeline to watch the reveal replay stroke by stroke. Set the cover colour, playback speed and the longest pause kept between strokes; strokes appear as blocks on the cover's timeline lane. "See through" shows the artwork faintly while you work; Undo removes a stroke's pixels and recording together; Reset clears the recording.
+- **Image import & auto-trace:** drop a PNG, JPG, WebP, GIF or SVG on the canvas (or use the image button in the top bar) to add it as a reference layer. "Trace image…" (Layers panel or top bar) turns it into editable vector shapes with a live preview: Shapes or Edges mode, threshold, colour levels, speck removal, smoothing, detail, corner angle, invert, colours from the image or one colour, and outlines only. Shapes with holes stay single compound shapes. Tracing runs in a background worker.
 - **Undo/redo** for every edit (patch-based), autosave to IndexedDB, and an open/import/delete project dialog.
 - **Export:** PNG/JPG (0.5× to 4×, optional transparency), SVG (stays vector), and the project JSON file.
 - **Timeline:** play/pause/stop, frame stepping, scrubbing, 24/30/60 fps, duration, speed and loop.

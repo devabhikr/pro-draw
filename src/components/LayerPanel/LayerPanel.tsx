@@ -79,7 +79,7 @@ function LayerRow({ id, index, dragState }: { id: string; index: number; dragSta
         <button type="button" className="mini" onClick={(e) => (e.stopPropagation(), setExpanded(!expanded))} title={expanded ? 'Collapse' : 'Expand'}>
           <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
         </button>
-        <Icon name={layer.type === 'vector' ? 'vector' : layer.type === 'raster' ? 'brush' : layer.type === 'mask' ? 'reveal' : 'layers'} size={14} className="layer-type" />
+        <Icon name={layer.type === 'vector' ? 'vector' : layer.type === 'raster' ? 'brush' : layer.type === 'mask' ? 'reveal' : layer.type === 'reference' ? 'image' : 'layers'} size={14} className="layer-type" />
         {editing ? (
           <input
             autoFocus
@@ -147,6 +147,11 @@ export function LayerPanel() {
       {active?.type === 'raster' && (
         <button type="button" className="btn small" onClick={() => cmd.clearPaintingLayer(activeId)}>
           Clear painting layer
+        </button>
+      )}
+      {(active?.type === 'reference' || active?.type === 'raster') && (
+        <button type="button" className="btn small" onClick={cmd.openTraceDialog}>
+          Trace image…
         </button>
       )}
       {active?.type === 'mask' && active.reveal && (

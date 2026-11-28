@@ -35,6 +35,7 @@ import { renderComposite } from '@/engine/rendering/composite';
 import { isRevealCover, renderFullCover, revealTotal } from '@/engine/animation/reveal';
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
 import type { RevealData } from '@/types/document';
+import { importImageFile } from '@/services/importService';
 
 const doc = () => documentStore.getState().doc;
 const sel = () => selectionStore.getState();
@@ -536,4 +537,32 @@ export function fitTimelineToReveal() {
   }
   const duration = Math.max(1, Math.ceil((total + 1) * 10) / 10);
   apply('Fit timeline to reveal', (x) => ({ ...x, timeline: { ...x.timeline, duration } }));
+}
+
+// ---------------------------------------------------------------- image import & tracing
+/** Imports image files as reference layers; offers tracing for the last one. */
+export async function importImages(files: FileList | File[]) {
+  let last: Id | null = null;
+  for (const f of Array.from(files)) {
+    try {
+      last = await importImageFile(f);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  }
+  if (last) toast('Image imported as a reference layer. Use "Trace image" in the Layers panel to turn it into editable shapes.', 'success');
+}
+
+/** Opens the trace dialog for the active (or topmost) pixel layer. */
+export function openTraceDialog() {
+  const d = doc();
+  const active = d.layers[sel().activeLayerId];
+  const ok = (id: Id) => d.layers[id] && (d.layers[id].type === 'reference' || d.layers[id].type === 'raster') && !!peekSurface(id);
+  const id = active && ok(active.id) ? active.id : [...d.layerOrder].reverse().find(ok);
+  if (!id) {
+    toast('Import an image first (drop it on the canvas or use the Import image button), or select a painting layer.', 'info');
+    return;
+  }
+  if (id !== active?.id) sel().setActiveLayer(id);
+  uiStore.getState().openDialog('trace');
 }
