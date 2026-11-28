@@ -1,0 +1,147 @@
+/**
+ * Bottom timeline: transport (play/pause/stop/frame step), FPS + duration,
+ * a scrubbable ruler with a live playhead, and per-object tracks.
+ * Keyframe editing and animation export arrive in Phase 8.
+ */
+import { useRef } from 'react';
+import { useAnimation, useDocument } from '@/stores/hooks';
+import { documentStore } from '@/stores/documentStore';
+import { animationStore } from '@/stores/animationStore';
+import { pause, play, seek, stepFrame, stop } from '@/engine/animation/playback';
+import { IconButton, NumberField, Select } from '../common/Fields';
+import { Icon } from '../common/Icon';
+
+const fmt = (t: number, fps: number) => {
+  const m = Math.floor(t / 60);
+  const s = Math.floor(t % 60);
+  const f = Math.round((t % 1) * fps);
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}:${String(Math.min(f, fps - 1)).padStart(2, '0')}`;
+};
+
+function Ruler({ duration, fps }: { duration: number; fps: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const time = useAnimation((s) => s.time);
+  const scrub = (e: React.PointerEvent) => {
+    const el = ref.current!;
+    el.setPointerCapture(e.pointerId);
+    const to = (x: number) => {
+      const r = el.getBoundingClientRect();
+      seek(((x - r.left) / r.width) * duration);
+    };
+    pause();
+    to(e.clientX);
+    const move = (ev: PointerEvent) => to(ev.clientX);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  };
+  const ticks = [];
+  const majorEvery = duration > 60 ? 10 : duration > 20 ? 5 : 1;
+  for (let s = 0; s <= duration; s += majorEvery) {
+    ticks.push(
+      <div key={s} className="tick major" style={{ left: `${(s / duration) * 100}%` }}>
+        <span>{s}s</span>
+      </div>,
+    );
+  }
+  if (duration <= 20) {
+    const step = duration <= 5 ? 1 / fps * Math.ceil(fps / 6) : 0.5;
+    for (let s = 0; s < duration; s += step) if (Math.abs(s - Math.round(s)) > 1e-6) ticks.push(<div key={`m${s}`} className="tick" style={{ left: `${(s / duration) * 100}%` }} />);
+  }
+  return (
+    <div className="tl-ruler" ref={ref} onPointerDown={scrub}>
+      {ticks}
+      <div className="playhead" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }}>
+        <span />
+      </div>
+    </div>
+  );
+}
+
+function Tracks({ duration }: { duration: number }) {
+  const layers = useDocument((s) => s.doc.layerOrder);
+  const docLayers = useDocument((s) => s.doc.layers);
+  const tracks = useDocument((s) => s.doc.timeline.tracks);
+  const time = useAnimation((s) => s.time);
+  return (
+    <div className="tl-tracks">
+      {[...layers].reverse().map((lid) => {
+        const l = docLayers[lid];
+        const n = tracks.filter((t) => t.targetId === lid || l.objectIds.includes(t.targetId)).length;
+        return (
+          <div className="tl-track" key={lid}>
+            <div className="tl-track-name">
+              <Icon name="layers" size={12} /> {l.name}
+            </div>
+            <div className="tl-track-lane">
+              <div className="playhead-line" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }} />
+              {n === 0 && <span className="lane-empty">No keyframes</span>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Timeline() {
+  const playing = useAnimation((s) => s.playing);
+  const time = useAnimation((s) => s.time);
+  const speed = useAnimation((s) => s.speed);
+  const loop = useAnimation((s) => s.loop);
+  const { duration, fps } = useDocument((s) => s.doc.timeline);
+  const setTimeline = (patch: Partial<{ duration: number; fps: 24 | 30 | 60 }>) => documentStore.getState().apply('Timeline settings', (d) => ({ ...d, timeline: { ...d.timeline, ...patch } }));
+  return (
+    <div className="timeline">
+      <div className="tl-toolbar">
+        <IconButton icon="prev" title="Previous frame (,)" onClick={() => stepFrame(-1)} />
+        {playing ? <IconButton icon="pause" title="Pause (Enter)" onClick={pause} /> : <IconButton icon="play" title="Play" onClick={play} />}
+        <IconButton icon="stop" title="Stop" onClick={stop} />
+        <IconButton icon="next" title="Next frame (.)" onClick={() => stepFrame(1)} />
+        <span className="timecode" title="Current time (mm:ss:frame)">
+          {fmt(time, fps)}
+        </span>
+        <span className="muted small">frame {Math.round(time * fps)}</span>
+        <div className="tb-spacer" />
+        <label className="check small">
+          <input type="checkbox" checked={loop} onChange={(e) => animationStore.getState().setLoop(e.target.checked)} /> Loop
+        </label>
+        <Select
+          title="Playback speed"
+          value={String(speed) as '0.5' | '1' | '2'}
+          options={[
+            { value: '0.5', label: '0.5×' },
+            { value: '1', label: '1×' },
+            { value: '2', label: '2×' },
+          ]}
+          onChange={(v) => animationStore.getState().setSpeed(Number(v))}
+        />
+        <Select
+          title="Frames per second"
+          value={String(fps) as '24' | '30' | '60'}
+          options={[
+            { value: '24', label: '24 fps' },
+            { value: '30', label: '30 fps' },
+            { value: '60', label: '60 fps' },
+          ]}
+          onChange={(v) => setTimeline({ fps: Number(v) as 24 | 30 | 60 })}
+        />
+        <NumberField label="Duration" value={duration} min={1} max={3600} suffix="s" precision={1} onChange={(v) => setTimeline({ duration: v })} />
+        <button type="button" className="btn small" disabled title="Keyframes arrive in Phase 8">
+          <Icon name="keyframe" size={13} /> Add keyframe
+        </button>
+        <button type="button" className="btn small" disabled title="Animation export (WebM) arrives in Phase 8">
+          Export video
+        </button>
+      </div>
+      <div className="tl-body">
+        <div className="tl-head-spacer" />
+        <Ruler duration={duration} fps={fps} />
+        <Tracks duration={duration} />
+      </div>
+    </div>
+  );
+}

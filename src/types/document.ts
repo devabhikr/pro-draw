@@ -1,0 +1,158 @@
+/**
+ * ProDraw project data model.
+ *
+ * The document is a normalized, immutable tree: layers and objects live in
+ * id-keyed maps and refer to each other by id. Every edit produces a new
+ * document object that shares untouched entities by reference, which lets
+ * the history system store only the entities that actually changed.
+ */
+
+export type Id = string;
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+/**
+ * corner    – handles move independently (or are absent).
+ * smooth    – handles stay collinear, lengths are independent.
+ * symmetric – handles stay collinear and equal in length.
+ */
+export type AnchorType = 'corner' | 'smooth' | 'symmetric';
+
+/** A Bezier anchor. Handles are stored as offsets relative to the anchor. */
+export interface Anchor {
+  id: Id;
+  x: number;
+  y: number;
+  hin: Vec2 | null;
+  hout: Vec2 | null;
+  type: AnchorType;
+}
+
+/** Path geometry in the object's local coordinate space. */
+export interface PathGeometry {
+  anchors: Anchor[];
+  closed: boolean;
+}
+
+export interface GradientStop {
+  offset: number; // 0..1
+  color: string; // #rrggbb
+  opacity: number; // 0..1
+}
+
+/** Gradient coordinates are in objectBoundingBox units (0..1). */
+export type Paint =
+  | { kind: 'none' }
+  | { kind: 'solid'; color: string; opacity?: number }
+  | { kind: 'linear'; stops: GradientStop[]; x1: number; y1: number; x2: number; y2: number }
+  | { kind: 'radial'; stops: GradientStop[]; cx: number; cy: number; r: number }
+  /** Reserved for Phase 3: pattern/texture/image fills reference an asset id. */
+  | { kind: 'pattern'; assetId: Id; scale: number; rotation: number };
+
+export type PaintKind = Paint['kind'];
+
+export interface StrokeStyle {
+  paint: Paint;
+  width: number;
+  cap: 'butt' | 'round' | 'square';
+  join: 'miter' | 'round' | 'bevel';
+  dash: number[] | null;
+}
+
+/** World matrix = translate(x, y) · rotate(rotation°) · scale(scaleX, scaleY). */
+export interface Transform {
+  x: number;
+  y: number;
+  rotation: number; // degrees
+  scaleX: number;
+  scaleY: number;
+}
+
+interface BaseObject {
+  id: Id;
+  name: string;
+  layerId: Id;
+  visible: boolean;
+  locked: boolean;
+  opacity: number;
+  transform: Transform;
+}
+
+/** Every vector object (pen paths, rectangles, ellipses, stars…) is a path. */
+export interface PathObject extends BaseObject {
+  kind: 'path';
+  geometry: PathGeometry;
+  fill: Paint;
+  stroke: StrokeStyle;
+  fillRule: 'nonzero' | 'evenodd';
+}
+
+/** Future object kinds (text, image) extend this union. */
+export type SceneObject = PathObject;
+
+export type LayerType = 'vector' | 'raster' | 'background' | 'reference' | 'mask' | 'animation' | 'group';
+
+export interface Layer {
+  id: Id;
+  name: string;
+  type: LayerType;
+  visible: boolean;
+  locked: boolean;
+  opacity: number;
+  blendMode: 'normal' | 'multiply' | 'screen' | 'overlay';
+  /** Vector layers: object ids, bottom → top. */
+  objectIds: Id[];
+  /** Group parent (Phase 4). */
+  parentId: Id | null;
+  /** Raster / reference layers: pixel data lives in IndexedDB under this asset id (Phase 5/7). */
+  assetId?: Id | null;
+  /** Mask layers: the layers this mask reveals (Phase 6). */
+  maskTargets?: Id[];
+}
+
+export interface CanvasSettings {
+  width: number;
+  height: number;
+  background: string;
+  transparent: boolean;
+}
+
+export type AnimatableProperty = 'x' | 'y' | 'scaleX' | 'scaleY' | 'rotation' | 'opacity' | 'reveal';
+
+export interface Keyframe {
+  id: Id;
+  time: number; // seconds
+  value: number;
+  easing: 'linear' | 'easeIn' | 'easeOut' | 'easeInOut' | 'step';
+}
+
+export interface AnimationTrack {
+  id: Id;
+  targetId: Id; // object or layer id
+  property: AnimatableProperty;
+  keyframes: Keyframe[];
+}
+
+export interface TimelineSettings {
+  duration: number; // seconds
+  fps: 24 | 30 | 60;
+  tracks: AnimationTrack[];
+}
+
+export interface ProjectDocument {
+  format: 'prodraw';
+  version: 1;
+  id: Id;
+  name: string;
+  createdAt: number;
+  updatedAt: number;
+  canvas: CanvasSettings;
+  layers: Record<Id, Layer>;
+  /** Layer ids, bottom → top. */
+  layerOrder: Id[];
+  objects: Record<Id, SceneObject>;
+  timeline: TimelineSettings;
+}

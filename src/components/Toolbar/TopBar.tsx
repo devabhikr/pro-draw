@@ -1,0 +1,68 @@
+import { useDocument, useView } from '@/stores/hooks';
+import { Icon } from '../common/Icon';
+import { IconButton } from '../common/Fields';
+import * as cmd from '@/app/commands';
+
+function ProjectName() {
+  const name = useDocument((s) => s.doc.name);
+  const dirty = useDocument((s) => s.revision !== s.savedRevision);
+  return (
+    <div className="project-name">
+      <input
+        value={name}
+        aria-label="Project name"
+        onChange={(e) => {
+          const name = e.target.value;
+          cmd.liveEdit('Rename project', (d) => ({ ...d, name }));
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      />
+      <span className={`save-dot ${dirty ? 'dirty' : ''}`} title={dirty ? 'Unsaved changes (autosave pending)' : 'All changes saved'} />
+    </div>
+  );
+}
+
+export function TopBar() {
+  const canUndo = useDocument((s) => s.past.length > 0);
+  const canRedo = useDocument((s) => s.future.length > 0);
+  const undoLabel = useDocument((s) => s.past[s.past.length - 1]?.label);
+  const redoLabel = useDocument((s) => s.future[0]?.label);
+  const zoom = useView((s) => s.zoom);
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <span className="logo">
+          <Icon name="logo" size={18} />
+        </span>
+        <span className="brand-name">ProDraw Studio</span>
+      </div>
+      <div className="tb-group">
+        <IconButton icon="new" title="New project (Ctrl+N)" onClick={() => cmd.openDialog('new')} />
+        <IconButton icon="open" title="Open project (Ctrl+O)" onClick={() => cmd.openDialog('open')} />
+        <IconButton icon="save" title="Save project (Ctrl+S)" onClick={() => cmd.saveNow()} />
+      </div>
+      <div className="tb-group">
+        <IconButton icon="undo" title={`Undo${undoLabel ? ` ${undoLabel}` : ''} (Ctrl+Z)`} disabled={!canUndo} onClick={cmd.undo} />
+        <IconButton icon="redo" title={`Redo${redoLabel ? ` ${redoLabel}` : ''} (Ctrl+Shift+Z)`} disabled={!canRedo} onClick={cmd.redo} />
+      </div>
+      <div className="tb-group">
+        <IconButton icon="zoomOut" title="Zoom out (−)" onClick={cmd.zoomOut} />
+        <button type="button" className="zoom-readout" title="Actual size (Ctrl+1)" onClick={cmd.actualSize}>
+          {Math.round(zoom * 100)}%
+        </button>
+        <IconButton icon="zoomIn" title="Zoom in (+)" onClick={cmd.zoomIn} />
+        <IconButton icon="fit" title="Fit to screen (Ctrl+0)" onClick={cmd.fitToScreen} />
+      </div>
+      <ProjectName />
+      <div className="tb-spacer" />
+      <div className="tb-group">
+        <IconButton icon="canvas" title="Canvas settings" onClick={() => cmd.openDialog('canvas')} />
+        <IconButton icon="keyboard" title="Keyboard shortcuts (?)" onClick={() => cmd.openDialog('shortcuts')} />
+        <IconButton icon="settings" title="Settings" onClick={() => cmd.openDialog('settings')} />
+        <button type="button" className="btn primary" onClick={() => cmd.openDialog('export')}>
+          <Icon name="export" size={16} /> Export
+        </button>
+      </div>
+    </header>
+  );
+}

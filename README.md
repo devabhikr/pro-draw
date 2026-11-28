@@ -1,0 +1,33 @@
+# ProDraw Studio
+
+A browser-based vector illustration, painting and reveal-animation editor (React + TypeScript + Vite, SVG vector engine, IndexedDB storage).
+
+**Current build:** Phase 1 (editor UI) and Phase 2 (Bezier vector engine) are complete. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the architecture, data model and roadmap.
+
+## Run
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # engine unit tests (vitest)
+npm run build      # type-check + production build
+# browser smoke test (Playwright must be installed):
+npx vite preview --port 4173 & node e2e/editor-smoke.cjs
+```
+
+## What works now
+
+- **Pen tool (P):** click for corners, drag for curves (symmetric handles), Alt-drag to break handles, Shift to constrain to 45°. Click the first point to close a shape, Enter/Esc to finish an open path, Backspace to remove the last point. Click the endpoint of a selected open path to continue it.
+- **Node tool (A):** select nodes (click, Shift-click, marquee), drag nodes or handles, Alt-drag to break a handle, drag a curve segment to bend it, double-click a curve to add a node, double-click a node to toggle corner/smooth, Delete removes nodes, arrow keys nudge. Corner / smooth / symmetric conversion. Close and open paths. Auto-smooth. Simplify with an adjustable strength.
+- **Select (V) / Move (M):** click, Shift-click, marquee, drag to move, Alt-drag to duplicate, scale handles (Shift keeps proportions, Alt scales from the centre), rotate handle (Shift snaps to 15°). Numeric X/Y/W/H/rotation, flip, opacity.
+- **Shapes (U):** rectangle (with corner radius), ellipse, polygon, star, line. All are editable Bezier paths.
+- **Fill (K):** fills exactly the clicked closed shape and nothing else. Alt-click applies the stroke colour. Clicking empty canvas fills the background.
+- **Gradient (G):** drag across a shape for a linear gradient, Alt-drag for radial. Stops and angle are editable in the Fill panel.
+- **Eyedropper (I):** picks the fill and stroke of a shape.
+- **Hand (H) / Space-drag / scroll:** pan. Ctrl+scroll or pinch zooms at the cursor. Use +/−, Ctrl+0 (fit) and Ctrl+1 (100%).
+- **Layers:** add, rename (double-click), duplicate, delete, hide, lock, reorder (drag & drop or arrows), opacity, and a per-layer object list with per-object hide/lock.
+- **Undo/redo** for every edit (patch-based), autosave to IndexedDB, and an open/import/delete project dialog.
+- **Export:** PNG/JPG (0.5× to 4×, optional transparency), SVG (stays vector), and the project JSON file.
+- **Timeline:** play/pause/stop, frame stepping, scrubbing, 24/30/60 fps, duration, speed and loop.
+
+Pencil, Brush, Eraser (Phase 5) and Text (Phase 3) are visible but marked "coming in Phase N". They never fake their output.

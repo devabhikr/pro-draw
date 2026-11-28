@@ -1,0 +1,50 @@
+import type { ToolId } from '@/stores/toolStore';
+import { toolStore } from '@/stores/toolStore';
+import type { Tool } from './types';
+import { MoveTool, SelectTool } from './SelectTool';
+import { PenTool } from './PenTool';
+import { NodeTool } from './NodeTool';
+import { BrushTool, EraserTool, EyedropperTool, FillTool, GradientTool, HandTool, PencilTool, ShapeTool, TextTool } from './BasicTools';
+
+export const TOOLS: Record<ToolId, Tool> = {
+  select: SelectTool,
+  move: MoveTool,
+  pen: PenTool,
+  node: NodeTool,
+  pencil: PencilTool,
+  brush: BrushTool,
+  eraser: EraserTool,
+  shape: ShapeTool,
+  fill: FillTool,
+  gradient: GradientTool,
+  eyedropper: EyedropperTool,
+  text: TextTool,
+  hand: HandTool,
+};
+
+/** Toolbar order and single-key shortcuts. */
+export const TOOL_ORDER: { id: ToolId; key: string }[] = [
+  { id: 'select', key: 'V' },
+  { id: 'move', key: 'M' },
+  { id: 'pen', key: 'P' },
+  { id: 'node', key: 'A' },
+  { id: 'pencil', key: 'N' },
+  { id: 'brush', key: 'B' },
+  { id: 'eraser', key: 'E' },
+  { id: 'shape', key: 'U' },
+  { id: 'fill', key: 'K' },
+  { id: 'gradient', key: 'G' },
+  { id: 'eyedropper', key: 'I' },
+  { id: 'text', key: 'T' },
+  { id: 'hand', key: 'H' },
+];
+
+export const getActiveTool = (): Tool => TOOLS[toolStore.getState().active];
+
+// Run activate/deactivate hooks whenever the tool changes.
+toolStore.subscribe((s, prev) => {
+  if (s.active === prev.active) return;
+  TOOLS[prev.active].onDeactivate?.();
+  toolStore.getState().resetInteraction();
+  TOOLS[s.active].onActivate?.();
+});

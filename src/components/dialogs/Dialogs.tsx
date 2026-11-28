@@ -1,0 +1,386 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useDocument, usePrefs, useUi } from '@/stores/hooks';
+import { uiStore } from '@/stores/uiStore';
+import { toast } from '@/stores/uiStore';
+import { documentStore } from '@/stores/documentStore';
+import { prefsStore } from '@/stores/prefsStore';
+import * as storage from '@/services/storageService';
+import { parseProject } from '@/services/projectService';
+import { downloadBlob, exportImage, exportProjectFile, safeFileName, type ImageFormat } from '@/services/exportService';
+import { Icon } from '../common/Icon';
+import { ColorField, NumberField, Select } from '../common/Fields';
+import * as cmd from '@/app/commands';
+import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
+
+const close = () => uiStore.getState().openDialog(null);
+
+function Dialog({ title, children, footer, wide }: { title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  return (
+    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal aria-label={title}>
+        <header>
+          <h2>{title}</h2>
+          <button type="button" className="icon-btn" onClick={close} aria-label="Close">
+            <Icon name="close" size={16} />
+          </button>
+        </header>
+        <div className="modal-body">{children}</div>
+        {footer && <footer>{footer}</footer>}
+      </div>
+    </div>
+  );
+}
+
+const PRESETS = [
+  { label: 'YouTube 1080p (1920×1080)', w: 1920, h: 1080 },
+  { label: 'YouTube 4K (3840×2160)', w: 3840, h: 2160 },
+  { label: 'HD 720p (1280×720)', w: 1280, h: 720 },
+  { label: 'Square post (1080×1080)', w: 1080, h: 1080 },
+  { label: 'Shorts / vertical (1080×1920)', w: 1080, h: 1920 },
+  { label: 'A4 portrait @150dpi (1240×1754)', w: 1240, h: 1754 },
+];
+
+function SizePicker({ w, h, onChange }: { w: number; h: number; onChange: (w: number, h: number) => void }) {
+  return (
+    <>
+      <div className="preset-grid">
+        {PRESETS.map((p) => (
+          <button key={p.label} type="button" className={`preset ${p.w === w && p.h === h ? 'active' : ''}`} onClick={() => onChange(p.w, p.h)}>
+            <span className="preset-shape" style={{ aspectRatio: `${p.w} / ${p.h}` }} />
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <div className="grid2">
+        <NumberField label="Width" value={w} min={16} max={16384} precision={0} suffix="px" onChange={(v) => onChange(Math.round(v), h)} />
+        <NumberField label="Height" value={h} min={16} max={16384} precision={0} suffix="px" onChange={(v) => onChange(w, Math.round(v))} />
+      </div>
+    </>
+  );
+}
+
+function NewDialog() {
+  const [name, setName] = useState('Untitled');
+  const [w, setW] = useState(1920);
+  const [h, setH] = useState(1080);
+  const create = async () => {
+    const s = documentStore.getState();
+    if (s.revision !== s.savedRevision && !(await cmd.saveNow(true))) return;
+    cmd.newProject(name || 'Untitled', w, h);
+    close();
+  };
+  return (
+    <Dialog
+      title="New project"
+      footer={
+        <>
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" onClick={create}>
+            Create
+          </button>
+        </>
+      }
+    >
+      <label className="field">
+        <span className="field-label">Name</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+      </label>
+      <SizePicker w={w} h={h} onChange={(a, b) => (setW(a), setH(b))} />
+      <p className="note">The current project is saved to this browser before the new one opens.</p>
+    </Dialog>
+  );
+}
+
+function OpenDialog() {
+  const [list, setList] = useState<storage.ProjectSummary[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const currentId = useDocument((s) => s.doc.id);
+  const refresh = () =>
+    storage
+      .listProjects()
+      .then(setList)
+      .catch((e) => setError((e as Error).message));
+  useEffect(() => {
+    refresh();
+  }, []);
+  const importFile = async (f: File) => {
+    try {
+      const doc = parseProject(await f.text());
+      cmd.loadDocument(doc);
+      await cmd.saveNow(true);
+      toast(`Imported "${doc.name}"`, 'success');
+      close();
+    } catch (e) {
+      toast(`Import failed: ${(e as Error).message}`, 'error');
+    }
+  };
+  return (
+    <Dialog
+      title="Open project"
+      wide
+      footer={
+        <>
+          <input ref={fileRef} type="file" accept=".json,.prodraw,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+          <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+            Import project file…
+          </button>
+          <button type="button" className="btn" onClick={close}>
+            Close
+          </button>
+        </>
+      }
+    >
+      {error && <p className="error">{error}</p>}
+      {!list && !error && <p className="muted">Loading saved projects…</p>}
+      {list && list.length === 0 && <div className="panel-empty">No saved projects yet. Projects autosave to this browser while you work.</div>}
+      {list && list.length > 0 && (
+        <div className="project-list">
+          {list.map((p) => (
+            <div key={p.id} className={`project-item ${p.id === currentId ? 'current' : ''}`}>
+              <div>
+                <strong>{p.name}</strong>
+                <span className="muted small">
+                  {new Date(p.updatedAt).toLocaleString()} · {p.objectCount} objects{p.id === currentId ? ' · open now' : ''}
+                </span>
+              </div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn small primary"
+                  disabled={p.id === currentId}
+                  onClick={async () => {
+                    const s = documentStore.getState();
+                    if (s.revision !== s.savedRevision) await cmd.saveNow(true);
+                    await cmd.openStoredProject(p.id);
+                    close();
+                  }}
+                >
+                  Open
+                </button>
+                <button
+                  type="button"
+                  className="btn small danger"
+                  disabled={p.id === currentId}
+                  title={p.id === currentId ? 'Cannot delete the open project' : 'Delete permanently'}
+                  onClick={async () => {
+                    if (!window.confirm(`Delete "${p.name}" permanently?`)) return;
+                    await storage.deleteProject(p.id);
+                    refresh();
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+function CanvasDialog() {
+  const canvas = useDocument((s) => s.doc.canvas);
+  const [c, setC] = useState(canvas);
+  const apply = () => {
+    documentStore.getState().apply('Canvas settings', (d) => ({ ...d, canvas: c }));
+    cmd.fitToScreen();
+    close();
+  };
+  return (
+    <Dialog
+      title="Canvas settings"
+      footer={
+        <>
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" onClick={apply}>
+            Apply
+          </button>
+        </>
+      }
+    >
+      <SizePicker w={c.width} h={c.height} onChange={(width, height) => setC({ ...c, width, height })} />
+      <ColorField label="Background" value={c.background} onChange={(background) => setC({ ...c, background })} />
+      <label className="check">
+        <input type="checkbox" checked={c.transparent} onChange={(e) => setC({ ...c, transparent: e.target.checked })} /> Transparent background
+      </label>
+      <p className="note">Resizing the canvas never moves or scales your artwork; shapes outside the canvas stay editable.</p>
+    </Dialog>
+  );
+}
+
+function ExportDialog() {
+  const doc = useDocument((s) => s.doc);
+  const [format, setFormat] = useState<ImageFormat>('png');
+  const [scale, setScale] = useState(1);
+  const [transparent, setTransparent] = useState(doc.canvas.transparent);
+  const [quality, setQuality] = useState(92);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const blob = await exportImage(documentStore.getState().doc, { format, scale, transparent, quality: quality / 100 });
+      downloadBlob(blob, `${safeFileName(doc.name)}.${format}`);
+      toast(`Exported ${format.toUpperCase()} (${(blob.size / 1024).toFixed(0)} KB)`, 'success');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog
+      title="Export"
+      footer={
+        <>
+          <button type="button" className="btn" onClick={() => downloadBlob(exportProjectFile(doc), `${safeFileName(doc.name)}.prodraw.json`)}>
+            Download project file
+          </button>
+          <button type="button" className="btn primary" disabled={busy} onClick={run}>
+            {busy ? 'Exporting…' : `Export ${format.toUpperCase()}`}
+          </button>
+        </>
+      }
+    >
+      <div className="seg wide">
+        {(['png', 'jpg', 'svg'] as ImageFormat[]).map((f) => (
+          <button key={f} type="button" className={format === f ? 'active' : ''} onClick={() => setFormat(f)}>
+            {f.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      {format !== 'svg' && (
+        <>
+          <Select
+            label="Resolution"
+            value={String(scale) as '0.5'}
+            options={[0.5, 1, 2, 3, 4].map((s) => ({ value: String(s) as '0.5', label: `${s}× — ${Math.round(doc.canvas.width * s)}×${Math.round(doc.canvas.height * s)}` }))}
+            onChange={(v) => setScale(Number(v))}
+          />
+          {format === 'jpg' && <NumberField label="Quality" value={quality} min={10} max={100} suffix="%" precision={0} onChange={setQuality} />}
+        </>
+      )}
+      {format !== 'jpg' && (
+        <label className="check">
+          <input type="checkbox" checked={transparent} onChange={(e) => setTransparent(e.target.checked)} /> Transparent background
+        </label>
+      )}
+      {format === 'svg' && <p className="note">SVG keeps every shape as an editable vector path.</p>}
+      <p className="note">Video export (WebM, 720p–4K, 24/30/60 fps) arrives with the timeline in Phase 8.</p>
+      {error && <p className="error">Export failed: {error}</p>}
+    </Dialog>
+  );
+}
+
+function SettingsDialog() {
+  const p = usePrefs((s) => s);
+  const set = prefsStore.getState().set;
+  return (
+    <Dialog title="Settings">
+      <label className="check">
+        <input type="checkbox" checked={p.autosave} onChange={(e) => set({ autosave: e.target.checked })} /> Autosave to this browser
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={p.showRulers} onChange={(e) => set({ showRulers: e.target.checked })} /> Show rulers
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={p.showGrid} onChange={(e) => set({ showGrid: e.target.checked })} /> Show grid
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={p.snapToGrid} onChange={(e) => set({ snapToGrid: e.target.checked })} /> Snap to grid
+      </label>
+      <NumberField label="Grid size" value={p.gridSize} min={2} max={500} precision={0} suffix="px" onChange={(v) => set({ gridSize: Math.round(v) })} />
+      <p className="note">Preferences are stored locally in this browser.</p>
+    </Dialog>
+  );
+}
+
+const SHORTCUTS: [string, string][] = [
+  ['Ctrl+N / O / S', 'New / Open / Save'],
+  ['Ctrl+Z / Ctrl+Shift+Z', 'Undo / Redo (also Ctrl+Y)'],
+  ['Ctrl+C / X / V / D', 'Copy / Cut / Paste / Duplicate'],
+  ['Delete', 'Delete selected objects or nodes'],
+  ['Ctrl+A', 'Select all (nodes in Node tool)'],
+  ['Ctrl+] / [  (+Shift)', 'Bring forward / backward (front / back)'],
+  ['Space + drag', 'Pan canvas'],
+  ['+ / − / Ctrl+0 / Ctrl+1', 'Zoom in / out / fit / 100%'],
+  ['Arrow keys (+Shift)', 'Nudge 1px (10px)'],
+  ['Enter / Esc', 'Pen: finish path · Esc: deselect'],
+  ["Ctrl+' / Ctrl+R", 'Toggle grid / rulers'],
+  ['X', 'Swap fill & stroke colours'],
+];
+
+function ShortcutsDialog() {
+  return (
+    <Dialog title="Keyboard shortcuts" wide>
+      <div className="shortcut-grid">
+        <div>
+          <h3>Tools</h3>
+          {TOOL_ORDER.map((t) => (
+            <div key={t.id} className="shortcut">
+              <kbd>{t.key}</kbd>
+              <span>
+                {TOOLS[t.id].label}
+                {TOOLS[t.id].comingIn ? ` (${TOOLS[t.id].comingIn})` : ''}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div>
+          <h3>Editing</h3>
+          {SHORTCUTS.map(([k, v]) => (
+            <div key={k} className="shortcut">
+              <kbd>{k}</kbd>
+              <span>{v}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+export function Dialogs() {
+  const d = useUi((s) => s.dialog);
+  switch (d) {
+    case 'new':
+      return <NewDialog />;
+    case 'open':
+      return <OpenDialog />;
+    case 'canvas':
+      return <CanvasDialog />;
+    case 'export':
+      return <ExportDialog />;
+    case 'settings':
+      return <SettingsDialog />;
+    case 'shortcuts':
+      return <ShortcutsDialog />;
+    default:
+      return null;
+  }
+}
+
+export function Toasts() {
+  const toasts = useUi((s) => s.toasts);
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {toasts.map((t) => (
+        <div key={t.id} className={`toast ${t.kind}`} onClick={() => uiStore.getState().dismissToast(t.id)}>
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
+}

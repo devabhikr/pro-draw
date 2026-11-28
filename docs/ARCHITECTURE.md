@@ -1,0 +1,116 @@
+# ProDraw Studio: Architecture & Roadmap
+
+## 1. Architecture at a glance
+
+```
+┌──────────────────────────── React UI (components/) ────────────────────────────┐
+│ TopBar · ToolOptions · LeftTools · Workspace · Properties · Layers · Timeline   │
+│        (thin views: subscribe to store slices, call app/commands)               │
+└───────────────▲───────────────────────────────────────────┬────────────────────┘
+                │ useStore(selector)                        │ commands / tool events
+┌───────────────┴──────────── stores/ (zustand/vanilla) ────▼────────────────────┐
+│ documentStore (doc + patch history) · selection · view · tool · prefs · ui ·    │
+│ animation   (no React imports: usable from engine, workers, tests)              │
+└───────────────▲───────────────────────────────────────────┬────────────────────┘
+                │ pure functions (doc → doc)                │
+┌───────────────┴────────────────── engine/ (no React) ─────▼────────────────────┐
+│ math · bezier (eval/split/bounds/nearest/fit) · paths (ops, primitives)         │
+│ document (mutations) · history (structural patches) · selection (hit tests,     │
+│ node handles, transform box) · tools (Pen, Node, Select…) · rendering · anim    │
+└──────────────────────────────────────────────────────────────────────────────────┘
+services/: projectService (factories, JSON validation) · storageService (IndexedDB)
+           · exportService (SVG/PNG/JPG; WebM in Phase 8)
+```
+
+**Principles**
+
+- **Engine independent of React.** Tools are plain objects with `onDown / onMove / onUp / onKeyDown`. They read and write the vanilla stores. The workspace only converts DOM events to `ToolPointer` (screen + document coordinates).
+- **Immutable, normalized document.** Layers and objects live in id-keyed maps. An edit replaces only the entities it touches, so `diffDocuments` finds the changes by comparing references. Each history entry stores just those entities (before and after), never a copy of the artwork.
+- **Transactions for continuous gestures.** Dragging a node calls `begin() → preview() … → commit(label)`, which makes one undo step per gesture. Colour pickers and sliders use `liveEdit`, which debounces into one step.
+- **Minimal re-rendering.** Each `ObjectView` subscribes to `doc.objects[id]` only. Moving one node re-renders one `<path>` plus the overlay.
+
+## 2. Key technical challenges and the approach for each
+
+| Challenge | Approach |
+|---|---|
+| Precise Bezier editing at any zoom | Geometry stays in object-local space. The overlay draws in screen space, so handles keep a constant pixel size. Hit testing converts to local space through the inverse object matrix. |
+| Accurate fill hit testing on curves | `Path2D` + `isPointInPath` / `isPointInStroke` with the object's matrix (exact for Beziers), with a geometric fallback. |
+| Rotation/scale without destroying paths | Non-destructive `Transform {x, y, rotation, scaleX, scaleY}`. New paths are re-centred so rotation pivots around the shape. |
+| Undo for large documents | Structural patches (changed entities only), capped at 300 steps. Raster strokes (Phase 5) will store dirty-tile snapshots, not whole bitmaps. |
+| Smoothing rough paths | Schneider least-squares curve fitting (`bezier/fit.ts`) with corner preservation. Catmull-Rom auto-handles for the "Smooth" action. |
+| Vector + raster in one stack | Each layer is its own element (SVG for vector, `<canvas>` for raster) stacked in the artboard, so layer order holds across both types. |
+| Non-destructive reveal (Phase 6) | The mask layer is a separate alpha canvas composited with `destination-out` over a white cover. The artwork is never modified. Reveal strokes are recorded as data and replayed. |
+| Heavy image work (tracing, Phase 7) | Runs in a Web Worker (threshold → edge/contour detection → `fitCurve`). Output is ordinary editable path objects on a new layer. |
+| Video export (Phase 8) | Offscreen canvas renderer → `captureStream()` + `MediaRecorder` (WebM). The export pipeline has an encoder interface so FFmpeg.wasm (MP4) can be added later. |
+
+## 3. Data model (`src/types/document.ts`)
+
+```ts
+ProjectDocument { format:'prodraw', version:1, id, name, canvas:{width,height,background,transparent},
+                  layers: Record<Id, Layer>, layerOrder: Id[] /*bottom→top*/,
+                  objects: Record<Id, SceneObject>, timeline:{duration,fps,tracks} }
+
+Layer       { id, name, type:'vector'|'raster'|'background'|'reference'|'mask'|'animation'|'group',
+              visible, locked, opacity, blendMode, objectIds: Id[], parentId, assetId?, maskTargets? }
+
+PathObject  { id, kind:'path', name, layerId, visible, locked, opacity,
+              transform:{x,y,rotation,scaleX,scaleY},
+              geometry:{ anchors: Anchor[], closed: boolean },
+              fill: Paint, stroke:{paint,width,cap,join,dash}, fillRule }
+
+Anchor      { id, x, y, hin: Vec2|null, hout: Vec2|null /*offsets*/, type:'corner'|'smooth'|'symmetric' }
+
+Paint       none | solid{color} | linear{stops,x1,y1,x2,y2} | radial{stops,cx,cy,r} | pattern{assetId,…}
+
+AnimationTrack { id, targetId, property:'x'|'y'|'scaleX'|'scaleY'|'rotation'|'opacity'|'reveal', keyframes[] }
+```
+
+Every shape (pen path, rectangle, ellipse, star) is an independent `PathObject` with its own geometry, fill and stroke. A cartoon face is seven objects, not one flattened image. Raster pixels and imported images will live in the IndexedDB `assets` store, referenced by `assetId`, so the project JSON stays small.
+
+## 4. How SVG and Canvas work together
+
+- **Artboard** = an absolutely positioned `div` at `translate(pan)` with size `canvas × zoom`. Each layer renders inside it:
+  - vector layer → `<svg viewBox="0 0 W H">` (crisp at any zoom, since the SVG is re-rasterized at its displayed size)
+  - raster / mask layer (Phase 5–6) → `<canvas width=W height=H>` scaled by CSS. Pixels stay in document resolution, so zoom never changes painting accuracy.
+- **Overlay** = one screen-space SVG above everything for selection, nodes, handles and previews.
+- **Export** uses the same data. SVG is serialized directly (`documentToSvg`). PNG/JPG rasterize that SVG on a canvas at any scale. Raster layers will be drawn into the same export canvas in z-order.
+- **Coordinates:** `screen = doc × zoom + pan`; `local = inverse(objectMatrix) × doc`.
+
+## 5. Folder structure
+
+```
+src/
+  app/            App.tsx (layout), commands.ts (all editor actions)
+  components/     Toolbar/ LeftTools/ CanvasWorkspace/ RightPanel/ LayerPanel/ Timeline/ dialogs/ common/
+  engine/
+    math/         vec, matrix
+    bezier/       cubic (eval, split, bounds, nearest), fit (Schneider)
+    paths/        pathOps (insert/delete/convert/close/open/smooth/simplify), primitives
+    document/     pure mutations (objects, layers, z-order)
+    history/      structural patches
+    selection/    hit testing, node handles, transform box
+    rendering/    paint → SVG, document → SVG
+    tools/        Pen, Node, Select/Move, Shape, Fill, Gradient, Eyedropper, Hand, registry
+    animation/    rAF playback clock
+  stores/         document, selection, view, tool, prefs, ui, animation, cursor (+ React hooks)
+  services/       projectService, storageService (IndexedDB), exportService
+  hooks/          useShortcuts
+  types/          document model
+  styles/         global.css (dark theme tokens)
+e2e/              Playwright smoke test
+docs/             this file
+```
+
+## 6. Phased plan and status
+
+| Phase | Scope | Status |
+|---|---|---|
+| 1 Foundation & UI | Vite/React/TS, editor layout, toolbar, tool selection, workspace with zoom/pan/rulers/grid, collapsible + resizable panels, dialogs, shortcuts, toasts | **Done** |
+| 2 Vector engine | Pen tool (corner/smooth, Alt-break, Shift-constrain, close, continue path), anchors/handles (corner, smooth, symmetric), node editing (move, marquee, insert, delete, convert, bend segment), select/move/scale/rotate, auto-smooth, simplify | **Done** |
+| 3 Fill engine | Solid/linear/radial fills, stroke settings, fill tool, gradient tool, eyedropper (**already working**). Remaining: on-canvas gradient stop editing, pattern/texture/image fills, text tool, swatches/colour history | Partly done |
+| 4 Layers | Add/rename/duplicate/delete/hide/lock/reorder (drag & drop)/opacity (**already working**). Remaining: groups, merge, raster/mask/reference layer types, move objects between layers | Partly done |
+| 5 Painting | Raster layers on canvas, pencil/brush/soft/hard/marker/airbrush/eraser, pressure, dirty-tile undo | Next |
+| 6 Reveal animation | White cover and non-destructive mask, reveal brush, stroke recording, deterministic replay | Planned |
+| 7 Image tracing | Import PNG/JPG/SVG/WebP to reference layer, worker-based contour detection to editable paths | Planned |
+| 8 Timeline & export | Keyframes, tracks, easing, WebM via MediaRecorder (720p/1080p/4K, 24/30/60), MP4 hook | Clock, transport and image export done |
+| 9 Hardening | Performance passes, large-doc tests, cross-browser checks | Ongoing |
