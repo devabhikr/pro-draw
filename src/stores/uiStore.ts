@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import type { Vec2 } from '@/types/document';
 
-export type DialogId = 'open' | 'canvas' | 'export' | 'settings' | 'shortcuts' | 'new' | 'trace' | 'export-video' | null;
+export type DialogId = 'open' | 'canvas' | 'export' | 'settings' | 'shortcuts' | 'new' | 'trace' | 'export-video' | 'text' | null;
 
 export interface Toast {
   id: number;
@@ -14,6 +14,8 @@ export interface UiState {
   toasts: Toast[];
   contextMenu: { screen: Vec2; objectId: string | null } | null;
   busy: string | null;
+  /** Where the Text tool was clicked (document coordinates). */
+  textAt: Vec2 | null;
   openDialog(d: DialogId): void;
   toast(text: string, kind?: Toast['kind']): void;
   dismissToast(id: number): void;
@@ -28,6 +30,7 @@ export const uiStore = createStore<UiState>((set, get) => ({
   toasts: [],
   contextMenu: null,
   busy: null,
+  textAt: null,
   openDialog(d) {
     set({ dialog: d });
   },

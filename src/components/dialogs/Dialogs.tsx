@@ -11,6 +11,7 @@ import { ColorField, NumberField, Select } from '../common/Fields';
 import * as cmd from '@/app/commands';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
 import { TraceDialog } from './TraceDialog';
+import { TextDialog } from './TextDialog';
 import { ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoSettings } from '@/services/video/videoExport';
 
 export const closeDialog = () => uiStore.getState().openDialog(null);
@@ -475,6 +476,8 @@ export function Dialogs() {
       return <SettingsDialog />;
     case 'trace':
       return <TraceDialog />;
+    case 'text':
+      return <TextDialog />;
     case 'shortcuts':
       return <ShortcutsDialog />;
     default:

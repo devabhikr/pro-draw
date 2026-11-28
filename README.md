@@ -37,4 +37,7 @@ npx vite preview --port 4173 & node e2e/editor-smoke.cjs && node e2e/paint-smoke
 - **Export:** PNG/JPG (0.5× to 4×, optional transparency), SVG (stays vector), and the project JSON file.
 - **Timeline:** play/pause/stop, frame stepping, scrubbing, 24/30/60 fps, duration, speed, loop, fit to animation, and blocks/diamonds for every animated thing.
 
-Text (Phase 3) is visible but marked "coming in Phase 3". It never fakes its output.
+- **Text (T):** click where the text should start, type, then pick font, size, colour, bold, italic and centred lines. Letters become ordinary editable shapes (with holes for letters like "o"), so they can be recoloured, node-edited, keyframed and drawn in a draw & colour video.
+- **Pattern fills:** in the Fill panel choose Pattern, then dots, stripes, checks, grid, zigzag, stars, hearts or waves, with pattern and background colours, size and angle. Patterns stay vector in SVG export.
+
+Texture and image fills are listed in the Fill panel but disabled and marked "coming later".
