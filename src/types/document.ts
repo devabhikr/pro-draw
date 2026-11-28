@@ -55,8 +55,10 @@ export type Paint =
   | { kind: 'solid'; color: string; opacity?: number }
   | { kind: 'linear'; stops: GradientStop[]; x1: number; y1: number; x2: number; y2: number }
   | { kind: 'radial'; stops: GradientStop[]; cx: number; cy: number; r: number }
-  /** Reserved for Phase 3: pattern/texture/image fills reference an asset id. */
-  | { kind: 'pattern'; assetId: Id; scale: number; rotation: number };
+  /** Repeating vector pattern in two colours (tile size scales with `scale`). */
+  | { kind: 'pattern'; pattern: PatternName; color: string; background: string; scale: number; rotation: number };
+
+export type PatternName = 'dots' | 'stripes' | 'checks' | 'grid' | 'zigzag' | 'stars' | 'hearts' | 'waves';
 
 export type PaintKind = Paint['kind'];
 

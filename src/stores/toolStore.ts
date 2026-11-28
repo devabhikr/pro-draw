@@ -126,5 +126,6 @@ export const toolStore = createStore<ToolState>((set, get) => ({
 export const colorOfPaint = (p: Paint, fallback = '#000000'): string => {
   if (p.kind === 'solid') return p.color;
   if (p.kind === 'linear' || p.kind === 'radial') return p.stops[0]?.color ?? fallback;
+  if (p.kind === 'pattern') return p.color;
   return fallback;
 };

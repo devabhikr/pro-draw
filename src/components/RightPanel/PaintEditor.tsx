@@ -1,7 +1,8 @@
-/** Editor for a Paint value: none / solid / linear / radial (pattern & texture in Phase 3). */
+/** Editor for a Paint value: none / solid / linear / radial / pattern (texture and image fills come later). */
 import type { GradientStop, Paint } from '@/types/document';
 import { colorOfPaint } from '@/stores/toolStore';
 import { ColorField, NumberField, Select, IconButton } from '../common/Fields';
+import { PATTERN_NAMES } from '@/engine/rendering/paint';
 
 type Kind = 'none' | 'solid' | 'linear' | 'radial' | 'pattern' | 'texture' | 'image';
 
@@ -23,6 +24,8 @@ function convert(p: Paint, kind: Kind, secondary: string): Paint {
       return { kind: 'linear', stops, x1: 0, y1: 0.5, x2: 1, y2: 0.5 };
     case 'radial':
       return { kind: 'radial', stops, cx: 0.5, cy: 0.5, r: 0.5 };
+    case 'pattern':
+      return p.kind === 'pattern' ? p : { kind: 'pattern', pattern: 'dots', color: base, background: secondary === base ? '#ffffff' : secondary, scale: 1, rotation: 0 };
     default:
       return p;
   }
@@ -46,9 +49,9 @@ export function PaintEditor({ paint, onChange, onLive, secondary, allowGradient 
       ? [
           { value: 'linear' as Kind, label: 'Linear gradient' },
           { value: 'radial' as Kind, label: 'Radial gradient' },
-          { value: 'pattern' as Kind, label: 'Pattern (Phase 3)', disabled: true },
-          { value: 'texture' as Kind, label: 'Texture (Phase 3)', disabled: true },
-          { value: 'image' as Kind, label: 'Image fill (Phase 3)', disabled: true },
+          { value: 'pattern' as Kind, label: 'Pattern' },
+          { value: 'texture' as Kind, label: 'Texture (coming later)', disabled: true },
+          { value: 'image' as Kind, label: 'Image fill (coming later)', disabled: true },
         ]
       : []),
   ];
@@ -56,6 +59,19 @@ export function PaintEditor({ paint, onChange, onLive, secondary, allowGradient 
     <div className="paint-editor">
       <Select value={paint.kind as Kind} options={kinds} onChange={(k) => onChange(convert(paint, k, secondary))} />
       {paint.kind === 'solid' && <ColorField value={paint.color} onChange={(c) => onLive({ ...paint, color: c })} />}
+      {paint.kind === 'pattern' && (
+        <>
+          <Select value={paint.pattern} options={PATTERN_NAMES.map((n) => ({ value: n, label: n[0].toUpperCase() + n.slice(1) }))} onChange={(n) => onChange({ ...paint, pattern: n })} />
+          <div className="stop-row" title="Pattern colour, then background colour">
+            <ColorField value={paint.color} onChange={(c) => onLive({ ...paint, color: c })} />
+            <ColorField value={paint.background} onChange={(c) => onLive({ ...paint, background: c })} />
+          </div>
+          <div className="row">
+            <NumberField label="Size" value={Math.round(paint.scale * 100)} min={10} max={1000} suffix="%" precision={0} onChange={(v) => onChange({ ...paint, scale: v / 100 })} />
+            <NumberField label="Angle" value={paint.rotation} suffix="°" precision={0} onChange={(v) => onChange({ ...paint, rotation: v })} />
+          </div>
+        </>
+      )}
       {(paint.kind === 'linear' || paint.kind === 'radial') && (
         <>
           <div className="gradient-bar" style={{ background: `linear-gradient(90deg, ${paint.stops.map((s) => `${s.color} ${s.offset * 100}%`).join(', ')})` }} />

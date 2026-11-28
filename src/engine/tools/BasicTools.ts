@@ -4,7 +4,7 @@ import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { colorOfPaint, toolStore } from '@/stores/toolStore';
 import { viewStore } from '@/stores/viewStore';
-import { toast } from '@/stores/uiStore';
+import { toast, uiStore } from '@/stores/uiStore';
 import { buildShape } from '../paths/primitives';
 import { geometryBounds } from '../paths/pathOps';
 import { addObject, updateObject } from '../document/mutations';
@@ -242,21 +242,15 @@ export const HandTool: Tool = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Later phases — selectable, clearly labelled, never fake.
-// ---------------------------------------------------------------------------
-
-function placeholder(id: Tool['id'], label: string, phase: string, what: string): Tool {
-  return {
-    id,
-    label,
-    comingIn: phase,
-    hint: `${label} arrives in ${phase}: ${what}`,
-    cursor: 'not-allowed',
-    onDown() {
-      toast(`${label} is coming in ${phase}.`, 'info');
-    },
-  };
-}
-
-export const TextTool = placeholder('text', 'Text', 'Phase 3', 'editable text objects with fonts, fill and stroke.');
+/** Text tool: click to place text. Letters become editable vector shapes (outlines), so they can be recoloured, reshaped and animated. */
+export const TextTool: Tool = {
+  id: 'text',
+  label: 'Text',
+  hint: 'Click where the text should start. Letters become editable shapes you can colour, reshape and animate.',
+  cursor: 'text',
+  onDown(p) {
+    if (p.button !== 0) return;
+    uiStore.setState({ textAt: { ...p.doc } });
+    uiStore.getState().openDialog('text');
+  },
+};

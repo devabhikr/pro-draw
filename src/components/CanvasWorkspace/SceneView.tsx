@@ -11,7 +11,7 @@ import { getSurface } from '@/engine/raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { toSvgPathData } from '@/engine/paths/pathOps';
-import { objectMarkup, paintRef, paintServerId } from '@/engine/rendering/paint';
+import { gradientMarkup, objectMarkup, paintRef, paintServerId } from '@/engine/rendering/paint';
 import { drawLayerMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 
 function GradientDef({ paint, id }: { paint: Paint; id: string }) {
@@ -39,15 +39,17 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
   if (!o || !o.visible) return null;
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
-  const hasDefs = o.fill.kind === 'linear' || o.fill.kind === 'radial' || o.stroke.paint.kind === 'linear' || o.stroke.paint.kind === 'radial';
+  const hasGradient = o.fill.kind === 'linear' || o.fill.kind === 'radial' || o.stroke.paint.kind === 'linear' || o.stroke.paint.kind === 'radial';
+  const patterns = (o.fill.kind === 'pattern' ? gradientMarkup(o.fill, paintServerId(o.id, 'fill')) : '') + (o.stroke.paint.kind === 'pattern' ? gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke')) : '');
   return (
     <>
-      {hasDefs && (
+      {hasGradient && (
         <defs>
           <GradientDef paint={o.fill} id={paintServerId(o.id, 'fill')} />
           <GradientDef paint={o.stroke.paint} id={paintServerId(o.id, 'stroke')} />
         </defs>
       )}
+      {patterns && <defs dangerouslySetInnerHTML={{ __html: patterns }} />}
       <path
         data-id={o.id}
         d={toSvgPathData(o.geometry)}

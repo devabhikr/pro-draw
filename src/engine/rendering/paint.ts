@@ -1,5 +1,5 @@
 /** Paint → SVG conversions shared by the live renderer and the SVG exporter. */
-import type { Paint, PathObject, ProjectDocument } from '@/types/document';
+import type { Paint, PathObject, PatternName, ProjectDocument } from '@/types/document';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
 import { peekSurface } from '../raster/surfaces';
@@ -18,13 +18,33 @@ export function paintRef(p: Paint, objectId: string, role: 'fill' | 'stroke'): {
     case 'radial':
       return { value: `url(#${paintServerId(objectId, role)})` };
     case 'pattern':
-      return { value: '#cccccc' }; // pattern fills arrive in Phase 3
+      return { value: `url(#${paintServerId(objectId, role)})` };
   }
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
+/** Tile artwork (20×20 units) for each pattern, drawn in `c` over the background. */
+const PATTERN_TILES: Record<PatternName, (c: string) => string> = {
+  dots: (c) => `<circle cx="10" cy="10" r="4.5" fill="${c}"/>`,
+  stripes: (c) => `<rect x="0" y="0" width="10" height="20" fill="${c}"/>`,
+  checks: (c) => `<rect width="10" height="10" fill="${c}"/><rect x="10" y="10" width="10" height="10" fill="${c}"/>`,
+  grid: (c) => `<path d="M0 0.75H20M0.75 0V20" stroke="${c}" stroke-width="1.5" fill="none"/>`,
+  zigzag: (c) => `<path d="M-1 14L5 6L10 14L15 6L21 14" stroke="${c}" stroke-width="2.6" fill="none" stroke-linejoin="round"/>`,
+  stars: (c) => `<path d="M10 3.5l1.9 4.1 4.4.5-3.3 3 .9 4.4-3.9-2.2-3.9 2.2.9-4.4-3.3-3 4.4-.5z" fill="${c}"/>`,
+  hearts: (c) => `<path d="M10 15.5C4.5 11.5 4 8.5 5.6 6.6c1.5-1.7 3.5-1.2 4.4.6.9-1.8 2.9-2.3 4.4-.6 1.6 1.9 1.1 4.9-4.4 8.9z" fill="${c}"/>`,
+  waves: (c) => `<path d="M0 10c2.5-4 7.5-4 10 0s7.5 4 10 0" stroke="${c}" stroke-width="2.4" fill="none"/>`,
+};
+
+export const PATTERN_NAMES = Object.keys(PATTERN_TILES) as PatternName[];
+
+/** SVG paint server (gradient or pattern) for a paint, or '' for plain colours. */
 export function gradientMarkup(p: Paint, id: string): string {
+  if (p.kind === 'pattern') {
+    const size = 20 * Math.max(0.05, p.scale);
+    const tile = (PATTERN_TILES[p.pattern] ?? PATTERN_TILES.dots)(p.color);
+    return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${size}" height="${size}" patternTransform="rotate(${p.rotation})"><g transform="scale(${size / 20})"><rect width="20" height="20" fill="${p.background}"/>${tile}</g></pattern>`;
+  }
   if (p.kind !== 'linear' && p.kind !== 'radial') return '';
   const stops = p.stops.map((s) => `<stop offset="${s.offset}" stop-color="${s.color}" stop-opacity="${s.opacity}"/>`).join('');
   if (p.kind === 'linear') return `<linearGradient id="${id}" x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}">${stops}</linearGradient>`;
