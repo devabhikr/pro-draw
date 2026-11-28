@@ -4,3 +4,4 @@ dist
 e2e/*.png
 *.tsbuildinfo
 e2e/*.webm
+e2e/*.mp4

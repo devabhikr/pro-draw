@@ -1,7 +1,8 @@
-/** Video export smoke test: draw & colour animation → WebM file that a <video> element can load with the right size and length. */
+/** Video export smoke test: draw & colour animation → MP4 (checked with ffprobe/ffmpeg when installed) and WebM (checked in a <video> element) with the right size and length. */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { execFileSync } = require('node:child_process');
 const BASE = process.env.BASE_URL || 'http://localhost:4173';
 (async () => {
   const browser = await chromium.launch();
@@ -30,7 +31,45 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
 
   await page.click('button:has-text("Export video")');
   await page.waitForSelector('[data-testid=export-video]');
-  await page.selectOption('.modal select >> nth=0', '720');
+  await page.selectOption('label:has-text("Resolution") select', '720');
+
+  // MP4 (H.264) is the default file type when the browser can encode it.
+  const mp4Ok = await page.evaluate(async () => typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, avc: { format: 'avc' } })).supported);
+  if (mp4Ok) {
+    assert.equal(await page.inputValue('label:has-text("File type") select'), 'mp4');
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click('[data-testid=export-video]')]);
+    const mp4 = fs.readFileSync(await dl.path());
+    console.log('mp4', dl.suggestedFilename(), mp4.length, 'bytes');
+    assert.ok(/720p24\.mp4$/.test(dl.suggestedFilename()));
+    assert.equal(mp4.subarray(4, 8).toString(), 'ftyp');
+    fs.copyFileSync(await dl.path(), 'e2e/export.mp4');
+    let probe = null;
+    try {
+      probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-count_frames', '-of', 'json', 'e2e/export.mp4']).toString());
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      console.log('ffprobe not installed: skipping the MP4 decode check');
+    }
+    if (probe) {
+      const st = probe.streams[0];
+      console.log('ffprobe', st.codec_name, st.width, st.height, st.nb_read_frames, probe.format.duration);
+      assert.equal(st.codec_name, 'h264');
+      assert.equal(st.width, 1280);
+      assert.equal(st.height, 720);
+      assert.equal(Number(st.nb_read_frames), Math.round(duration * 24));
+      assert.ok(Math.abs(Number(probe.format.duration) - duration) < 0.15, 'mp4 duration matches the timeline');
+      // Last frame decodes with the ellipse coloured in.
+      const px = execFileSync('ffmpeg', ['-v', 'error', '-sseof', '-0.2', '-i', 'e2e/export.mp4', '-frames:v', '1', '-vf', `crop=2:2:${2 * Math.round(640 * 0.286)}:${2 * Math.round(360 * 0.509)}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      console.log('mp4 pixel', [...px]);
+      assert.ok(px[0] > 200 && px[1] > 160 && px[2] < 140, 'ellipse is coloured in at the end of the mp4');
+    }
+    await page.waitForTimeout(300);
+    await page.click('button:has-text("Export video")');
+    await page.waitForSelector('[data-testid=export-video]');
+    await page.selectOption('label:has-text("Resolution") select', '720');
+  } else console.log('H.264 encoding not available: skipping MP4');
+
+  await page.selectOption('label:has-text("File type") select', 'webm');
   const t0 = Date.now();
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), page.click('[data-testid=export-video]')]);
   const file = await download.path();
