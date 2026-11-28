@@ -10,21 +10,22 @@ import { Icon } from '../common/Icon';
 import { ColorField, NumberField, Select } from '../common/Fields';
 import * as cmd from '@/app/commands';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
+import { TraceDialog } from './TraceDialog';
 
-const close = () => uiStore.getState().openDialog(null);
+export const closeDialog = () => uiStore.getState().openDialog(null);
 
-function Dialog({ title, children, footer, wide }: { title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Dialog({ title, children, footer, wide }: { title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && close();
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && closeDialog();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
   return (
-    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && close()}>
+    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && closeDialog()}>
       <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal aria-label={title}>
         <header>
           <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={close} aria-label="Close">
+          <button type="button" className="icon-btn" onClick={closeDialog} aria-label="Close">
             <Icon name="close" size={16} />
           </button>
         </header>
@@ -71,14 +72,14 @@ function NewDialog() {
     const s = documentStore.getState();
     if (s.revision !== s.savedRevision && !(await cmd.saveNow(true))) return;
     cmd.newProject(name || 'Untitled', w, h);
-    close();
+    closeDialog();
   };
   return (
     <Dialog
       title="New project"
       footer={
         <>
-          <button type="button" className="btn" onClick={close}>
+          <button type="button" className="btn" onClick={closeDialog}>
             Cancel
           </button>
           <button type="button" className="btn primary" onClick={create}>
@@ -115,7 +116,7 @@ function OpenDialog() {
       const doc = await cmd.importProjectText(await f.text());
       await cmd.saveNow(true);
       toast(`Imported "${doc.name}"`, 'success');
-      close();
+      closeDialog();
     } catch (e) {
       toast(`Import failed: ${(e as Error).message}`, 'error');
     }
@@ -130,7 +131,7 @@ function OpenDialog() {
           <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
             Import project file…
           </button>
-          <button type="button" className="btn" onClick={close}>
+          <button type="button" className="btn" onClick={closeDialog}>
             Close
           </button>
         </>
@@ -158,7 +159,7 @@ function OpenDialog() {
                     const s = documentStore.getState();
                     if (s.revision !== s.savedRevision) await cmd.saveNow(true);
                     await cmd.openStoredProject(p.id);
-                    close();
+                    closeDialog();
                   }}
                 >
                   Open
@@ -191,14 +192,14 @@ function CanvasDialog() {
   const apply = () => {
     documentStore.getState().apply('Canvas settings', (d) => ({ ...d, canvas: c }));
     cmd.fitToScreen();
-    close();
+    closeDialog();
   };
   return (
     <Dialog
       title="Canvas settings"
       footer={
         <>
-          <button type="button" className="btn" onClick={close}>
+          <button type="button" className="btn" onClick={closeDialog}>
             Cancel
           </button>
           <button type="button" className="btn primary" onClick={apply}>
@@ -363,6 +364,8 @@ export function Dialogs() {
       return <ExportDialog />;
     case 'settings':
       return <SettingsDialog />;
+    case 'trace':
+      return <TraceDialog />;
     case 'shortcuts':
       return <ShortcutsDialog />;
     default:

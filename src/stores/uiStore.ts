@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import type { Vec2 } from '@/types/document';
 
-export type DialogId = 'open' | 'canvas' | 'export' | 'settings' | 'shortcuts' | 'new' | null;
+export type DialogId = 'open' | 'canvas' | 'export' | 'settings' | 'shortcuts' | 'new' | 'trace' | null;
 
 export interface Toast {
   id: number;

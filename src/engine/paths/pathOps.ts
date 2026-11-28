@@ -62,6 +62,8 @@ export function toSvgPathData(g: PathGeometry): string {
     }
   }
   if (g.closed) d += 'Z';
+  // Compound paths: extra closed rings (holes, with the even-odd fill rule).
+  if (g.holes) for (const ring of g.holes) if (ring.length >= 2) d += toSvgPathData({ anchors: ring, closed: true });
   return d;
 }
 
@@ -88,7 +90,8 @@ export function geometryBounds(g: PathGeometry): Rect {
 
 /** Shift every anchor by -offset (used to re-centre geometry around its local origin). */
 export function translateGeometry(g: PathGeometry, offset: Vec2): PathGeometry {
-  return { ...g, anchors: g.anchors.map((a) => ({ ...a, x: a.x + offset.x, y: a.y + offset.y })) };
+  const move = (a: Anchor) => ({ ...a, x: a.x + offset.x, y: a.y + offset.y });
+  return { ...g, anchors: g.anchors.map(move), ...(g.holes ? { holes: g.holes.map((r) => r.map(move)) } : {}) };
 }
 
 export function updateAnchors(g: PathGeometry, ids: Set<Id>, fn: (a: Anchor) => Anchor): PathGeometry {
@@ -131,7 +134,7 @@ export function insertAnchor(g: PathGeometry, segIndex: number, t: number): { ge
 export function deleteAnchors(g: PathGeometry, ids: Set<Id>): PathGeometry | null {
   const anchors = g.anchors.filter((a) => !ids.has(a.id));
   if (anchors.length < 2) return null;
-  return { anchors, closed: g.closed && anchors.length >= 3 };
+  return { ...g, anchors, closed: g.closed && anchors.length >= 3 };
 }
 
 /** Converts an anchor between corner / smooth / symmetric, generating handles when needed. */
@@ -225,7 +228,7 @@ export function openPath(g: PathGeometry, atAnchorId?: Id): PathGeometry {
   const cut = rotated[0];
   const start: Anchor = { ...cut, hin: null, type: 'corner' };
   const end: Anchor = { ...cut, id: uid('a'), hout: null, type: 'corner' };
-  return { anchors: [start, ...rotated.slice(1), end], closed: false };
+  return { ...g, anchors: [start, ...rotated.slice(1), end], closed: false };
 }
 
 /** Reverses path direction. */
@@ -308,7 +311,7 @@ export function simplifyGeometry(g: PathGeometry, tolerance: number, cornerAngle
   } else {
     anchors[anchors.length - 1] = { ...anchors[anchors.length - 1], type: 'corner' };
   }
-  return { anchors, closed: g.closed };
+  return { ...g, anchors, closed: g.closed };
 }
 
 /** Finds the segment and parameter closest to point p (local coordinates). */

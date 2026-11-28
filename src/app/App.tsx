@@ -14,6 +14,7 @@ import { prefsStore } from '@/stores/prefsStore';
 import { toast } from '@/stores/uiStore';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { Icon } from '@/components/common/Icon';
+import { isImportableImage } from '@/services/importService';
 import * as cmd from './commands';
 
 function StatusBar() {
@@ -81,8 +82,8 @@ export function App() {
         } catch (err) {
           toast(`Could not open file: ${(err as Error).message}`, 'error');
         }
-      } else if (f.type.startsWith('image/')) {
-        toast('Image import and tracing arrive in Phase 7.', 'info');
+      } else if (isImportableImage(f)) {
+        await cmd.importImages(files);
       } else {
         toast('Unsupported file type.', 'warning');
       }

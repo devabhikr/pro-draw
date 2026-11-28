@@ -1,0 +1,338 @@
+/**
+ * Raster → vector auto-tracing (runs in a Web Worker, see trace.worker.ts).
+ *
+ * 1. Classify pixels as ink (luminance threshold over white, or Sobel edges),
+ *    optionally in several luminance bands ("levels") for posterized colour.
+ * 2. Follow the boundaries between ink and background pixels into closed
+ *    contours (outer outlines run clockwise, holes counter-clockwise).
+ * 3. Drop contours smaller than the noise area, smooth away the pixel
+ *    staircase, find real corners, and fit cubic Beziers between them
+ *    (Schneider fitting from bezier/fit.ts).
+ * 4. Attach each hole to the smallest outline that contains it, producing
+ *    compound shapes (even-odd fill) with an average colour from the image.
+ *
+ * Pure functions with no DOM access, so they are unit-testable and worker-safe.
+ */
+import type { Anchor, Vec2 } from '@/types/document';
+import { fitCurve } from '../bezier/fit';
+import type { Cubic } from '../bezier/cubic';
+
+export interface TraceOptions {
+  mode: 'shapes' | 'edges';
+  /** Shapes: luminance below this is ink (0..255). Edges: edge strength above this is ink. */
+  threshold: number;
+  /** Shapes mode: number of luminance bands (1 = single threshold). */
+  levels: number;
+  invert: boolean;
+  /** Minimum contour area in traced pixels; smaller specks are dropped. */
+  noise: number;
+  /** 0..1: how much the pixel staircase is smoothed before fitting. */
+  smoothing: number;
+  /** 0..1: curve fitting accuracy (higher keeps more detail and more nodes). */
+  detail: number;
+  /** Corner angle in degrees; sharper turns become corner nodes. */
+  cornerAngle: number;
+}
+
+export const DEFAULT_TRACE: TraceOptions = { mode: 'shapes', threshold: 128, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70 };
+
+export interface TraceImage {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+export interface TracedShape {
+  outer: Anchor[];
+  holes: Anchor[][];
+  color: string;
+  /** Band index (0 = lightest / bottom). */
+  level: number;
+}
+
+export interface Placement {
+  /** Document = offset + traced * scale. */
+  scale: number;
+  offset: Vec2;
+}
+
+let nextId = 0;
+const aid = () => `a${Date.now().toString(36)}t${(nextId++).toString(36)}`;
+
+// ---------------------------------------------------------------- classification
+
+/** Luminance composited over white (transparent pixels read as background). */
+export function luminance(img: TraceImage): Float32Array {
+  const { data, width, height } = img;
+  const out = new Float32Array(width * height);
+  for (let i = 0, p = 0; p < out.length; p++, i += 4) {
+    const a = data[i + 3] / 255;
+    const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    out[p] = l * a + 255 * (1 - a);
+  }
+  return out;
+}
+
+export function edgeStrength(lum: Float32Array, W: number, H: number): Float32Array {
+  const out = new Float32Array(W * H);
+  const at = (x: number, y: number) => lum[Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
+      const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
+      out[y * W + x] = Math.hypot(gx, gy) / 4;
+    }
+  return out;
+}
+
+// ---------------------------------------------------------------- contours
+
+const DX = [1, 0, -1, 0]; // E S W N (y down)
+const DY = [0, 1, 0, -1];
+
+/**
+ * Closed boundary contours of the ink mask, as vertex loops on the pixel grid.
+ * Outer outlines have positive signed area, holes negative.
+ */
+export function contours(mask: Uint8Array, W: number, H: number): Vec2[][] {
+  const VW = W + 1;
+  const nV = VW * (H + 1);
+  // Up to two outgoing boundary edges per vertex (two only at diagonal saddles).
+  const out1 = new Int8Array(nV).fill(-1);
+  const out2 = new Int8Array(nV).fill(-1);
+  const ink = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x] === 1;
+  const addEdge = (x: number, y: number, d: number) => {
+    const v = y * VW + x;
+    if (out1[v] < 0) out1[v] = d;
+    else out2[v] = d;
+  };
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      if (mask[y * W + x] !== 1) continue;
+      if (!ink(x, y - 1)) addEdge(x, y, 0); // top edge, heading east
+      if (!ink(x + 1, y)) addEdge(x + 1, y, 1); // right edge, heading south
+      if (!ink(x, y + 1)) addEdge(x + 1, y + 1, 2); // bottom edge, heading west
+      if (!ink(x - 1, y)) addEdge(x, y + 1, 3); // left edge, heading north
+    }
+  const loops: Vec2[][] = [];
+  const take = (v: number, prefer: number[]): number => {
+    for (const d of prefer) {
+      if (out1[v] === d) {
+        out1[v] = out2[v];
+        out2[v] = -1;
+        return d;
+      }
+      if (out2[v] === d) {
+        out2[v] = -1;
+        return d;
+      }
+    }
+    return -1;
+  };
+  for (let s = 0; s < nV; s++) {
+    while (out1[s] >= 0) {
+      const loop: Vec2[] = [];
+      let v = s;
+      let d = take(v, [out1[v]]);
+      let guard = 0;
+      while (d >= 0 && guard++ < 4 * nV) {
+        const x = v % VW;
+        const y = (v - x) / VW;
+        loop.push({ x, y });
+        v = (y + DY[d]) * VW + x + DX[d];
+        if (v === s) break;
+        // Prefer turning right (keeps diagonal-touching ink pixels separate), then straight, then left.
+        d = take(v, [(d + 1) % 4, d, (d + 3) % 4]);
+      }
+      if (loop.length >= 4) loops.push(loop);
+    }
+  }
+  return loops;
+}
+
+export function signedArea(pts: Vec2[]): number {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const q = pts[(i + 1) % pts.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
+}
+
+export function pointInPolygon(p: Vec2, poly: Vec2[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+// ---------------------------------------------------------------- smoothing & fitting
+
+/** Laplacian smoothing on a closed loop. */
+export function smoothLoop(pts: Vec2[], iterations: number): Vec2[] {
+  let cur = pts;
+  for (let it = 0; it < iterations; it++) {
+    const n = cur.length;
+    const next: Vec2[] = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = cur[(i - 1 + n) % n];
+      const b = cur[i];
+      const c = cur[(i + 1) % n];
+      next[i] = { x: (a.x + 2 * b.x + c.x) / 4, y: (a.y + 2 * b.y + c.y) / 4 };
+    }
+    cur = next;
+  }
+  return cur;
+}
+
+function cornerIndices(pts: Vec2[], angleDeg: number, k: number): number[] {
+  const n = pts.length;
+  if (n < 2 * k + 2) return [];
+  const cosLimit = Math.cos((angleDeg * Math.PI) / 180);
+  const score: number[] = new Array(n).fill(1);
+  for (let i = 0; i < n; i++) {
+    const a = pts[(i - k + n) % n];
+    const b = pts[i];
+    const c = pts[(i + k) % n];
+    const ux = b.x - a.x;
+    const uy = b.y - a.y;
+    const vx = c.x - b.x;
+    const vy = c.y - b.y;
+    const lu = Math.hypot(ux, uy);
+    const lv = Math.hypot(vx, vy);
+    score[i] = lu && lv ? (ux * vx + uy * vy) / (lu * lv) : 1;
+  }
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (score[i] > cosLimit) continue;
+    // Local minimum of the turn cosine (sharpest point of the bend).
+    let best = true;
+    for (let j = 1; j <= k && best; j++) if (score[(i + j) % n] < score[i] || score[(i - j + n) % n] < score[i]) best = false;
+    if (best && (!out.length || i - out[out.length - 1] > k)) out.push(i);
+  }
+  return out;
+}
+
+const handle = (from: Vec2, to: Vec2): Vec2 | null => {
+  const h = { x: to.x - from.x, y: to.y - from.y };
+  return Math.hypot(h.x, h.y) < 1e-3 ? null : h;
+};
+
+/** Fits a closed loop of points with cubic Beziers and returns closed-path anchors. */
+export function fitLoop(pts: Vec2[], opts: Pick<TraceOptions, 'detail' | 'cornerAngle'>, place: Placement): Anchor[] {
+  const n = pts.length;
+  const k = Math.max(2, Math.min(6, Math.round(n / 40) + 2));
+  let corners = cornerIndices(pts, opts.cornerAngle, k);
+  const isCorner = new Set(corners);
+  if (corners.length === 0) corners = [0, Math.floor(n / 2)];
+  else if (corners.length === 1) corners = [corners[0], (corners[0] + Math.floor(n / 2)) % n];
+  const maxError = 0.25 + (1 - Math.max(0, Math.min(1, opts.detail))) * 2.75;
+  const cubics: { c: Cubic; corner: boolean }[] = [];
+  for (let ci = 0; ci < corners.length; ci++) {
+    const s = corners[ci];
+    const e = corners[(ci + 1) % corners.length];
+    const run: Vec2[] = [];
+    for (let i = s; ; i = (i + 1) % n) {
+      run.push(pts[i]);
+      if (i === e) break;
+    }
+    if (run.length < 2) continue;
+    const fit = run.length === 2 ? [[run[0], run[0], run[1], run[1]] as Cubic] : fitCurve(run, maxError);
+    fit.forEach((c, j) => cubics.push({ c, corner: j === 0 && isCorner.has(s) }));
+  }
+  const m = cubics.length;
+  if (m < 2) return [];
+  const T = (p: Vec2) => ({ x: p.x * place.scale + place.offset.x, y: p.y * place.scale + place.offset.y });
+  return cubics.map(({ c, corner }, i) => {
+    const prev = cubics[(i - 1 + m) % m].c;
+    const p = T(c[0]);
+    const hout = handle(p, T(c[1]));
+    const hin = handle(p, T(prev[2]));
+    return { id: aid(), x: p.x, y: p.y, hin, hout, type: corner || !hin || !hout ? 'corner' : 'smooth' };
+  });
+}
+
+// ---------------------------------------------------------------- full trace
+
+const hex = (v: number) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0');
+
+function bandMasks(img: TraceImage, o: TraceOptions): Uint8Array[] {
+  const { width: W, height: H } = img;
+  const lum = luminance(img);
+  if (o.mode === 'edges') {
+    const e = edgeStrength(lum, W, H);
+    const m = new Uint8Array(W * H);
+    for (let i = 0; i < m.length; i++) m[i] = (e[i] > o.threshold) !== o.invert ? 1 : 0;
+    return [m];
+  }
+  const L = Math.max(1, Math.min(8, Math.round(o.levels)));
+  const thresholds = L === 1 ? [o.threshold] : Array.from({ length: L }, (_, i) => (255 * (L - i)) / (L + 1));
+  // Lightest band first: it covers the most area and sits at the bottom.
+  return thresholds.map((t) => {
+    const m = new Uint8Array(W * H);
+    for (let i = 0; i < m.length; i++) m[i] = (o.invert ? lum[i] >= t : lum[i] < t) ? 1 : 0;
+    return m;
+  });
+}
+
+function averageColor(img: TraceImage, mask: Uint8Array, outer: Vec2[]): string {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of outer) {
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  const W = img.width;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  let n = 0;
+  const step = Math.max(1, Math.floor(Math.sqrt(((x1 - x0) * (y1 - y0)) / 4000)));
+  for (let y = Math.max(0, y0); y < Math.min(img.height, y1); y += step)
+    for (let x = Math.max(0, x0); x < Math.min(W, x1); x += step) {
+      const p = y * W + x;
+      if (!mask[p]) continue;
+      const i = p * 4;
+      const a = img.data[i + 3] / 255;
+      r += img.data[i] * a + 255 * (1 - a);
+      g += img.data[i + 1] * a + 255 * (1 - a);
+      b += img.data[i + 2] * a + 255 * (1 - a);
+      n++;
+    }
+  return n ? `#${hex(r / n)}${hex(g / n)}${hex(b / n)}` : '#000000';
+}
+
+export function trace(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): TracedShape[] {
+  const masks = bandMasks(img, o);
+  const shapes: TracedShape[] = [];
+  const iterations = Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
+  masks.forEach((mask, level) => {
+    const loops = contours(mask, img.width, img.height).filter((l) => Math.abs(signedArea(l)) >= Math.max(1, o.noise));
+    const outers = loops.filter((l) => signedArea(l) > 0).map((l) => ({ pts: l, area: signedArea(l), holes: [] as Vec2[][] }));
+    outers.sort((a, b) => a.area - b.area);
+    for (const h of loops.filter((l) => signedArea(l) < 0)) {
+      const probe = h[0];
+      // Probe just inside the hole's first edge to avoid sitting exactly on shared vertices.
+      const owner = outers.find((ou) => ou.area > -signedArea(h) && pointInPolygon({ x: probe.x + 0.5, y: probe.y - 0.5 }, ou.pts)) ?? outers.find((ou) => ou.area > -signedArea(h) && pointInPolygon(probe, ou.pts));
+      owner?.holes.push(h);
+    }
+    // Largest first, so smaller shapes stack above the ones that contain them.
+    outers.reverse().forEach((ou, i) => {
+      const outer = fitLoop(smoothLoop(ou.pts, iterations), o, place);
+      if (outer.length < 2) return;
+      const holes = ou.holes.map((h) => fitLoop(smoothLoop(h, iterations), o, place)).filter((h) => h.length >= 2);
+      shapes.push({ outer, holes, color: averageColor(img, mask, ou.pts), level });
+      if (onProgress && i % 20 === 0) onProgress((level + i / Math.max(1, outers.length)) / masks.length);
+    });
+  });
+  onProgress?.(1);
+  return shapes;
+}

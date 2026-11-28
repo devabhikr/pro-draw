@@ -35,6 +35,12 @@ export interface Anchor {
 export interface PathGeometry {
   anchors: Anchor[];
   closed: boolean;
+  /**
+   * Optional extra closed rings of a compound shape (e.g. holes from image
+   * tracing, drawn with the even-odd fill rule). They move, scale and rotate
+   * with the shape; node editing works on the main outline.
+   */
+  holes?: Anchor[][];
 }
 
 export interface GradientStop {

@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { IMPORT_ACCEPT } from '@/services/importService';
 import { useDocument, useView } from '@/stores/hooks';
 import { Icon } from '../common/Icon';
 import { IconButton } from '../common/Fields';
@@ -23,6 +25,7 @@ function ProjectName() {
 }
 
 export function TopBar() {
+  const fileInput = useRef<HTMLInputElement>(null);
   const canUndo = useDocument((s) => s.past.length > 0);
   const canRedo = useDocument((s) => s.future.length > 0);
   const undoLabel = useDocument((s) => s.past[s.past.length - 1]?.label);
@@ -40,6 +43,21 @@ export function TopBar() {
         <IconButton icon="new" title="New project (Ctrl+N)" onClick={() => cmd.openDialog('new')} />
         <IconButton icon="open" title="Open project (Ctrl+O)" onClick={() => cmd.openDialog('open')} />
         <IconButton icon="save" title="Save project (Ctrl+S)" onClick={() => cmd.saveNow()} />
+        <IconButton icon="image" title="Import image (PNG, JPG, WebP, SVG) as a reference layer" onClick={() => fileInput.current?.click()} />
+        <IconButton icon="trace" title="Trace image into editable shapes" onClick={cmd.openTraceDialog} />
+        <input
+          ref={fileInput}
+          type="file"
+          accept={IMPORT_ACCEPT}
+          multiple
+          hidden
+          data-testid="import-image"
+          onChange={(e) => {
+            const files = e.target.files;
+            if (files?.length) void cmd.importImages(Array.from(files));
+            e.target.value = '';
+          }}
+        />
       </div>
       <div className="tb-group">
         <IconButton icon="undo" title={`Undo${undoLabel ? ` ${undoLabel}` : ''} (Ctrl+Z)`} disabled={!canUndo} onClick={cmd.undo} />
