@@ -1,8 +1,8 @@
 /**
  * Bottom timeline: transport (play/pause/stop/frame step), FPS + duration,
  * a scrubbable ruler with a live playhead, and per-object tracks.
- * Reveal covers show their recorded strokes as blocks. Keyframe editing and
- * animation export arrive in Phase 8.
+ * Reveal covers show their recorded strokes as blocks, draw & colour layers
+ * their per-shape blocks, and keyframed shapes their keyframe diamonds.
  */
 import { useRef } from 'react';
 import { useAnimation, useDocument, useSelection } from '@/stores/hooks';
@@ -13,6 +13,7 @@ import { IconButton, NumberField, Select } from '../common/Fields';
 import { Icon } from '../common/Icon';
 import { isRevealCover, revealSchedule } from '@/engine/animation/reveal';
 import { drawSchedule, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { keyTimes } from '@/engine/animation/keyframes';
 import { selectionStore } from '@/stores/selectionStore';
 import type { Layer } from '@/types/document';
 import * as cmd from '@/app/commands';
@@ -41,6 +42,56 @@ function DrawBlocks({ layer, duration }: { layer: Layer; duration: number }) {
           </span>
         );
       })}
+    </>
+  );
+}
+
+/** Keyframe diamonds of the shapes on a layer. Click selects and jumps; drag retimes. */
+function KeyDiamonds({ layer, duration }: { layer: Layer; duration: number }) {
+  const doc = useDocument((s) => s.doc);
+  const selected = useSelection((s) => s.objectIds);
+  const fps = doc.timeline.fps;
+  const keys: { id: string; t: number }[] = [];
+  for (const oid of layer.objectIds) for (const t of keyTimes(doc, oid)) keys.push({ id: oid, t });
+  if (!keys.length) return null;
+  const down = (e: React.PointerEvent, id: string, t: number) => {
+    e.stopPropagation();
+    const lane = (e.currentTarget as HTMLElement).parentElement!;
+    const r = lane.getBoundingClientRect();
+    selectionStore.setState({ objectIds: [id], anchors: new Set() });
+    pause();
+    seek(t);
+    const timeAt = (x: number) => Math.round(Math.max(0, Math.min(duration, ((x - r.left) / r.width) * duration)) * fps) / fps;
+    const startX = e.clientX;
+    let moved = false;
+    const move = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - startX) > 3) moved = true;
+      if (moved) (e.target as HTMLElement).style.left = `${(timeAt(ev.clientX) / duration) * 100}%`;
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (!moved) return;
+      const to = timeAt(ev.clientX);
+      if (Math.abs(to - t) > 0.5 / fps) {
+        cmd.retimeKeyframe(id, t, to);
+        seek(to);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  return (
+    <>
+      {keys.map((k) => (
+        <div
+          key={`${k.id}@${k.t}`}
+          className={`key-diamond ${selected.includes(k.id) ? 'sel' : ''}`}
+          style={{ left: `${(Math.min(k.t, duration) / duration) * 100}%` }}
+          title={`${doc.objects[k.id]?.name ?? 'Shape'} · keyframe at ${k.t.toFixed(2)} s (drag to move)`}
+          onPointerDown={(e) => down(e, k.id, k.t)}
+        />
+      ))}
     </>
   );
 }
@@ -131,11 +182,47 @@ function Tracks({ duration }: { duration: number }) {
             <div className="tl-track-lane">
               <div className="playhead-line" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }} />
               {isRevealCover(l) ? <RevealBlocks layer={l} duration={duration} time={time} /> : hasDrawAnim(l) ? <DrawBlocks layer={l} duration={duration} /> : n === 0 && <span className="lane-empty">No keyframes</span>}
+              <KeyDiamonds layer={l} duration={duration} />
             </div>
           </div>
         );
       })}
     </div>
+  );
+}
+
+/** Add/delete keyframe and easing for the selected shapes at the playhead. */
+function KeyControls() {
+  const ids = useSelection((s) => s.objectIds);
+  const time = useAnimation((s) => s.time);
+  const doc = useDocument((s) => s.doc);
+  const eps = 0.5 / doc.timeline.fps;
+  const atKey = doc.timeline.tracks.filter((tr) => ids.includes(tr.targetId)).flatMap((tr) => tr.keyframes.filter((k) => Math.abs(k.time - time) <= eps));
+  return (
+    <>
+      <button type="button" className="btn small" disabled={!ids.length} onClick={cmd.addKeyframe} title="Keyframe the selected shapes' position, size, rotation and opacity at the playhead">
+        <Icon name="keyframe" size={13} /> Add keyframe
+      </button>
+      {atKey.length > 0 && (
+        <>
+          <Select
+            title="Easing from this keyframe to the next"
+            value={atKey[0].easing}
+            options={[
+              { value: 'easeInOut', label: 'Ease in-out' },
+              { value: 'easeIn', label: 'Ease in' },
+              { value: 'easeOut', label: 'Ease out' },
+              { value: 'linear', label: 'Linear' },
+              { value: 'step', label: 'Hold' },
+            ]}
+            onChange={(v) => cmd.setKeyframeEasing(v)}
+          />
+          <button type="button" className="btn small" onClick={cmd.deleteKeyframe} title="Delete the selected shapes' keyframe at the playhead">
+            Delete key
+          </button>
+        </>
+      )}
+    </>
   );
 }
 
@@ -185,9 +272,7 @@ export function Timeline() {
         <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation} title="Set the duration to the end of the animation">
           <Icon name="reveal" size={13} /> Fit to animation
         </button>
-        <button type="button" className="btn small" disabled title="Keyframes arrive in Phase 8">
-          <Icon name="keyframe" size={13} /> Add keyframe
-        </button>
+        <KeyControls />
         <button type="button" className="btn small primary" onClick={() => cmd.openDialog('export-video')} title="Export the animation as a WebM video (720p, 1080p or 4K)">
           Export video
         </button>

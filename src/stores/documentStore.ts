@@ -10,6 +10,10 @@ import type { ProjectDocument } from '@/types/document';
 import { applyPatch, diffDocuments, type Patch } from '@/engine/history/patch';
 import { createDocument } from '@/services/projectService';
 import { applyRasterPatch, type RasterPatch } from '@/engine/raster/surfaces';
+import { autoKey, syncAnimated } from '@/engine/animation/keyframes';
+import { animationStore } from './animationStore';
+
+const now = () => animationStore.getState().time;
 
 const HISTORY_LIMIT = 300;
 const RASTER_HISTORY_BYTES = 400 * 1024 * 1024;
@@ -47,14 +51,15 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
   savedRevision: 0,
 
   load(doc) {
-    set({ doc, past: [], future: [], txBase: null, revision: 0, savedRevision: 0 });
+    set({ doc: syncAnimated(doc, now()), past: [], future: [], txBase: null, revision: 0, savedRevision: 0 });
   },
 
   apply(label, fn) {
     const s = get();
     if (s.txBase) s.commit('Edit');
     const before = get().doc;
-    const after = fn(before);
+    // Edits to animated shapes become keyframes at the playhead.
+    const after = autoKey(before, fn(before), now());
     if (after === before) return;
     const patch = diffDocuments(before, after, label);
     if (!patch) return;
@@ -75,8 +80,9 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
   preview(fn) {
     const s = get();
     if (!s.txBase) set({ txBase: s.doc });
-    const next = fn(get().doc);
-    if (next !== get().doc) set({ doc: next });
+    const cur = get().doc;
+    const next = autoKey(cur, fn(cur), now());
+    if (next !== cur) set({ doc: next });
   },
 
   commit(label) {
@@ -109,7 +115,7 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
     if (!patch) return;
     patch.raster?.slice().reverse().forEach((r) => applyRasterPatch(r, 0));
     set({
-      doc: applyPatch(get().doc, patch, 0),
+      doc: syncAnimated(applyPatch(get().doc, patch, 0), now()),
       past: past.slice(0, -1),
       future: [patch, ...get().future],
       revision: get().revision + 1,
@@ -123,7 +129,7 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
     if (!patch) return;
     patch.raster?.forEach((r) => applyRasterPatch(r, 1));
     set({
-      doc: applyPatch(get().doc, patch, 1),
+      doc: syncAnimated(applyPatch(get().doc, patch, 1), now()),
       past: [...get().past, patch],
       future: rest,
       revision: get().revision + 1,
@@ -156,3 +162,12 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
 }));
 
 export const getDoc = () => documentStore.getState().doc;
+
+// Keep animated shapes showing their values at the playhead (not an undoable edit).
+animationStore.subscribe((s, prev) => {
+  if (s.time === prev.time) return;
+  const st = documentStore.getState();
+  if (st.txBase) return;
+  const doc = syncAnimated(st.doc, s.time);
+  if (doc !== st.doc) documentStore.setState({ doc });
+});

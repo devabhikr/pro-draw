@@ -33,6 +33,8 @@ import { clearAllSurfaces, copySurface, getSurface, loadSurfaceFromBlob, notifyS
 import { beginSurfaceEdit } from '@/engine/brushes/brushEngine';
 import { renderComposite } from '@/engine/rendering/composite';
 import { isRevealCover, renderFullCover, revealTotal } from '@/engine/animation/reveal';
+import { deleteKeyframesAt, keyAllProps, keyframesEnd, moveKeyframes, setEasingAt, type Easing } from '@/engine/animation/keyframes';
+import { animationStore } from '@/stores/animationStore';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, hasDrawAnim, orderByPreset } from '@/engine/animation/drawAnim';
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
 import type { DrawAnimation, DrawOrderPreset, RevealData } from '@/types/document';
@@ -530,7 +532,7 @@ export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' 
 }
 
 /** End of every animation in the document (reveal covers and draw & colour layers). */
-const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d));
+const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d));
 
 /** Sets the timeline duration to the end of all animations (plus a short hold on the final picture). */
 export function fitTimelineToAnimation() {
@@ -642,4 +644,40 @@ export function openTraceDialog() {
   }
   if (id !== active?.id) sel().setActiveLayer(id);
   uiStore.getState().openDialog('trace');
+}
+
+// ---------------------------------------------------------------- keyframes
+const playhead = () => animationStore.getState().time;
+
+/** Keyframes position, scale, rotation and opacity of the selected shapes at the playhead. */
+export function addKeyframe() {
+  const ids = selectableIds(sel().objectIds);
+  if (!ids.length) {
+    toast('Select one or more shapes first, then add a keyframe at the playhead.', 'info');
+    return;
+  }
+  const t = playhead();
+  apply('Add keyframe', (d) => growTimeline(ids.reduce((x, id) => keyAllProps(x, id, t), d)));
+  toast(`Keyframe added at ${t.toFixed(2)} s. Move the playhead and change the shape to animate it.`, 'success');
+}
+
+export function deleteKeyframe() {
+  const ids = selectableIds(sel().objectIds);
+  if (ids.length) apply('Delete keyframe', (d) => deleteKeyframesAt(d, ids, playhead()));
+}
+
+export function setKeyframeEasing(easing: Easing) {
+  const ids = selectableIds(sel().objectIds);
+  if (ids.length) apply('Keyframe easing', (d) => setEasingAt(d, ids, playhead(), easing));
+}
+
+/** Retimes an object's keyframe (drag on the timeline). */
+export function retimeKeyframe(objectId: Id, from: number, to: number) {
+  apply('Move keyframe', (d) => growTimeline(moveKeyframes(d, [objectId], from, to)));
+}
+
+/** Removes all animation (tracks) from the selected shapes; they keep their current look. */
+export function clearAnimation() {
+  const ids = new Set(selectableIds(sel().objectIds));
+  if (ids.size) apply('Remove keyframes', (d) => ({ ...d, timeline: { ...d.timeline, tracks: d.timeline.tracks.filter((tr) => !ids.has(tr.targetId)) } }));
 }
