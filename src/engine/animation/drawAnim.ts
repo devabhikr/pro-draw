@@ -219,26 +219,126 @@ const BRUSH = (p: Vec2, size: number, paint: string | null) =>
 <rect x="22" y="-7" width="12" height="14" rx="1.5" fill="#b9bcc6"/><rect x="22" y="-7" width="12" height="4" fill="#d9dce4"/>
 <path d="M34 -5 L100 -3.5 Q104 0 100 3.5 L34 5 Z" fill="#8b5a2b"/><path d="M34 -5 L100 -3.5 L100 -1 L34 -2 Z" fill="#a87442"/></g>`;
 
-/** Back-and-forth brush path over a shape (world coordinates) and the brush width that covers it. */
+/** Brush path that paints a shape like a person would (world coordinates) and the brush width. */
 interface Scribble extends Ring {
   width: number;
 }
+
+/** Small deterministic random generator per shape, so every render of a frame is identical. */
+function rng(seed: string) {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    return ((h ^= h >>> 16) >>> 0) / 4294967296;
+  };
+}
+
+/** Where a line v = const crosses the polygon (in the rotated u/v frame): the outermost u interval. */
+function spanAt(poly: { u: number; v: number }[], v: number): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    if (a.v > v === b.v > v) continue;
+    const u = a.u + ((v - a.v) / (b.v - a.v)) * (b.u - a.u);
+    lo = Math.min(lo, u);
+    hi = Math.max(hi, u);
+  }
+  return hi > lo ? [lo, hi] : null;
+}
+
 const scribbleCache = new WeakMap<PathObject, Scribble>();
+
+/**
+ * A human-looking painting path: first the brush runs around the inside of
+ * the outline (careful edges), then it fills the middle with slightly curved
+ * back-and-forth strokes along the shape's long direction, turning inside the
+ * shape. Each stroke's ends are found from the outline, so the brush stays on
+ * its own shape. The painted area is clipped to the shape anyway.
+ */
 export function scribbleFor(o: PathObject): Scribble {
   let sc = scribbleCache.get(o);
   if (sc) return sc;
-  const b = worldBounds(o);
-  const w = Math.max(1, b.maxX - b.minX);
-  const h = Math.max(1, b.maxY - b.minY);
-  const band = Math.max(8, Math.min(70, Math.min(w, h) / 3));
-  const pad = band * 0.3;
+  const outline = objectRings(o)[0]?.pts ?? [];
+  const rand = rng(o.id);
   const pts: Vec2[] = [];
-  const rows = Math.max(1, Math.ceil((h + 2 * pad) / (band * 0.5)));
-  for (let r = 0; r <= rows; r++) pts.push({ x: r % 2 ? b.maxX + pad : b.minX - pad, y: b.minY - pad + Math.min(h + 2 * pad, r * band * 0.5) });
+  let lift = -1;
+  let width = 10;
+  if (outline.length >= 3) {
+    // Principal axis of the outline: strokes run along the long direction.
+    let cx = 0;
+    let cy = 0;
+    for (const p of outline) {
+      cx += p.x;
+      cy += p.y;
+    }
+    cx /= outline.length;
+    cy /= outline.length;
+    let sxx = 0;
+    let syy = 0;
+    let sxy = 0;
+    for (const p of outline) {
+      sxx += (p.x - cx) ** 2;
+      syy += (p.y - cy) ** 2;
+      sxy += (p.x - cx) * (p.y - cy);
+    }
+    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    const ux = Math.cos(ang);
+    const uy = Math.sin(ang);
+    const poly = outline.map((p) => ({ u: (p.x - cx) * ux + (p.y - cy) * uy, v: -(p.x - cx) * uy + (p.y - cy) * ux }));
+    const vMin = Math.min(...poly.map((p) => p.v));
+    const vMax = Math.max(...poly.map((p) => p.v));
+    const thick = vMax - vMin;
+    const band = Math.max(5, Math.min(26, thick / 7));
+    width = band * 1.4;
+    const toWorld = (u: number, v: number) => ({ x: cx + u * ux - v * uy, y: cy + u * uy + v * ux });
+    // 1. Around the edge, just inside the line.
+    const inset = band * 0.45;
+    const ring = poly.map((p) => {
+      const len = Math.hypot(p.u, p.v) || 1;
+      const k = Math.max(0, 1 - inset / len);
+      return toWorld(p.u * k, p.v * k);
+    });
+    const step = Math.max(1, Math.floor(ring.length / 160));
+    for (let i = 0; i < ring.length; i += step) pts.push(ring[i]);
+    pts.push(ring[0]);
+    lift = pts.length; // brush is lifted from the edge to the first fill stroke
+    // 2. Fill strokes, back and forth, gently curved, with a little variation.
+    let v = vMin + band * 0.6;
+    let dir = 1;
+    while (v < vMax - band * 0.3) {
+      const span = spanAt(poly, v);
+      if (span) {
+        const margin = band * (0.35 + rand() * 0.2);
+        const u0 = span[0] + margin;
+        const u1 = span[1] - margin;
+        if (u1 > u0) {
+          // Each stroke bows a little, tilts a little and wobbles like a hand.
+          const bow = band * (0.3 + rand() * 0.4) * (rand() < 0.5 ? -1 : 1);
+          const tilt = band * (rand() - 0.5) * 0.8;
+          const wob = band * 0.12;
+          const ph = rand() * Math.PI * 2;
+          const n = Math.max(6, Math.ceil((u1 - u0) / band));
+          for (let i = 0; i <= n; i++) {
+            const f = i / n;
+            const u = dir > 0 ? u0 + (u1 - u0) * f : u1 - (u1 - u0) * f;
+            const g = (u - u0) / (u1 - u0);
+            const dv = Math.sin(g * Math.PI) * bow + (g - 0.5) * tilt + Math.sin(g * 9 + ph) * wob;
+            pts.push(toWorld(u, Math.min(vMax - band * 0.3, Math.max(vMin + band * 0.3, v + dv))));
+          }
+          dir = -dir;
+        }
+      }
+      v += band * (0.8 + rand() * 0.25);
+    }
+  } else if (outline.length) pts.push(...outline);
   const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
-  const d = `M${pts.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('L')}`;
-  sc = { d, pts, cum, length: cum[cum.length - 1], width: band * 1.3 };
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + (i === lift ? 0 : 1) * Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const d = pts.map((p, i) => `${i === 0 || i === lift ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
+  sc = { d, pts: pts.length ? pts : [{ x: 0, y: 0 }], cum, length: cum[cum.length - 1] ?? 0, width };
   scribbleCache.set(o, sc);
   return sc;
 }
@@ -298,6 +398,22 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
   const byId = new Map(items.map((i) => [i.objectId, i]));
   const parts: string[] = [];
   let tool = '';
+  const stackIndex = new Map(layer.objectIds.map((id, i) => [id, i]));
+  /** Shapes stacked above `o`, overlapping it, whose own colour is not finished at time t. */
+  const occludersOf = (o: PathObject, t: number): PathObject[] => {
+    const b = worldBounds(o);
+    const out: PathObject[] = [];
+    for (let i = (stackIndex.get(o.id) ?? 0) + 1; i < layer.objectIds.length; i++) {
+      const u = doc.objects[layer.objectIds[i]];
+      const it = u && byId.get(u.id);
+      if (!u || !u.visible || !it || u.fill.kind === 'none') continue;
+      if (frameOf(it, t).fill >= 1) continue;
+      const ub = worldBounds(u);
+      if (ub.minX > b.maxX || ub.maxX < b.minX || ub.minY > b.maxY || ub.maxY < b.minY) continue;
+      out.push(u);
+    }
+    return out;
+  };
   const toolSize = Math.max(40, doc.canvas.width / 22);
   for (const id of layer.objectIds) {
     const o = doc.objects[id];
@@ -307,18 +423,26 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
     if (draw <= 0) continue;
     const ownStroke = o.stroke.paint.kind !== 'none' && o.stroke.width > 0;
     const matrix = toSvgMatrix(fromTransform(o.transform));
-    // Colour in.
+    // Colour in. Shapes above this one that are not coloured yet are cut out of
+    // its paint, so colour never spills onto another shape (like a colouring book).
     if (fill > 0) {
       const fillOnly: PathObject = { ...o, stroke: { ...o.stroke, paint: { kind: 'none' } } };
-      if (fill >= 1) parts.push(objectMarkup(fillOnly));
-      else if (a.fillStyle === 'fade') parts.push(objectMarkup({ ...fillOnly, opacity: o.opacity * fill }));
+      const occluders = occludersOf(o, t);
+      const cut = occluders.map((u) => `<path d="${toSvgPathData(u.geometry)}" transform="${toSvgMatrix(fromTransform(u.transform))}" fill="#000" fill-rule="${u.fillRule}"/>`).join('');
+      const fb = worldBounds(o);
+      const maskRect = `<rect x="${(fb.minX - 10).toFixed(1)}" y="${(fb.minY - 10).toFixed(1)}" width="${(fb.maxX - fb.minX + 20).toFixed(1)}" height="${(fb.maxY - fb.minY + 20).toFixed(1)}" fill="#fff"/>`;
+      const masked = (body: string, white: string, key: string) => {
+        if (!cut && !white) return body;
+        const mid = `${key}-${esc(o.id)}`;
+        parts.push(`<mask id="${mid}" maskUnits="userSpaceOnUse">${white || maskRect}${cut}</mask>`);
+        return `<g mask="url(#${mid})">${body}</g>`;
+      };
+      if (fill >= 1) parts.push(masked(objectMarkup(fillOnly), '', 'cut'));
+      else if (a.fillStyle === 'fade') parts.push(masked(objectMarkup({ ...fillOnly, opacity: o.opacity * fill }), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleFor(o);
-        const mid = `paint-${esc(o.id)}`;
-        parts.push(
-          `<mask id="${mid}" maskUnits="userSpaceOnUse"><path d="${sc.d}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="${fill.toFixed(5)} 2"/></mask>`,
-          `<g mask="url(#${mid})">${objectMarkup(fillOnly)}</g>`,
-        );
+        const stroke = `<path d="${sc.d}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="${fill.toFixed(5)} 2"/>`;
+        parts.push(masked(objectMarkup(fillOnly), stroke, 'paint'));
         tool = BRUSH(pointAlong(sc, fill), toolSize, fillColor(o));
       } else {
         const b = geometryBounds(o.geometry);
@@ -326,7 +450,7 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
         const cid = `wipe-${esc(o.id)}`;
         parts.push(
           `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><rect x="${(b.minX - pad).toFixed(2)}" y="${(b.minY - pad).toFixed(2)}" width="${((b.maxX - b.minX + 2 * pad) * fill).toFixed(2)}" height="${(b.maxY - b.minY + 2 * pad).toFixed(2)}"/></clipPath>`,
-          objectMarkup(fillOnly, `clip-path="url(#${cid})"`),
+          masked(objectMarkup(fillOnly, `clip-path="url(#${cid})"`), '', 'cut'),
         );
       }
     }
