@@ -12,13 +12,13 @@ import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { getActiveTool } from '@/engine/tools/registry';
 import { keyState } from '@/engine/tools/keyState';
-import { hitTestDocument } from '@/engine/selection/geometry';
+import { hitTestDocument, hitTestObject } from '@/engine/selection/geometry';
 import type { ToolPointer } from '@/engine/tools/types';
 import { SceneView } from './SceneView';
 import { Overlay } from './Overlay';
 import { Rulers } from './Rulers';
 import { ContextMenu } from './ContextMenu';
-import { flushLiveEdit } from '@/app/commands';
+import { flushLiveEdit, pickInOrder } from '@/app/commands';
 import { cursorStore } from '@/stores/cursorStore';
 
 function GridOverlay() {
@@ -155,6 +155,10 @@ export function Workspace() {
       el.style.cursor = dragging.current?.panning ? 'grabbing' : 'grab';
       return;
     }
+    if (uiStore.getState().orderPick) {
+      el.style.cursor = 'pointer';
+      return;
+    }
     const tool = getActiveTool();
     el.style.cursor = typeof tool.cursor === 'function' ? tool.cursor(p) : tool.cursor;
   };
@@ -184,6 +188,23 @@ export function Workspace() {
     if (panning) {
       e.preventDefault();
       updateCursor(p);
+      return;
+    }
+    const pick = uiStore.getState().orderPick;
+    if (pick) {
+      // "Click shapes in order": topmost shape of that layer under the pointer.
+      const doc = documentStore.getState().doc;
+      const layer = doc.layers[pick.layerId];
+      const tol = 6 / viewStore.getState().zoom;
+      const ids = layer?.objectIds ?? [];
+      for (let i = ids.length - 1; i >= 0; i--) {
+        const o = doc.objects[ids[i]];
+        if (o && hitTestObject(o, p.doc, { tolerance: tol, interiorOfClosed: true })) {
+          pickInOrder(o.id);
+          break;
+        }
+      }
+      dragging.current = null;
       return;
     }
     getActiveTool().onDown?.(p);

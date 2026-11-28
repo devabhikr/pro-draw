@@ -23,6 +23,9 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   await page.setInputFiles('[data-testid=import-image]', { name: 'house.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
   await page.waitForTimeout(500);
   await page.click('text=Trace image…');
+  // Filled shapes with synthetic outlines ("Colours" mode); cartoon-smoke.cjs covers Lines + Colours layers.
+  await page.click('.trace-controls .seg button:has-text("Colours")');
+  await page.waitForTimeout(300);
   await page.waitForFunction(() => /Create [1-9]/.test(document.querySelector('.modal footer .btn.primary')?.textContent || ''), null, { timeout: 10000 });
   await page.click('.modal footer .btn.primary');
   await page.waitForTimeout(300);

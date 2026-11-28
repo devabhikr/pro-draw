@@ -105,6 +105,10 @@ export function useShortcuts() {
           if (cmd.deleteSelection()) e.preventDefault();
           return;
         case 'Escape':
+          if (uiStore.getState().orderPick) {
+            cmd.endOrderPick();
+            return;
+          }
           selectionStore.getState().clear();
           uiStore.getState().setContextMenu(null);
           return;

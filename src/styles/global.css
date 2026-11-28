@@ -1414,3 +1414,17 @@ kbd {
   background-position: center;
   flex: none;
 }
+
+/* Drawing order list (Draw & colour panel) */
+.order-block { display: flex; flex-direction: column; gap: 6px; }
+.order-block .check.small { font-size: 11px; margin-left: auto; }
+.order-list { list-style: none; margin: 0; padding: 2px; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }
+.order-list li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; cursor: grab; font-size: 12px; color: var(--text); user-select: none; border-top: 2px solid transparent; border-bottom: 2px solid transparent; }
+.order-list li:hover { background: var(--accent-soft); }
+.order-list li.dragging { opacity: 0.4; }
+.order-list li.drop-before { border-top-color: var(--accent); }
+.order-list li.drop-after { border-bottom-color: var(--accent); }
+.order-num { min-width: 22px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
+.order-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border-2); flex: none; }
+.order-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-grip { color: var(--text-3); font-size: 10px; letter-spacing: -2px; }

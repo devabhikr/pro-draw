@@ -76,7 +76,7 @@ describe('trace', () => {
         const inRed = x >= 30 && x < 55 && y >= 5 && y < 35;
         data.set(inBlue ? [40, 100, 230, 255] : inRed ? [220, 40, 40, 255] : [255, 255, 255, 255], (y * W + x) * 4);
       }
-    const shapes = trace({ data, width: W, height: H }, { ...DEFAULT_TRACE, colors: 4, noise: 10 });
+    const shapes = trace({ data, width: W, height: H }, { ...DEFAULT_TRACE, mode: 'colors', colors: 4, noise: 10 });
     expect(shapes).toHaveLength(2);
     expect(shapes.map((s) => s.color).sort()).toEqual(['#2864e6', '#dc2828']);
   });

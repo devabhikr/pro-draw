@@ -20,7 +20,7 @@ import { worldBounds } from '../selection/geometry';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
   order: [],
-  orderPreset: 'top-bottom',
+  orderPreset: 'smart',
   sequence: 'outlines-first',
   startAt: 0.5,
   drawSpeed: 600,
@@ -105,14 +105,63 @@ export function drawOrder(doc: ProjectDocument, layer: Layer & { drawAnim: DrawA
   return [...listed, ...ids.filter((id) => !listedSet.has(id))];
 }
 
+/**
+ * "Smart" order, the way a person draws a picture: the biggest outline first,
+ * then the parts inside it (each part's own details right after it), then the
+ * next big part. Parts at the same level go top to bottom, then left to right.
+ * A shape belongs inside the smallest bigger shape whose box contains its box.
+ */
+export function smartOrder(items: { id: Id; b: { minX: number; minY: number; maxX: number; maxY: number }; area: number }[]): Id[] {
+  const byArea = items.slice().sort((a, b) => b.area - a.area);
+  const children = new Map<Id | null, typeof items>();
+  byArea.forEach((it, i) => {
+    const w = it.b.maxX - it.b.minX;
+    const h = it.b.maxY - it.b.minY;
+    const tol = Math.max(2, 0.08 * Math.max(w, h));
+    let parent: Id | null = null;
+    // Smallest bigger shape whose box holds this one (scan from just-bigger upwards).
+    for (let j = i - 1; j >= 0; j--) {
+      const p = byArea[j];
+      if (p.area <= it.area * 1.05) continue;
+      if (p.b.minX - tol <= it.b.minX && p.b.minY - tol <= it.b.minY && p.b.maxX + tol >= it.b.maxX && p.b.maxY + tol >= it.b.maxY) {
+        parent = p.id;
+        break;
+      }
+    }
+    (children.get(parent) ?? children.set(parent, []).get(parent)!).push(it);
+  });
+  // Reading order within a level: rows (by top edge, grouped by a band), then left to right.
+  const reading = (list: typeof items) => {
+    const band = Math.max(8, Math.min(...list.map((x) => x.b.maxY - x.b.minY)) * 0.5);
+    return list.slice().sort((a, b) => {
+      const dy = a.b.minY - b.b.minY;
+      return Math.abs(dy) > band ? dy : a.b.minX - b.b.minX || dy;
+    });
+  };
+  const out: Id[] = [];
+  const visit = (parent: Id | null) => {
+    const list = children.get(parent);
+    if (!list) return;
+    // The biggest outline starts the picture; everything else follows in reading order.
+    const ordered = parent === null ? [list[0], ...reading(list.slice(1))] : reading(list);
+    for (const it of ordered) {
+      out.push(it.id);
+      visit(it.id);
+    }
+  };
+  visit(null);
+  return out;
+}
+
 /** Sorts object ids by an ordering preset. */
 export function orderByPreset(doc: ProjectDocument, ids: Id[], preset: DrawOrderPreset): Id[] {
   if (preset === 'stack') return ids.slice();
   const info = ids.map((id) => {
     const b = worldBounds(doc.objects[id]);
-    return { id, b, area: (b.maxX - b.minX) * (b.maxY - b.minY) };
+    return { id, b, area: Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY)) };
   });
-  const cmp: Record<Exclude<DrawOrderPreset, 'stack'>, (a: (typeof info)[0], b: (typeof info)[0]) => number> = {
+  if (preset === 'smart') return smartOrder(info);
+  const cmp: Record<Exclude<DrawOrderPreset, 'stack' | 'smart'>, (a: (typeof info)[0], b: (typeof info)[0]) => number> = {
     'top-bottom': (a, b) => a.b.minY - b.b.minY || a.b.minX - b.b.minX,
     'left-right': (a, b) => a.b.minX - b.b.minX || a.b.minY - b.b.minY,
     'large-small': (a, b) => b.area - a.area,
@@ -132,6 +181,7 @@ export interface DrawItem {
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
+  if (a.colourOnly) return 0;
   const ov = a.overrides[o.id]?.draw;
   if (ov !== undefined) return Math.max(0, ov);
   return Math.min(Math.max(a.minDraw, outlineLength(o) / Math.max(1, a.drawSpeed)), Math.max(a.minDraw, a.maxDraw));
@@ -143,17 +193,31 @@ export function fillDuration(o: PathObject, a: DrawAnimation): number {
   return Math.max(0, ov ?? a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; items: DrawItem[]; total: number }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; after: number; items: DrawItem[]; total: number }>();
+
+/** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
+function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
+  const id = layer.drawAnim.startAfter;
+  const other = id ? doc.layers[id] : undefined;
+  if (!hasDrawAnim(other) || seen.has(other.id) || !layerShown(doc, other)) return 0;
+  seen.add(other.id);
+  return scheduleOf(doc, other, seen).total;
+}
 
 /** Timeline placement of every shape's draw and colour phases. */
 export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }): { items: DrawItem[]; total: number } {
+  return scheduleOf(doc, layer, new Set([layer.id]));
+}
+
+function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number } {
+  const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
-  if (cached && cached.doc === doc.objects) return cached;
+  if (cached && cached.doc === doc.objects && cached.after === after) return cached;
   const a = layer.drawAnim;
   const ids = drawOrder(doc, layer);
   const gap = Math.max(0, a.gap);
   const pick = a.palette ? Math.max(0, a.pickDuration ?? 0.7) : 0;
-  let t = Math.max(0, a.startAt);
+  let t = after + Math.max(0, a.startAt);
   const items: DrawItem[] = [];
   if (a.sequence === 'shape-by-shape') {
     for (const id of ids) {
@@ -168,7 +232,7 @@ export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: Dr
     for (const id of ids) {
       const dd = drawDuration(doc.objects[id], a);
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
-      t += dd + gap;
+      if (!a.colourOnly) t += dd + gap;
     }
     for (const it of items) {
       const fd = fillDuration(doc.objects[it.objectId], a);
@@ -180,7 +244,7 @@ export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: Dr
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, items, total };
+  const res = { doc: doc.objects, after, items, total };
   scheduleCache.set(layer, res);
   return res;
 }
@@ -476,7 +540,7 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
     // Synthetic lines keep a constant width however the shape is scaled.
     const m = fromTransform(o.transform);
     const lw = (a.lineWidth / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(3);
-    const keep = ownStroke || a.keepLines || fill < 1;
+    const keep = !a.colourOnly && (ownStroke || a.keepLines || fill < 1);
     if (!keep) continue;
     if (draw >= 1) {
       if (ownStroke) parts.push(objectMarkup({ ...o, fill: { kind: 'none' } }));

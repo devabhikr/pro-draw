@@ -29,6 +29,9 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   // Trace via the Layers panel button.
   await page.click('text=Trace image…');
   await page.waitForSelector('.trace-preview svg path', { timeout: 10000 });
+  // This test checks the filled-shapes tracer ("Colours"); cartoon-smoke.cjs covers the default Cartoon mode.
+  await page.click('.trace-controls .seg button:has-text("Colours")');
+  await page.waitForTimeout(300);
   await page.waitForFunction(() => /Create [1-9]/.test(document.querySelector('.modal footer .btn.primary')?.textContent || ''), null, { timeout: 10000 });
   const label = await page.textContent('.modal footer .btn.primary'); console.log('button', label);
   await page.screenshot({ path: 'e2e/trace-dialog.png' });

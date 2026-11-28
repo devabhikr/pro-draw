@@ -18,11 +18,14 @@ import { fitCurve } from '../bezier/fit';
 import type { Cubic } from '../bezier/cubic';
 
 export interface TraceOptions {
-  /** colors: one shape per colour region (k-means palette); shapes: luminance threshold; edges: Sobel edges. */
-  mode: 'colors' | 'shapes' | 'edges';
+  /**
+   * cartoon: dark outlines become smooth centre-line strokes and the areas between them colour shapes (cartoon.ts);
+   * colors: one shape per colour region (k-means palette); shapes: luminance threshold; edges: Sobel edges.
+   */
+  mode: 'cartoon' | 'colors' | 'shapes' | 'edges';
   /** Colours mode: palette size including the background colour. */
   colors: number;
-  /** Shapes: luminance below this is ink (0..255). Edges: edge strength above this is ink. */
+  /** Shapes: luminance below this is ink (0..255). Edges: edge strength above this is ink. Cartoon: lines are darker than this. */
   threshold: number;
   /** Shapes mode: number of luminance bands (1 = single threshold). */
   levels: number;
@@ -37,7 +40,7 @@ export interface TraceOptions {
   cornerAngle: number;
 }
 
-export const DEFAULT_TRACE: TraceOptions = { mode: 'colors', colors: 8, threshold: 128, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70 };
+export const DEFAULT_TRACE: TraceOptions = { mode: 'cartoon', colors: 12, threshold: 90, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70 };
 
 export interface TraceImage {
   data: Uint8ClampedArray;

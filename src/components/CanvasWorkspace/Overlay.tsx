@@ -4,7 +4,9 @@
  * constant at any zoom because everything is drawn in screen pixels.
  */
 import type { Anchor, SceneObject, Vec2 } from '@/types/document';
-import { useDocument, useSelection, useTool, useView } from '@/stores/hooks';
+import { useAnimation, useDocument, useSelection, useTool, useUi, useView } from '@/stores/hooks';
+import { drawOrder, hasDrawAnim, objectRings } from '@/engine/animation/drawAnim';
+import { hitTestObject, worldBounds } from '@/engine/selection/geometry';
 import { fromTransform, multiply, toSvgMatrix, type Matrix } from '@/engine/math/matrix';
 import { toSvgPathData } from '@/engine/paths/pathOps';
 import { buildShape } from '@/engine/paths/primitives';
@@ -226,6 +228,53 @@ function BrushCursor({ view }: { view: Matrix }) {
   );
 }
 
+/** Where to put a shape's order number: its middle when that is inside the shape, else the middle of its line. */
+function labelPoint(o: SceneObject): Vec2 {
+  const b = worldBounds(o);
+  const c = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+  if (o.fill.kind !== 'none' && hitTestObject(o, c, { tolerance: 0 })) return c;
+  const r = objectRings(o)[0];
+  if (!r || r.pts.length === 0) return c;
+  const half = r.length / 2;
+  const i = Math.max(0, r.cum.findIndex((v) => v >= half));
+  return r.pts[i] ?? c;
+}
+
+/** Drawing-order numbers on the shapes of the active animated layer (and pick mode progress). */
+function OrderNumbers({ view }: { view: Matrix }) {
+  const doc = useDocument((s) => s.doc);
+  const activeId = useSelection((s) => s.activeLayerId);
+  const pick = useUi((s) => s.orderPick);
+  const show = useUi((s) => s.showOrderNumbers);
+  const hover = useUi((s) => s.orderHover);
+  const playing = useAnimation((s) => s.playing);
+  const layer = doc.layers[pick?.layerId ?? activeId];
+  if (!hasDrawAnim(layer) || !(show || pick) || !layer.visible || (playing && !pick)) return null;
+  const order = drawOrder(doc, layer);
+  const hovered = hover ? doc.objects[hover] : null;
+  return (
+    <g className="order-numbers" pointerEvents="none">
+      {hovered && hovered.layerId === layer.id && <Outline o={hovered} view={view} width={2.5} />}
+      {order.map((id, i) => {
+        const o = doc.objects[id];
+        if (!o) return null;
+        const p = sp(view, labelPoint(o));
+        const picked = pick ? pick.picked.includes(id) : true;
+        const label = String(i + 1);
+        const w = 8 + label.length * 7;
+        return (
+          <g key={id} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`} opacity={picked ? 1 : 0.55}>
+            <rect x={-w / 2} y={-9} width={w} height={18} rx={9} fill={picked ? 'var(--accent)' : '#555'} stroke="#fff" strokeWidth={1.5} />
+            <text x={0} y={4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff" fontFamily="system-ui, sans-serif">
+              {label}
+            </text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
 export function Overlay() {
   const zoom = useView((s) => s.zoom);
   const panX = useView((s) => s.panX);
@@ -237,6 +286,7 @@ export function Overlay() {
       <PenPreview view={view} />
       <Transient view={view} />
       <BrushCursor view={view} />
+      <OrderNumbers view={view} />
     </svg>
   );
 }

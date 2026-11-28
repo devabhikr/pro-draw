@@ -3,14 +3,17 @@
  * a layer section (order, sequence, speed, timing, line style) and a
  * per-shape section (position in the order, timing overrides).
  */
-import { useDocument, useSelection } from '@/stores/hooks';
-import type { DrawOrderPreset, SceneObject } from '@/types/document';
+import { useState } from 'react';
+import { useDocument, useSelection, useUi } from '@/stores/hooks';
+import { uiStore } from '@/stores/uiStore';
+import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
 import { drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play, seek } from '@/engine/animation/playback';
 import { ColorField, IconButton, NumberField, Section, Select } from '../common/Fields';
 import * as cmd from '@/app/commands';
 
 const PRESETS: { value: DrawOrderPreset | 'custom'; label: string }[] = [
+  { value: 'smart', label: 'Smart: outline first, then details' },
   { value: 'top-bottom', label: 'Top to bottom' },
   { value: 'left-right', label: 'Left to right' },
   { value: 'large-small', label: 'Biggest first' },
@@ -20,6 +23,91 @@ const PRESETS: { value: DrawOrderPreset | 'custom'; label: string }[] = [
 ];
 
 const fmt = (s: number) => `${s.toFixed(1)}s`;
+
+const swatchOf = (o: SceneObject) => (o.fill.kind === 'solid' ? o.fill.color : o.stroke.paint.kind === 'solid' ? o.stroke.paint.color : '#888');
+
+/**
+ * The drawing order as a list: drag a row to move it, or use "Click shapes in order"
+ * to click them on the canvas one after another. Numbers match the badges on the canvas.
+ */
+function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { drawAnim: DrawAnimation } }) {
+  const order = drawOrder(doc, layer);
+  const pick = useUi((s) => s.orderPick);
+  const show = useUi((s) => s.showOrderNumbers);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const picking = pick?.layerId === layer.id;
+  const drop = (to: number) => {
+    if (drag === null || drag === to) return;
+    const next = order.slice();
+    const [id] = next.splice(drag, 1);
+    next.splice(to, 0, id);
+    cmd.setDrawOrder(layer.id, next);
+  };
+  return (
+    <div className="order-block">
+      <div className="row">
+        {picking ? (
+          <button type="button" className="btn primary small" onClick={cmd.endOrderPick}>
+            Done ({pick.picked.length} picked)
+          </button>
+        ) : (
+          <button type="button" className="btn small" onClick={() => cmd.startOrderPick(layer.id)} title="Click the shapes on the canvas in the order you want">
+            Click shapes in order
+          </button>
+        )}
+        <label className="check small">
+          <input type="checkbox" checked={show} onChange={(e) => uiStore.setState({ showOrderNumbers: e.target.checked })} /> Numbers
+        </label>
+      </div>
+      <ol className="order-list" aria-label="Drawing order" onMouseLeave={() => uiStore.setState({ orderHover: null })}>
+        {order.map((id, i) => {
+          const o = doc.objects[id] as SceneObject;
+          return (
+            <li
+              key={id}
+              draggable
+              className={`${drag === i ? 'dragging' : ''} ${over === i && drag !== null && drag !== i ? (drag < i ? 'drop-after' : 'drop-before') : ''}`}
+              onDragStart={(e) => {
+                setDrag(i);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', id);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setOver(i);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                drop(i);
+                setDrag(null);
+                setOver(null);
+              }}
+              onDragEnd={() => {
+                setDrag(null);
+                setOver(null);
+              }}
+              onMouseEnter={() => uiStore.setState({ orderHover: id })}
+              title="Drag to change when this shape is drawn"
+            >
+              <span className="order-num">{i + 1}</span>
+              <span className="order-swatch" style={{ background: swatchOf(o) }} />
+              <span className="order-name">{o.name}</span>
+              <span className="order-grip" aria-hidden>
+                ⋮⋮
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
+/** Other animated layers this one can wait for. */
+function afterOptions(doc: ProjectDocument, self: Id) {
+  return [{ value: '', label: 'Nothing (use Start at)' }, ...doc.layerOrder.filter((id) => id !== self && hasDrawAnim(doc.layers[id])).map((id) => ({ value: id, label: doc.layers[id].name }))];
+}
 
 export function DrawAnimLayerSection() {
   const layerId = useSelection((s) => s.activeLayerId);
@@ -55,7 +143,11 @@ export function DrawAnimLayerSection() {
           {drawOrder(doc, layer).length} shapes · {fmt(total)}
         </span>
       </div>
-      <Select label="Order" value={a.orderPreset} options={PRESETS} onChange={(v) => v !== 'custom' && set({ orderPreset: v })} title="Which shapes are drawn first" />
+      <Select label="Order" value={a.orderPreset} options={PRESETS} onChange={(v) => v !== 'custom' && set({ orderPreset: v })} title="Which shapes are drawn first. Pick one, then fine-tune below." />
+      <OrderList doc={doc} layer={layer} />
+      <label className="check">
+        <input type="checkbox" checked={!!a.colourOnly} onChange={(e) => set({ colourOnly: e.target.checked })} /> Colour only (lines are on another layer)
+      </label>
       <Select
         label="Sequence"
         value={a.sequence}
@@ -86,12 +178,17 @@ export function DrawAnimLayerSection() {
         <NumberField label="Colour" value={a.fillDuration} min={0} max={20} step={0.1} precision={1} suffix="s" onChange={(v) => set({ fillDuration: v })} title="Time to colour in each shape" />
         <NumberField label="Pause" value={a.gap} min={0} max={10} step={0.05} precision={2} suffix="s" onChange={(v) => set({ gap: v })} title="Pause between shapes" />
       </div>
-      <NumberField label="Start at" value={a.startAt} min={0} max={600} step={0.1} precision={1} suffix="s" onChange={(v) => set({ startAt: v })} />
-      <ColorField label="Line colour" value={a.lineColor} onChange={(c) => set({ lineColor: c })} title="Line drawn for shapes without their own stroke" />
-      <NumberField label="Line width" value={a.lineWidth} min={0.5} max={50} step={0.5} precision={1} suffix="px" onChange={(v) => set({ lineWidth: v })} />
-      <label className="check">
-        <input type="checkbox" checked={a.keepLines} onChange={(e) => set({ keepLines: e.target.checked })} /> Keep lines after colouring
-      </label>
+      <Select label="Start after" value={a.startAfter ?? ''} options={afterOptions(doc, layer.id)} onChange={(v) => set({ startAfter: v || null })} title="Wait until another layer has finished (for example colours after lines)" />
+      <NumberField label={a.startAfter ? 'Then wait' : 'Start at'} value={a.startAt} min={0} max={600} step={0.1} precision={1} suffix="s" onChange={(v) => set({ startAt: v })} />
+      {!a.colourOnly && (
+        <>
+          <ColorField label="Line colour" value={a.lineColor} onChange={(c) => set({ lineColor: c })} title="Line drawn for shapes without their own stroke" />
+          <NumberField label="Line width" value={a.lineWidth} min={0.5} max={50} step={0.5} precision={1} suffix="px" onChange={(v) => set({ lineWidth: v })} />
+          <label className="check">
+            <input type="checkbox" checked={a.keepLines} onChange={(e) => set({ keepLines: e.target.checked })} /> Keep lines after colouring
+          </label>
+        </>
+      )}
       <label className="check">
         <input type="checkbox" checked={!!a.palette} onChange={(e) => set({ palette: e.target.checked })} /> Show colour palette (brush picks each colour)
       </label>

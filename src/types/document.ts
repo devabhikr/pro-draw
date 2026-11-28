@@ -131,7 +131,11 @@ export interface Layer {
   drawAnim?: DrawAnimation;
 }
 
-export type DrawOrderPreset = 'top-bottom' | 'left-right' | 'large-small' | 'small-large' | 'stack';
+/**
+ * smart: big outlines first, then the details inside each one, top to bottom (like a person draws);
+ * the others sort by position or size; stack: layer stacking order.
+ */
+export type DrawOrderPreset = 'smart' | 'top-bottom' | 'left-right' | 'large-small' | 'small-large' | 'stack';
 
 /**
  * Auto draw & colour animation of a vector layer: each shape's outline draws
@@ -144,7 +148,12 @@ export interface DrawAnimation {
   orderPreset: DrawOrderPreset | 'custom';
   /** 'outlines-first': all lines are drawn, then shapes are coloured one by one. */
   sequence: 'outlines-first' | 'shape-by-shape';
+  /** Seconds before the first shape (after `startAfter`'s layer finishes, when set). */
   startAt: number;
+  /** Start when this other animated layer has finished (for a Colours layer under a Lines layer). */
+  startAfter?: Id | null;
+  /** Only colour the shapes in: no outline is drawn (the lines are on another layer). */
+  colourOnly?: boolean;
   /** Outline drawing speed in document px per second. */
   drawSpeed: number;
   minDraw: number;

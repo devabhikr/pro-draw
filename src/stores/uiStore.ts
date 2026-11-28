@@ -16,6 +16,12 @@ export interface UiState {
   busy: string | null;
   /** Where the Text tool was clicked (document coordinates). */
   textAt: Vec2 | null;
+  /** "Click shapes in order" mode: each click on a shape of this layer gives it the next number. */
+  orderPick: { layerId: string; picked: string[] } | null;
+  /** Show drawing-order numbers on the shapes of the active animated layer. */
+  showOrderNumbers: boolean;
+  /** Shape under the pointer in the drawing-order list (outlined on the canvas). */
+  orderHover: string | null;
   openDialog(d: DialogId): void;
   toast(text: string, kind?: Toast['kind']): void;
   dismissToast(id: number): void;
@@ -31,6 +37,9 @@ export const uiStore = createStore<UiState>((set, get) => ({
   contextMenu: null,
   busy: null,
   textAt: null,
+  orderPick: null,
+  showOrderNumbers: true,
+  orderHover: null,
   openDialog(d) {
     set({ dialog: d });
   },
