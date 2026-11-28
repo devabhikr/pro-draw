@@ -4,7 +4,7 @@ import { createDocument, createPathObject } from '@/services/projectService';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { objectMarkup } from '../rendering/paint';
-import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawLayerMarkup, drawSchedule, frameOf, orderByPreset, outlineLength } from './drawAnim';
+import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawLayerMarkup, drawSchedule, frameOf, orderByPreset, outlineLength, scribbleFor } from './drawAnim';
 
 const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
 
@@ -82,5 +82,32 @@ describe('draw & colour animation', () => {
     expect(painting).toMatch(/<mask id="paint-/);
     expect(painting).toContain('#8b5a2b');
     expect(at(20)).not.toContain('class="palette"');
+  });
+
+  it('never paints over shapes above that are not coloured yet, and paints like a person', async () => {
+    const { buildShape: bs } = await import('../paths/primitives');
+    let { doc } = docWithSquares();
+    const lid = doc.layerOrder[0];
+    // A big shape under a small one that overlaps it.
+    const big = createPathObject(bs('ellipse', 400, 300, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, style, 'Big', false, { x: 1000, y: 500 });
+    const small = createPathObject(bs('ellipse', 100, 100, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, { ...style, fill: { kind: 'solid', color: '#00aa00' } }, 'Small', false, { x: 1000, y: 500 });
+    doc = addObject(addObject(doc, big), small);
+    doc = updateLayer(doc, lid, { drawAnim: { ...DEFAULT_DRAW_ANIM, startAt: 0, order: [big.id, small.id], orderPreset: 'custom', palette: false } });
+    const l = doc.layers[lid] as never;
+    const { items } = drawSchedule(doc, l);
+    const bigItem = items.find((i) => i.objectId === big.id)!;
+    const mid = drawLayerMarkup(doc, l, (bigItem.fillStart + bigItem.fillEnd) / 2, objectMarkup);
+    expect(mid).toMatch(/<mask id="paint-[^"]*"[^>]*>.*fill="#000"/);
+    // Brush path stays within the big shape's bounds (plus the brush width).
+    const sc = scribbleFor(doc.objects[big.id]);
+    for (const p of sc.pts) {
+      expect(p.x).toBeGreaterThan(800 - sc.width);
+      expect(p.x).toBeLessThan(1200 + sc.width);
+      expect(p.y).toBeGreaterThan(350 - sc.width);
+      expect(p.y).toBeLessThan(650 + sc.width);
+    }
+    // Once the small shape is coloured, it no longer cuts the big one.
+    const end = drawLayerMarkup(doc, l, 100, objectMarkup);
+    expect(end).not.toContain('<mask');
   });
 });
