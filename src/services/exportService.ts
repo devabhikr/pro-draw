@@ -1,6 +1,7 @@
 /** Image export. Files are only reported as exported once the Blob actually exists. */
 import type { ProjectDocument } from '@/types/document';
 import { documentToSvg } from '@/engine/rendering/paint';
+import { renderComposite } from '@/engine/rendering/composite';
 import { serializeProject } from './projectService';
 
 export type ImageFormat = 'png' | 'jpg' | 'svg';
@@ -14,40 +15,16 @@ export interface ImageExportOptions {
 
 export async function exportImage(doc: ProjectDocument, opts: ImageExportOptions): Promise<Blob> {
   const transparent = opts.format === 'jpg' ? false : opts.transparent;
+  if (opts.format === 'svg') return new Blob([documentToSvg(doc, { transparent, embedRaster: true })], { type: 'image/svg+xml' });
   const w = Math.round(doc.canvas.width * opts.scale);
   const h = Math.round(doc.canvas.height * opts.scale);
-  const svg = documentToSvg(doc, { transparent, width: w, height: h });
-  if (opts.format === 'svg') return new Blob([documentToSvg(doc, { transparent })], { type: 'image/svg+xml' });
-
-  const maxSide = 16384;
-  if (w > maxSide || h > maxSide || w * h > 268_000_000) throw new Error(`Export size ${w}×${h} is larger than this browser can render.`);
-
-  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
-  try {
-    const img = new Image();
-    img.decoding = 'async';
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve();
-      img.onerror = () => reject(new Error('The artwork could not be rasterized.'));
-      img.src = url;
-    });
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D is not available.');
-    if (opts.format === 'jpg') {
-      ctx.fillStyle = doc.canvas.transparent ? '#ffffff' : doc.canvas.background;
-      ctx.fillRect(0, 0, w, h);
-    }
-    ctx.drawImage(img, 0, 0, w, h);
-    const type = opts.format === 'jpg' ? 'image/jpeg' : 'image/png';
-    return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The browser failed to encode the image.'))), type, opts.quality),
-    );
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  if (w > 16384 || h > 16384 || w * h > 268_000_000) throw new Error(`Export size ${w}×${h} is larger than this browser can render.`);
+  const exportDoc = opts.format === 'jpg' && doc.canvas.transparent ? { ...doc, canvas: { ...doc.canvas, transparent: false, background: '#ffffff' } } : doc;
+  const canvas = await renderComposite(exportDoc, { scale: opts.scale, transparent });
+  const type = opts.format === 'jpg' ? 'image/jpeg' : 'image/png';
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('The browser failed to encode the image.'))), type, opts.quality),
+  );
 }
 
 export function exportProjectFile(doc: ProjectDocument): Blob {

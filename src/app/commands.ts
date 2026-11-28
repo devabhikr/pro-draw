@@ -20,14 +20,18 @@ import {
   updateLayer,
   updateObjects,
   addObject,
+  moveObjectsToLayer,
   type ZOrderOp,
 } from '@/engine/document/mutations';
 import { closePath, convertAnchor, openPath, simplifyGeometry, smoothAnchors } from '@/engine/paths/pathOps';
-import { createDocument, createLayer } from '@/services/projectService';
+import { createDocument, createLayer, parseProject } from '@/services/projectService';
 import * as storage from '@/services/storageService';
 import { deleteSelectedAnchors } from '@/engine/tools/NodeTool';
 import { selectableIds } from '@/engine/tools/SelectTool';
 import { uid } from '@/utils/id';
+import { clearAllSurfaces, copySurface, getSurface, loadSurfaceFromBlob, notifySurface, onSurfaceChange, peekSurface, surfaceToBlob } from '@/engine/raster/surfaces';
+import { beginSurfaceEdit } from '@/engine/brushes/brushEngine';
+import { renderComposite } from '@/engine/rendering/composite';
 
 const doc = () => documentStore.getState().doc;
 const sel = () => selectionStore.getState();
@@ -47,7 +51,15 @@ export const actualSize = () => {
 };
 
 // ---------------------------------------------------------------- project
-export function loadDocument(d: ProjectDocument) {
+const dirtySurfaces = new Set<Id>();
+onSurfaceChange((id) => dirtySurfaces.add(id));
+const assetKey = (docId: Id, layerId: Id) => `${docId}:${layerId}`;
+
+/**
+ * Loads a document and its painting-layer pixels (from the given data or from IndexedDB).
+ */
+export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, string | Blob>) {
+  clearAllSurfaces();
   documentStore.getState().load(d);
   selectionStore.setState({ objectIds: [], anchors: new Set(), activeLayerId: d.layerOrder[d.layerOrder.length - 1] });
   toolStore.getState().resetInteraction();
@@ -57,10 +69,50 @@ export function loadDocument(d: ProjectDocument) {
   } catch {
     /* ignore */
   }
+  for (const lid of d.layerOrder) {
+    const l = d.layers[lid];
+    if (l.type !== 'raster' && l.type !== 'reference' && l.type !== 'mask') continue;
+    try {
+      let src: string | Blob | undefined = rasters?.[lid];
+      if (!src) src = await storage.getAsset(assetKey(d.id, lid));
+      if (src) {
+        const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src;
+        await loadSurfaceFromBlob(lid, blob, d.canvas.width, d.canvas.height);
+      } else getSurface(lid, d.canvas.width, d.canvas.height);
+    } catch (e) {
+      toast(`Could not load pixels for layer "${l.name}": ${(e as Error).message}`, 'error');
+    }
+  }
+  dirtySurfaces.clear();
+  if (rasters) for (const lid of Object.keys(rasters)) dirtySurfaces.add(lid);
+}
+
+/** Opens a project file (JSON with optional embedded painting-layer PNGs). */
+export async function importProjectText(text: string) {
+  const doc = parseProject(text);
+  let rasters: Record<Id, string> | undefined;
+  try {
+    rasters = (JSON.parse(text) as { rasterAssets?: Record<Id, string> }).rasterAssets;
+  } catch {
+    /* parseProject already validated */
+  }
+  await loadDocument(doc, rasters);
+  return doc;
+}
+
+/** Portable project file: document JSON plus painting layers as embedded PNG data. */
+export function projectFileBlob(): Blob {
+  const d = doc();
+  const rasterAssets: Record<Id, string> = {};
+  for (const lid of d.layerOrder) {
+    const c = peekSurface(lid);
+    if (c && d.layers[lid].type !== 'vector') rasterAssets[lid] = c.toDataURL('image/png');
+  }
+  return new Blob([JSON.stringify({ ...d, rasterAssets })], { type: 'application/json' });
 }
 
 export function newProject(name = 'Untitled', width = 1920, height = 1080) {
-  loadDocument(createDocument(name, { width, height, background: '#ffffff', transparent: false }));
+  void loadDocument(createDocument(name, { width, height, background: '#ffffff', transparent: false }));
   toast('New project created', 'success');
 }
 
@@ -69,7 +121,15 @@ export async function saveNow(silent = false): Promise<boolean> {
   if (s.txBase) s.commit('Edit');
   const rev = documentStore.getState().revision;
   try {
-    await storage.saveProject(documentStore.getState().doc);
+    const d = documentStore.getState().doc;
+    // Store changed painting-layer pixels as PNG assets next to the project JSON.
+    for (const lid of [...dirtySurfaces]) {
+      if (!d.layers[lid]) continue;
+      const blob = await surfaceToBlob(lid);
+      if (blob) await storage.putAsset(assetKey(d.id, lid), blob);
+      dirtySurfaces.delete(lid);
+    }
+    await storage.saveProject(d);
     documentStore.getState().markSaved(rev);
     try {
       localStorage.setItem('prodraw.lastProject', doc().id);
@@ -86,7 +146,7 @@ export async function saveNow(silent = false): Promise<boolean> {
 
 export async function openStoredProject(id: string) {
   try {
-    loadDocument(await storage.loadProject(id));
+    await loadDocument(await storage.loadProject(id));
     toast('Project opened', 'success');
   } catch (e) {
     toast(`Could not open project: ${(e as Error).message}`, 'error');
@@ -99,7 +159,7 @@ export async function restoreLastProject() {
     const last = localStorage.getItem('prodraw.lastProject');
     const list = await storage.listProjects();
     const id = list.find((p) => p.id === last)?.id ?? list[0]?.id;
-    if (id) loadDocument(await storage.loadProject(id));
+    if (id) await loadDocument(await storage.loadProject(id));
   } catch {
     /* first run or storage unavailable: keep the blank project */
   }
@@ -297,6 +357,8 @@ export function duplicateLayer(id: Id) {
     nid = r.layerId;
     return r.doc;
   });
+  const d = doc();
+  if (d.layers[id]?.type === 'raster') copySurface(id, nid, d.canvas.width, d.canvas.height);
   sel().setActiveLayer(nid);
 }
 
@@ -341,4 +403,76 @@ export function flushLiveEdit() {
   clearTimeout(liveTimer);
   documentStore.getState().commit(liveLabel);
   liveLabel = '';
+}
+
+// ---------------------------------------------------------------- painting layers
+export function addPaintingLayer() {
+  const d = doc();
+  const n = d.layerOrder.filter((id) => d.layers[id].type === 'raster').length + 1;
+  const l = { ...createLayer(`Paint ${n}`, 'raster'), assetId: null };
+  apply('Add painting layer', (x) => addLayer(x, l, sel().activeLayerId));
+  sel().setActiveLayer(l.id);
+}
+
+/** Merges the active layer into the layer below it. */
+export async function mergeDown() {
+  const d = doc();
+  const id = sel().activeLayerId;
+  const idx = d.layerOrder.indexOf(id);
+  if (idx <= 0) {
+    toast('There is no layer below to merge into.', 'info');
+    return;
+  }
+  const top = d.layers[id];
+  const below = d.layers[d.layerOrder[idx - 1]];
+  if (below.locked || top.locked) {
+    toast('Unlock both layers to merge them.', 'warning');
+    return;
+  }
+  if (below.type === 'vector' && top.type === 'vector') {
+    apply('Merge layers', (x) => removeLayer(moveObjectsToLayer(x, top.objectIds, below.id), top.id));
+    sel().setActiveLayer(below.id);
+    return;
+  }
+  if (below.type !== 'raster') {
+    toast('Pixels can only be merged into a painting layer. Your vector shapes stay editable.', 'warning');
+    return;
+  }
+  const { width, height } = d.canvas;
+  const target = getSurface(below.id, width, height);
+  const finish = beginSurfaceEdit(target, below.id);
+  // Render just the top layer (vector or raster) and draw it onto the layer below.
+  const only = { ...d, layerOrder: [top.id], canvas: { ...d.canvas, transparent: true } };
+  const img = await renderComposite(only, { transparent: true });
+  const ctx = target.getContext('2d')!;
+  ctx.save();
+  ctx.globalAlpha = top.opacity;
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+  notifySurface(below.id);
+  const patch = finish();
+  documentStore.getState().pushRaster('Merge down', patch ? [patch] : [], (x) => removeLayer(x, top.id));
+  sel().setActiveLayer(below.id);
+}
+
+export function clearPaintingLayer(id: Id) {
+  const d = doc();
+  const l = d.layers[id];
+  if (!l || l.type !== 'raster') return;
+  const target = getSurface(id, d.canvas.width, d.canvas.height);
+  const finish = beginSurfaceEdit(target, id);
+  target.getContext('2d')!.clearRect(0, 0, target.width, target.height);
+  notifySurface(id);
+  const patch = finish();
+  if (patch) documentStore.getState().pushRaster('Clear layer', [patch]);
+}
+
+export function moveSelectionToActiveLayer() {
+  const target = doc().layers[sel().activeLayerId];
+  const ids = selectableIds(sel().objectIds).filter((id) => doc().objects[id].layerId !== target?.id);
+  if (!target || target.type !== 'vector') {
+    toast('Pick a vector layer in the Layers panel first, then move shapes to it.', 'info');
+    return;
+  }
+  if (ids.length) apply(`Move to ${target.name}`, (x) => moveObjectsToLayer(x, ids, target.id));
 }

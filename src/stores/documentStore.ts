@@ -9,8 +9,10 @@ import { createStore } from 'zustand/vanilla';
 import type { ProjectDocument } from '@/types/document';
 import { applyPatch, diffDocuments, type Patch } from '@/engine/history/patch';
 import { createDocument } from '@/services/projectService';
+import { applyRasterPatch, type RasterPatch } from '@/engine/raster/surfaces';
 
 const HISTORY_LIMIT = 300;
+const RASTER_HISTORY_BYTES = 400 * 1024 * 1024;
 
 export interface DocumentState {
   doc: ProjectDocument;
@@ -32,6 +34,8 @@ export interface DocumentState {
   undo(): void;
   redo(): void;
   markSaved(revision: number): void;
+  /** Records a pixel edit (already applied to the surface), optionally with document changes. */
+  pushRaster(label: string, raster: RasterPatch[], fn?: (doc: ProjectDocument) => ProjectDocument): void;
 }
 
 export const documentStore = createStore<DocumentState>((set, get) => ({
@@ -103,6 +107,7 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
     const past = get().past;
     const patch = past[past.length - 1];
     if (!patch) return;
+    patch.raster?.slice().reverse().forEach((r) => applyRasterPatch(r, 0));
     set({
       doc: applyPatch(get().doc, patch, 0),
       past: past.slice(0, -1),
@@ -116,6 +121,7 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
     if (s.txBase) s.cancel();
     const [patch, ...rest] = get().future;
     if (!patch) return;
+    patch.raster?.forEach((r) => applyRasterPatch(r, 1));
     set({
       doc: applyPatch(get().doc, patch, 1),
       past: [...get().past, patch],
@@ -126,6 +132,26 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
 
   markSaved(revision) {
     set({ savedRevision: revision });
+  },
+
+  pushRaster(label, raster, fn) {
+    const s = get();
+    if (s.txBase) s.commit('Edit');
+    const before = get().doc;
+    const after = fn ? fn(before) : before;
+    const docPatch = diffDocuments(before, after, label);
+    const patch = { ...(docPatch ?? { label, time: Date.now(), objects: {}, layers: {}, fields: {} }), raster };
+    // Keep pixel history within a memory budget by dropping the oldest steps.
+    const past = [...get().past, patch].slice(-HISTORY_LIMIT);
+    const bytes = (p: Patch) => (p.raster ?? []).reduce((n, r) => n + r.before.data.length + r.after.data.length, 0);
+    let total = past.reduce((n, p) => n + bytes(p), 0);
+    while (total > RASTER_HISTORY_BYTES && past.length > 1) total -= bytes(past.shift()!);
+    set({
+      doc: { ...after, updatedAt: Date.now() },
+      past,
+      future: [],
+      revision: get().revision + 1,
+    });
   },
 }));
 

@@ -2,6 +2,7 @@
 import type { Paint, PathObject, ProjectDocument } from '@/types/document';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
+import { peekSurface } from '../raster/surfaces';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
 
@@ -52,7 +53,17 @@ export function objectMarkup(o: PathObject): string {
 }
 
 /** Standalone SVG of the whole document — vector objects stay vector. */
-export function documentToSvg(doc: ProjectDocument, opts: { transparent?: boolean; width?: number; height?: number } = {}): string {
+export interface SvgOptions {
+  transparent?: boolean;
+  width?: number;
+  height?: number;
+  /** Only render these layers. */
+  layerIds?: Set<string>;
+  /** Embed raster layers as PNG images (SVG export). */
+  embedRaster?: boolean;
+}
+
+export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
   const { width, height, background } = doc.canvas;
   const transparent = opts.transparent ?? doc.canvas.transparent;
   const outW = opts.width ?? width;
@@ -63,7 +74,13 @@ export function documentToSvg(doc: ProjectDocument, opts: { transparent?: boolea
   if (!transparent) parts.push(`<rect width="${width}" height="${height}" fill="${background}"/>`);
   for (const lid of doc.layerOrder) {
     const l = doc.layers[lid];
-    if (!l || !l.visible || l.type !== 'vector') continue;
+    if (!l || !l.visible || (opts.layerIds && !opts.layerIds.has(lid))) continue;
+    if (l.type === 'raster' || l.type === 'reference') {
+      const c = opts.embedRaster ? peekSurface(lid) : null;
+      if (c) parts.push(`<image id="${esc(l.id)}" data-name="${esc(l.name)}" width="${width}" height="${height}"${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''} href="${c.toDataURL('image/png')}"/>`);
+      continue;
+    }
+    if (l.type !== 'vector') continue;
     parts.push(`<g id="${esc(l.id)}" data-name="${esc(l.name)}"${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''}>`);
     for (const oid of l.objectIds) {
       const o = doc.objects[oid];

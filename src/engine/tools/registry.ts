@@ -4,7 +4,8 @@ import type { Tool } from './types';
 import { MoveTool, SelectTool } from './SelectTool';
 import { PenTool } from './PenTool';
 import { NodeTool } from './NodeTool';
-import { BrushTool, EraserTool, EyedropperTool, FillTool, GradientTool, HandTool, PencilTool, ShapeTool, TextTool } from './BasicTools';
+import { EyedropperTool, FillTool, GradientTool, HandTool, ShapeTool, TextTool } from './BasicTools';
+import { BrushTool, EraserTool, PencilTool } from './PaintTools';
 
 export const TOOLS: Record<ToolId, Tool> = {
   select: SelectTool,

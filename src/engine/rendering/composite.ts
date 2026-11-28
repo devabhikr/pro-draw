@@ -1,0 +1,88 @@
+/**
+ * Flattens the document (vector + raster layers, in order) onto a canvas.
+ * Used for PNG/JPG export, the paint bucket's "sample all layers" mode,
+ * the eyedropper, and (Phase 8) video frames. Never modifies the document.
+ */
+import type { ProjectDocument } from '@/types/document';
+import { documentToSvg } from './paint';
+import { peekSurface } from '../raster/surfaces';
+
+export interface CompositeOptions {
+  scale?: number;
+  transparent?: boolean;
+  /** Skip these layers (e.g. the layer being filled). */
+  exclude?: Set<string>;
+  /** Hook to draw extra content per layer (mask layers / reveal in Phase 6). */
+  drawLayer?: (ctx: CanvasRenderingContext2D, layerId: string) => boolean;
+  canvas?: HTMLCanvasElement;
+}
+
+const imageCache = new Map<string, HTMLImageElement>();
+
+async function svgImage(svg: string): Promise<HTMLImageElement> {
+  const cached = imageCache.get(svg);
+  if (cached) return cached;
+  const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    await new Promise<void>((res, rej) => {
+      img.onload = () => res();
+      img.onerror = () => rej(new Error('Vector layer could not be rendered.'));
+      img.src = url;
+    });
+    await img.decode().catch(() => undefined);
+    if (imageCache.size > 24) imageCache.clear();
+    imageCache.set(svg, img);
+    return img;
+  } finally {
+    // Keep the URL alive until decoded; the decoded image no longer needs it.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+}
+
+export async function renderComposite(doc: ProjectDocument, opts: CompositeOptions = {}): Promise<HTMLCanvasElement> {
+  const scale = opts.scale ?? 1;
+  const W = Math.round(doc.canvas.width * scale);
+  const H = Math.round(doc.canvas.height * scale);
+  const canvas = opts.canvas ?? document.createElement('canvas');
+  if (canvas.width !== W || canvas.height !== H) {
+    canvas.width = W;
+    canvas.height = H;
+  }
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!opts.transparent && !doc.canvas.transparent) {
+    ctx.fillStyle = doc.canvas.background;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  // Batch consecutive vector layers into one SVG render.
+  let batch: string[] = [];
+  const flush = async () => {
+    if (!batch.length) return;
+    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch) });
+    batch = [];
+    ctx.drawImage(await svgImage(svg), 0, 0, W, H);
+  };
+
+  for (const lid of doc.layerOrder) {
+    const l = doc.layers[lid];
+    if (!l || !l.visible || opts.exclude?.has(lid)) continue;
+    if (l.type === 'vector') {
+      batch.push(lid);
+      continue;
+    }
+    await flush();
+    if (opts.drawLayer?.(ctx, lid)) continue;
+    const surface = peekSurface(lid);
+    if (!surface) continue;
+    ctx.save();
+    ctx.globalAlpha = l.opacity;
+    ctx.globalCompositeOperation = l.blendMode === 'normal' ? 'source-over' : l.blendMode;
+    ctx.drawImage(surface, 0, 0, W, H);
+    ctx.restore();
+  }
+  await flush();
+  return canvas;
+}

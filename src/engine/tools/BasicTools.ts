@@ -14,6 +14,7 @@ import { screenTol, snap, writableLayerId } from './helpers';
 import type { Tool, ToolPointer } from './types';
 import type { Rect } from '../bezier/cubic';
 import { snapAngle, sub } from '../math/vec';
+import { rasterBucketFill, sampleCompositeColor } from './PaintTools';
 
 // ---------------------------------------------------------------------------
 // Shape tool
@@ -86,12 +87,17 @@ export const ShapeTool: Tool = {
 export const FillTool: Tool = {
   id: 'fill',
   label: 'Fill',
-  hint: 'Click inside a shape to fill it with the current fill. Alt-click to apply the stroke colour instead. Click empty canvas to fill the background.',
+  hint: 'Vector layer: click a shape to fill just that shape (Alt = stroke colour). Painting layer: paint-bucket fill bounded by the lines of all visible layers.',
   cursor: 'cell',
   onDown(p) {
     if (p.button !== 0) return;
     const doc = documentStore.getState().doc;
     const t = toolStore.getState();
+    // On a painting layer the Fill tool is a boundary-aware paint bucket.
+    if (doc.layers[selectionStore.getState().activeLayerId]?.type === 'raster') {
+      void rasterBucketFill(p.doc);
+      return;
+    }
     const hit = hitTestDocument(doc, p.doc, { tolerance: screenTol(3), interiorOfClosed: true });
     if (hit) {
       if (p.alt) {
@@ -197,8 +203,13 @@ export const EyedropperTool: Tool = {
     const doc = documentStore.getState().doc;
     const hit = hitTestDocument(doc, p.doc, { tolerance: screenTol(3), interiorOfClosed: true });
     if (!hit) {
-      const inside = p.doc.x >= 0 && p.doc.y >= 0 && p.doc.x <= doc.canvas.width && p.doc.y <= doc.canvas.height;
-      if (inside && !doc.canvas.transparent) toolStore.setState({ fill: { kind: 'solid', color: doc.canvas.background } });
+      // Sample the flattened artwork (painted pixels, background).
+      void sampleCompositeColor(p.doc).then((c) => {
+        if (c) {
+          toolStore.setState({ fill: { kind: 'solid', color: c } });
+          toast(`Picked ${c}`, 'info');
+        }
+      });
       return;
     }
     if (p.alt) toolStore.setState({ fill: hit.fill });
@@ -248,7 +259,4 @@ function placeholder(id: Tool['id'], label: string, phase: string, what: string)
   };
 }
 
-export const PencilTool = placeholder('pencil', 'Pencil', 'Phase 5', 'pressure-aware raster pencil on painting layers.');
-export const BrushTool = placeholder('brush', 'Brush', 'Phase 5', 'soft, hard, marker and airbrush on painting layers.');
-export const EraserTool = placeholder('eraser', 'Eraser', 'Phase 5', 'raster eraser and the non-destructive reveal eraser (Phase 6).');
 export const TextTool = placeholder('text', 'Text', 'Phase 3', 'editable text objects with fonts, fill and stroke.');

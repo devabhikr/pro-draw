@@ -13,6 +13,8 @@ export interface ToolPointer {
   pressure: number;
   pointerType: string;
   detail: number;
+  /** High-frequency intermediate samples for this move (pen/brush input). */
+  coalesced?: { doc: Vec2; pressure: number }[];
 }
 
 export interface Tool {

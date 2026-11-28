@@ -192,6 +192,13 @@ export function Workspace() {
 
   const onPointerMove = (e: React.PointerEvent) => {
     const p = toPointer(e);
+    const native = e.nativeEvent as PointerEvent;
+    if (dragging.current && typeof native.getCoalescedEvents === 'function') {
+      const r = ref.current!.getBoundingClientRect();
+      const v = viewStore.getState();
+      const list = native.getCoalescedEvents();
+      if (list.length > 1) p.coalesced = list.map((c) => ({ doc: v.toDoc({ x: c.clientX - r.left, y: c.clientY - r.top }), pressure: c.pressure }));
+    }
     cursorStore.setState({ x: p.doc.x, y: p.doc.y, inside: true });
     const d = dragging.current;
     if (d?.panning) {
@@ -230,7 +237,7 @@ export function Workspace() {
   const onPointerLeave = () => {
     cursorStore.setState({ inside: false });
     const ix = toolStore.getState().interaction;
-    if (ix.hoverObjectId || ix.hoverSegment || ix.penCursor) toolStore.getState().setInteraction({ hoverObjectId: null, hoverSegment: null, penCursor: null });
+    if (ix.hoverObjectId || ix.hoverSegment || ix.penCursor || ix.brushCursor) toolStore.getState().setInteraction({ hoverObjectId: null, hoverSegment: null, penCursor: null, brushCursor: null });
   };
 
   return (

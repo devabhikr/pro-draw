@@ -2,6 +2,9 @@ import { createStore } from 'zustand/vanilla';
 import type { Anchor, Paint, StrokeStyle, Vec2 } from '@/types/document';
 import type { Rect } from '@/engine/bezier/cubic';
 import type { ShapeKind } from '@/engine/paths/primitives';
+import { BRUSH_PRESETS, type BrushKind, type BrushSettings } from '@/engine/brushes/brushEngine';
+
+export type BrushToolSettings = Omit<BrushSettings, 'color'>;
 
 export type ToolId =
   | 'select'
@@ -32,6 +35,10 @@ export interface Interaction {
   hoverObjectId: string | null;
   hoverSegment: { objectId: string; point: Vec2 } | null;
   status: string;
+  /** Brush cursor position (document coordinates) for painting tools. */
+  brushCursor: Vec2 | null;
+  /** Live stroke buffer shown above its layer while painting. */
+  strokePreview: { layerId: string; canvas: HTMLCanvasElement; opacity: number } | null;
 }
 
 export interface ToolState {
@@ -42,7 +49,13 @@ export interface ToolState {
   stroke: StrokeStyle;
   secondaryColor: string;
   shape: { kind: ShapeKind; sides: number; innerRatio: number; cornerRadius: number };
+  /** Per-tool brush settings. The Brush tool switches between brush/soft/marker/airbrush presets. */
+  brushes: { pencil: BrushToolSettings; brush: BrushToolSettings; eraser: BrushToolSettings };
+  brushPresets: Partial<Record<BrushKind, BrushToolSettings>>;
+  /** Paint bucket: colour tolerance (0..255) and whether to sample all visible layers. */
+  bucket: { tolerance: number; sampleAll: boolean; gap: number };
   interaction: Interaction;
+  setBrush(tool: 'pencil' | 'brush' | 'eraser', patch: Partial<BrushToolSettings>): void;
   setActive(id: ToolId): void;
   setInteraction(patch: Partial<Interaction>): void;
   resetInteraction(): void;
@@ -59,6 +72,8 @@ const emptyInteraction: Interaction = {
   hoverObjectId: null,
   hoverSegment: null,
   status: '',
+  brushCursor: null,
+  strokePreview: null,
 };
 
 export const toolStore = createStore<ToolState>((set, get) => ({
@@ -68,7 +83,21 @@ export const toolStore = createStore<ToolState>((set, get) => ({
   stroke: { paint: { kind: 'solid', color: '#1d1d24' }, width: 4, cap: 'round', join: 'round', dash: null },
   secondaryColor: '#ff5e8a',
   shape: { kind: 'rectangle', sides: 5, innerRatio: 0.45, cornerRadius: 0 },
+  brushes: { pencil: { ...BRUSH_PRESETS.pencil }, brush: { ...BRUSH_PRESETS.brush }, eraser: { ...BRUSH_PRESETS.eraser } },
+  brushPresets: {},
+  bucket: { tolerance: 32, sampleAll: true, gap: 1 },
   interaction: emptyInteraction,
+  setBrush(tool, patch) {
+    const cur = get().brushes[tool];
+    const next = { ...cur, ...patch };
+    // Switching the Brush tool's preset restores that preset's remembered settings.
+    if (tool === 'brush' && patch.kind && patch.kind !== cur.kind) {
+      const saved = get().brushPresets[patch.kind] ?? BRUSH_PRESETS[patch.kind];
+      set({ brushPresets: { ...get().brushPresets, [cur.kind]: cur }, brushes: { ...get().brushes, brush: { ...saved } } });
+      return;
+    }
+    set({ brushes: { ...get().brushes, [tool]: next } });
+  },
   setActive(id) {
     if (id === get().active) return;
     // Interaction state is reset by the tool registry after the old tool's onDeactivate runs.

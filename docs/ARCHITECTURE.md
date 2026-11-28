@@ -36,7 +36,7 @@ services/: projectService (factories, JSON validation) · storageService (Indexe
 | Precise Bezier editing at any zoom | Geometry stays in object-local space. The overlay draws in screen space, so handles keep a constant pixel size. Hit testing converts to local space through the inverse object matrix. |
 | Accurate fill hit testing on curves | `Path2D` + `isPointInPath` / `isPointInStroke` with the object's matrix (exact for Beziers), with a geometric fallback. |
 | Rotation/scale without destroying paths | Non-destructive `Transform {x, y, rotation, scaleX, scaleY}`. New paths are re-centred so rotation pivots around the shape. |
-| Undo for large documents | Structural patches (changed entities only), capped at 300 steps. Raster strokes (Phase 5) will store dirty-tile snapshots, not whole bitmaps. |
+| Undo for large documents | Structural patches (changed entities only), capped at 300 steps. Brush strokes store only the dirty rectangle's before/after pixels, within a 400 MB pixel-history budget. |
 | Smoothing rough paths | Schneider least-squares curve fitting (`bezier/fit.ts`) with corner preservation. Catmull-Rom auto-handles for the "Smooth" action. |
 | Vector + raster in one stack | Each layer is its own element (SVG for vector, `<canvas>` for raster) stacked in the artboard, so layer order holds across both types. |
 | Non-destructive reveal (Phase 6) | The mask layer is a separate alpha canvas composited with `destination-out` over a white cover. The artwork is never modified. Reveal strokes are recorded as data and replayed. |
@@ -91,6 +91,8 @@ src/
     selection/    hit testing, node handles, transform box
     rendering/    paint → SVG, document → SVG
     tools/        Pen, Node, Select/Move, Shape, Fill, Gradient, Eyedropper, Hand, registry
+    raster/       painting-layer surfaces, flood fill
+    brushes/      stamp brush engine (stroke buffer, presets, pressure)
     animation/    rAF playback clock
   stores/         document, selection, view, tool, prefs, ui, animation, cursor (+ React hooks)
   services/       projectService, storageService (IndexedDB), exportService
@@ -108,8 +110,8 @@ docs/             this file
 | 1 Foundation & UI | Vite/React/TS, editor layout, toolbar, tool selection, workspace with zoom/pan/rulers/grid, collapsible + resizable panels, dialogs, shortcuts, toasts | **Done** |
 | 2 Vector engine | Pen tool (corner/smooth, Alt-break, Shift-constrain, close, continue path), anchors/handles (corner, smooth, symmetric), node editing (move, marquee, insert, delete, convert, bend segment), select/move/scale/rotate, auto-smooth, simplify | **Done** |
 | 3 Fill engine | Solid/linear/radial fills, stroke settings, fill tool, gradient tool, eyedropper (**already working**). Remaining: on-canvas gradient stop editing, pattern/texture/image fills, text tool, swatches/colour history | Partly done |
-| 4 Layers | Add/rename/duplicate/delete/hide/lock/reorder (drag & drop)/opacity (**already working**). Remaining: groups, merge, raster/mask/reference layer types, move objects between layers | Partly done |
-| 5 Painting | Raster layers on canvas, pencil/brush/soft/hard/marker/airbrush/eraser, pressure, dirty-tile undo | Next |
+| 4 Layers | Add/rename/duplicate/delete/hide/lock/reorder (drag & drop)/opacity, painting layers, merge down, clear, move shapes between layers. Remaining: groups | Mostly done |
+| 5 Painting | Painting layers on canvas; pencil, brush, soft, marker, airbrush, eraser; pen pressure, smoothing, `[`/`]` sizing; boundary-aware paint bucket; dirty-rect pixel undo; pixels persisted as PNG assets | **Done** |
 | 6 Reveal animation | White cover and non-destructive mask, reveal brush, stroke recording, deterministic replay | Planned |
 | 7 Image tracing | Import PNG/JPG/SVG/WebP to reference layer, worker-based contour detection to editable paths | Planned |
 | 8 Timeline & export | Keyframes, tracks, easing, WebM via MediaRecorder (720p/1080p/4K, 24/30/60), MP4 hook | Clock, transport and image export done |

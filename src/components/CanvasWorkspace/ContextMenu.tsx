@@ -49,6 +49,7 @@ export function ContextMenu() {
           { label: 'Close path', action: cmd.closeSelectedPaths },
           { label: 'Smooth path', action: cmd.smoothSelectedPaths },
           { label: 'Simplify path', action: () => cmd.simplifySelectedPaths(40) },
+          { label: 'Move to active layer', action: cmd.moveSelectionToActiveLayer },
         ],
       ]
     : [
