@@ -3,6 +3,7 @@
  * records every stroke (points, pressure, timing, brush) on the cover layer so
  * the reveal can be replayed as an animation. The artwork is never touched.
  */
+import { layerLocked, layerShown } from '@/engine/document/groups';
 import type { Id, Layer, ProjectDocument, RevealStroke } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
@@ -43,11 +44,11 @@ export function ensureRevealCover(create = true): Id | null {
     toast('Added a white "Reveal cover" layer. Brush over it to reveal your artwork; every stroke is recorded for the animation.', 'info');
     return id;
   }
-  if (target.locked) {
+  if (layerLocked(d, target)) {
     toast(`Layer "${target.name}" is locked.`, 'warning');
     return null;
   }
-  if (!target.visible) {
+  if (!layerShown(d, target)) {
     toast(`Layer "${target.name}" is hidden. Show it to record reveal strokes.`, 'warning');
     return null;
   }

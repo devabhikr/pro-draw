@@ -3,6 +3,7 @@
  * Used for PNG/JPG export, the paint bucket's "sample all layers" mode,
  * the eyedropper, and (Phase 8) video frames. Never modifies the document.
  */
+import { layerAlpha, layerShown } from '../document/groups';
 import type { ProjectDocument } from '@/types/document';
 import { documentToSvg } from './paint';
 import { peekSurface } from '../raster/surfaces';
@@ -75,7 +76,7 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
 
   for (const lid of doc.layerOrder) {
     const l = doc.layers[lid];
-    if (!l || !l.visible || opts.exclude?.has(lid)) continue;
+    if (!l || !layerShown(doc, l) || opts.exclude?.has(lid)) continue;
     if (l.type === 'vector') {
       batch.push(lid);
       continue;
@@ -92,7 +93,7 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
         : peekSurface(lid);
     if (!surface) continue;
     ctx.save();
-    ctx.globalAlpha = l.opacity;
+    ctx.globalAlpha = layerAlpha(doc, l);
     ctx.globalCompositeOperation = l.blendMode === 'normal' ? 'source-over' : l.blendMode;
     ctx.drawImage(surface, 0, 0, W, H);
     ctx.restore();

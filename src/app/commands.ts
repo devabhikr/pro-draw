@@ -11,9 +11,7 @@ import { prefsStore } from '@/stores/prefsStore';
 import { toast, uiStore } from '@/stores/uiStore';
 import {
   addLayer,
-  duplicateLayer as dupLayer,
   duplicateObjects,
-  moveLayer,
   removeLayer,
   removeObjects,
   reorderObjects,
@@ -25,6 +23,7 @@ import {
 } from '@/engine/document/mutations';
 import { closePath, convertAnchor, openPath, simplifyGeometry, smoothAnchors } from '@/engine/paths/pathOps';
 import { createDocument, createLayer, parseProject } from '@/services/projectService';
+import { blockOf, contentLayerCount, deleteLayerBlock, dropLayer, duplicateLayerBlock, groupLayers, isGroup, layerLocked, layerShown, stepLayer, ungroup } from '@/engine/document/groups';
 import * as storage from '@/services/storageService';
 import { deleteSelectedAnchors } from '@/engine/tools/NodeTool';
 import { selectableIds } from '@/engine/tools/SelectTool';
@@ -228,7 +227,7 @@ export function cutSelection(): boolean {
 export function paste(): boolean {
   if (!clipboard.length) return false;
   const d0 = doc();
-  const layerId = d0.layers[sel().activeLayerId] && d0.layers[sel().activeLayerId].type === 'vector' && !d0.layers[sel().activeLayerId].locked ? sel().activeLayerId : null;
+  const layerId = d0.layers[sel().activeLayerId] && d0.layers[sel().activeLayerId].type === 'vector' && !layerLocked(d0, d0.layers[sel().activeLayerId]) ? sel().activeLayerId : null;
   if (!layerId) {
     toast('Select an unlocked vector layer to paste into.', 'warning');
     return false;
@@ -273,7 +272,7 @@ export function selectAll() {
   const ids: Id[] = [];
   for (const lid of d.layerOrder) {
     const l = d.layers[lid];
-    if (!l.visible || l.locked) continue;
+    if (!layerShown(d, l) || layerLocked(d, l)) continue;
     for (const id of l.objectIds) if (d.objects[id] && !d.objects[id].locked && d.objects[id].visible) ids.push(id);
   }
   sel().setObjects(ids);
@@ -344,40 +343,72 @@ export function simplifySelectedPaths(strength: number) {
 // ---------------------------------------------------------------- layers
 export function addVectorLayer() {
   const d = doc();
-  const l = createLayer(`Layer ${d.layerOrder.length + 1}`);
+  const l = createLayer(`Layer ${contentLayerCount(d) + 1}`);
   apply('Add layer', (x) => addLayer(x, l, sel().activeLayerId));
   sel().setActiveLayer(l.id);
 }
 
 export function deleteLayer(id: Id) {
-  if (doc().layerOrder.length <= 1) {
+  const d0 = doc();
+  const block = blockOf(d0, id);
+  if (contentLayerCount(d0) - block.filter((x) => !isGroup(d0.layers[x])).length < 1) {
     toast('A project needs at least one layer.', 'warning');
     return;
   }
-  const name = doc().layers[id]?.name;
-  apply(`Delete layer ${name}`, (d) => removeLayer(d, id));
+  const name = d0.layers[id]?.name;
+  apply(isGroup(d0.layers[id]) ? `Delete group ${name}` : `Delete layer ${name}`, (d) => deleteLayerBlock(d, id));
+  const d = doc();
+  if (!d.layers[sel().activeLayerId]) sel().setActiveLayer(d.layerOrder.find((x) => !isGroup(d.layers[x])) ?? d.layerOrder[0]);
 }
 
 export function duplicateLayer(id: Id) {
   let nid = id;
-  apply('Duplicate layer', (d) => {
-    const r = dupLayer(d, id);
+  let pairs: [Id, Id][] = [];
+  apply(isGroup(doc().layers[id]) ? 'Duplicate group' : 'Duplicate layer', (d) => {
+    const r = duplicateLayerBlock(d, id);
     nid = r.layerId;
+    pairs = r.pairs;
     return r.doc;
   });
   const d = doc();
-  if (d.layers[id] && d.layers[id].type !== 'vector') copySurface(id, nid, d.canvas.width, d.canvas.height);
+  for (const [from, to] of pairs) if (d.layers[from] && d.layers[from].type !== 'vector') copySurface(from, to, d.canvas.width, d.canvas.height);
   sel().setActiveLayer(nid);
+}
+
+/** Puts the active layer into a new group (folder). */
+export function groupLayer(id: Id) {
+  const l = doc().layers[id];
+  if (!l || isGroup(l)) return;
+  if (l.parentId) {
+    toast('This layer is already in a group. Groups are one level deep.', 'info');
+    return;
+  }
+  let gid: Id | null = null;
+  const n = doc().layerOrder.filter((x) => isGroup(doc().layers[x])).length + 1;
+  apply('Group layer', (d) => {
+    const r = groupLayers(d, [id], `Group ${n}`);
+    gid = r.groupId;
+    return r.doc;
+  });
+  if (gid) sel().setActiveLayer(gid);
+}
+
+export function ungroupLayer(id: Id) {
+  if (!isGroup(doc().layers[id])) return;
+  const first = doc().layerOrder.find((x) => doc().layers[x]?.parentId === id);
+  apply('Ungroup', (d) => ungroup(d, id));
+  const d = doc();
+  sel().setActiveLayer(first ?? d.layerOrder.find((x) => !isGroup(d.layers[x])) ?? d.layerOrder[0]);
 }
 
 export const setLayer = (id: Id, patch: Parameters<typeof updateLayer>[2], label = 'Layer change') => apply(label, (d) => updateLayer(d, id, patch));
 
 export function moveLayerBy(id: Id, delta: number) {
-  const idx = doc().layerOrder.indexOf(id);
-  apply('Reorder layers', (d) => moveLayer(d, id, idx + delta));
+  apply('Reorder layers', (d) => stepLayer(d, id, delta > 0 ? 1 : -1));
 }
 
-export const moveLayerTo = (id: Id, index: number) => apply('Reorder layers', (d) => moveLayer(d, id, index));
+/** Drag & drop in the Layers panel. */
+export const dropLayerOn = (id: Id, target: Id, where: 'above' | 'below') => apply('Reorder layers', (d) => dropLayer(d, id, target, where));
 
 export const openDialog = (d: Parameters<ReturnType<typeof uiStore.getState>['openDialog']>[0]) => uiStore.getState().openDialog(d);
 
@@ -433,8 +464,12 @@ export async function mergeDown() {
   }
   const top = d.layers[id];
   const below = d.layers[d.layerOrder[idx - 1]];
-  if (below.locked || top.locked) {
+  if (layerLocked(d, below) || layerLocked(d, top)) {
     toast('Unlock both layers to merge them.', 'warning');
+    return;
+  }
+  if (isGroup(top) || isGroup(below)) {
+    toast('Groups can not be merged. Merge the layers inside the group instead.', 'info');
     return;
   }
   if (top.type === 'mask' || below.type === 'mask') {

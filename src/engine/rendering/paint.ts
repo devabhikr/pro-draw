@@ -1,4 +1,5 @@
 /** Paint → SVG conversions shared by the live renderer and the SVG exporter. */
+import { layerAlpha, layerShown } from '../document/groups';
 import type { Paint, PathObject, PatternName, ProjectDocument } from '@/types/document';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
@@ -100,14 +101,15 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   if (!transparent) parts.push(`<rect width="${width}" height="${height}" fill="${background}"/>`);
   for (const lid of doc.layerOrder) {
     const l = doc.layers[lid];
-    if (!l || !l.visible || (opts.layerIds && !opts.layerIds.has(lid))) continue;
+    if (!l || !layerShown(doc, l) || (opts.layerIds && !opts.layerIds.has(lid))) continue;
+    const alpha = layerAlpha(doc, l);
     if (l.type === 'raster' || l.type === 'reference' || l.type === 'mask') {
       const c = opts.embedRaster ? peekSurface(lid) : null;
-      if (c) parts.push(`<image id="${esc(l.id)}" data-name="${esc(l.name)}" width="${width}" height="${height}"${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''} href="${c.toDataURL('image/png')}"/>`);
+      if (c) parts.push(`<image id="${esc(l.id)}" data-name="${esc(l.name)}" width="${width}" height="${height}"${alpha < 1 ? ` opacity="${alpha}"` : ''} href="${c.toDataURL('image/png')}"/>`);
       continue;
     }
     if (l.type !== 'vector') continue;
-    parts.push(`<g id="${esc(l.id)}" data-name="${esc(l.name)}"${l.opacity < 1 ? ` opacity="${l.opacity}"` : ''}>`);
+    parts.push(`<g id="${esc(l.id)}" data-name="${esc(l.name)}"${alpha < 1 ? ` opacity="${alpha}"` : ''}>`);
     if (opts.time !== undefined && hasDrawAnim(l)) parts.push(drawLayerMarkup(doc, l, opts.time, objectMarkup));
     else
       for (const oid of l.objectIds) {

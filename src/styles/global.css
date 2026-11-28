@@ -1389,3 +1389,18 @@ kbd {
   background: var(--bg-2, #1d1d24);
   color: inherit;
 }
+
+/* Layer groups */
+.layer-block.in-group > .layer-row {
+  padding-left: 22px;
+}
+.layer-block.in-group {
+  border-left: 2px solid var(--border, #3a3d48);
+  margin-left: 8px;
+}
+.layer-row.group .layer-name {
+  font-weight: 600;
+}
+.layer-row.dimmed {
+  opacity: 0.5;
+}

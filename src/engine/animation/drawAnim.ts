@@ -10,6 +10,7 @@
  * with a time), so what you preview is exactly what gets rendered to video.
  * Nothing here changes the document; shapes stay fully editable.
  */
+import { layerShown } from '../document/groups';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
@@ -188,7 +189,7 @@ export function drawAnimTotal(doc: ProjectDocument): number {
   let total = 0;
   for (const id of doc.layerOrder) {
     const l = doc.layers[id];
-    if (hasDrawAnim(l) && l.visible) total = Math.max(total, drawSchedule(doc, l).total);
+    if (hasDrawAnim(l) && layerShown(doc, l)) total = Math.max(total, drawSchedule(doc, l).total);
   }
   return total;
 }

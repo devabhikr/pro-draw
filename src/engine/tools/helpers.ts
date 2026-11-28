@@ -1,4 +1,5 @@
 import type { Vec2 } from '@/types/document';
+import { layerLocked, layerShown } from '@/engine/document/groups';
 import { prefsStore } from '@/stores/prefsStore';
 import { viewStore } from '@/stores/viewStore';
 import { documentStore } from '@/stores/documentStore';
@@ -25,11 +26,11 @@ export function writableLayerId(): string | null {
     toast(`"${layer.name}" is not a vector layer. Select a vector layer to draw shapes.`, 'warning');
     return null;
   }
-  if (layer.locked) {
+  if (layerLocked(doc, layer)) {
     toast(`Layer "${layer.name}" is locked.`, 'warning');
     return null;
   }
-  if (!layer.visible) {
+  if (!layerShown(doc, layer)) {
     toast(`Layer "${layer.name}" is hidden. Show it to draw on it.`, 'warning');
     return null;
   }

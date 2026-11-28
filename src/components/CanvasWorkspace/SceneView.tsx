@@ -13,6 +13,14 @@ import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { toSvgPathData } from '@/engine/paths/pathOps';
 import { gradientMarkup, objectMarkup, paintRef, paintServerId } from '@/engine/rendering/paint';
 import { drawLayerMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { layerAlpha, layerShown } from '@/engine/document/groups';
+
+/** Shown state and opacity of a layer, including its group's. */
+function useLook(id: string) {
+  const shown = useDocument((s) => (s.doc.layers[id] ? layerShown(s.doc, s.doc.layers[id]) : false));
+  const alpha = useDocument((s) => (s.doc.layers[id] ? layerAlpha(s.doc, s.doc.layers[id]) : 1));
+  return { shown, alpha };
+}
 
 function GradientDef({ paint, id }: { paint: Paint; id: string }) {
   if (paint.kind === 'linear')
@@ -72,6 +80,7 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
 /** Mounts the layer's raster surface (and the live stroke buffer while painting). */
 const RasterLayerView = memo(function RasterLayerView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
+  const look = useLook(id);
   const preview = useTool((s) => (s.interaction.strokePreview?.layerId === id ? s.interaction.strokePreview : null));
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -96,7 +105,7 @@ const RasterLayerView = memo(function RasterLayerView({ id, width, height }: { i
       ref={host}
       className="layer-raster"
       data-layer={id}
-      style={{ opacity: layer.opacity, display: layer.visible ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
+      style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
     />
   );
 });
@@ -107,6 +116,7 @@ const RasterLayerView = memo(function RasterLayerView({ id, width, height }: { i
  */
 const RevealCoverView = memo(function RevealCoverView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
+  const look = useLook(id);
   const time = useAnimation((s) => s.time);
   const playing = useAnimation((s) => s.playing);
   const ghost = useTool((s) => s.revealGhost && s.active === 'reveal');
@@ -131,7 +141,7 @@ const RevealCoverView = memo(function RevealCoverView({ id, width, height }: { i
       className="layer-raster"
       data-layer={id}
       data-reveal={replay ? 'replay' : 'live'}
-      style={{ opacity: layer.opacity * (ghost && !replay ? 0.55 : 1), display: layer.visible ? undefined : 'none' }}
+      style={{ opacity: look.alpha * (ghost && !replay ? 0.55 : 1), display: look.shown ? undefined : 'none' }}
     />
   );
 });
@@ -141,6 +151,7 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
   const doc = useDocument((s) => s.doc);
   const time = useAnimation((s) => s.time);
   const layer = doc.layers[id];
+  const look = useLook(id);
   if (!hasDrawAnim(layer)) return null;
   return (
     <svg
@@ -150,7 +161,7 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       overflow="visible"
-      style={{ opacity: layer.opacity, display: layer.visible ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
+      style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
       dangerouslySetInnerHTML={{ __html: drawLayerMarkup(doc, layer, time, objectMarkup) }}
     />
   );
@@ -158,6 +169,7 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
 
 const LayerView = memo(function LayerView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
+  const look = useLook(id);
   const animating = useAnimation((s) => s.playing || s.time > 0);
   if (layer && layer.type === 'mask') return <RevealCoverView id={id} width={width} height={height} />;
   if (layer && (layer.type === 'raster' || layer.type === 'reference')) return <RasterLayerView id={id} width={width} height={height} />;
@@ -170,7 +182,7 @@ const LayerView = memo(function LayerView({ id, width, height }: { id: string; w
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       overflow="visible"
-      style={{ opacity: layer.opacity, display: layer.visible ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
+      style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
     >
       {layer.objectIds.map((oid) => (
         <ObjectView key={oid} id={oid} />

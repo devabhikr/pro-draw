@@ -7,6 +7,7 @@ import { documentStore } from '@/stores/documentStore';
 import { Icon } from '../common/Icon';
 import { IconButton, Section, Slider } from '../common/Fields';
 import * as cmd from '@/app/commands';
+import { isGroup } from '@/engine/document/groups';
 
 function ObjectRow({ id }: { id: string }) {
   const o = useDocument((s) => s.doc.objects[id]);
@@ -32,22 +33,29 @@ function ObjectRow({ id }: { id: string }) {
   );
 }
 
-function LayerRow({ id, index, dragState }: { id: string; index: number; dragState: [string | null, (v: string | null) => void] }) {
+function LayerRow({ id, dragState, collapsed }: { id: string; dragState: [string | null, (v: string | null) => void]; collapsed: [Set<string>, (id: string) => void] }) {
   const layer = useDocument((s) => s.doc.layers[id]);
   const active = useSelection((s) => s.activeLayerId === id);
   const [editing, setEditing] = useState(false);
-  const [expanded, setExpanded] = useState(true);
+  const [expandedObjects, setExpandedObjects] = useState(true);
   const [dragId, setDragId] = dragState;
+  const group = isGroup(layer);
+  const parent = useDocument((s) => (layer?.parentId ? s.doc.layers[layer.parentId] : undefined));
+  const memberCount = useDocument((s) => (group ? s.doc.layerOrder.filter((x) => s.doc.layers[x]?.parentId === id).length : 0));
+  const [closed, toggleClosed] = collapsed;
+  const expanded = group ? !closed.has(id) : expandedObjects;
+  const setExpanded = (v: boolean) => (group ? toggleClosed(id) : setExpandedObjects(v));
   const [over, setOver] = useState<'above' | 'below' | null>(null);
-  if (!layer) return null;
+  if (!layer || (parent && closed.has(parent.id))) return null;
   const rename = (name: string) => {
     setEditing(false);
     if (name.trim() && name !== layer.name) cmd.setLayer(id, { name: name.trim() }, 'Rename layer');
   };
   return (
-    <div className="layer-block">
+    <div className={`layer-block ${parent ? 'in-group' : ''}`}>
       <div
-        className={`layer-row ${active ? 'active' : ''} ${over ? `drop-${over}` : ''} ${dragId === id ? 'dragging' : ''}`}
+        data-layer-row={id}
+        className={`layer-row ${group ? 'group' : ''} ${parent && !parent.visible ? 'dimmed' : ''} ${active ? 'active' : ''} ${over ? `drop-${over}` : ''} ${dragId === id ? 'dragging' : ''}`}
         draggable={!editing}
         onDragStart={(e) => {
           setDragId(id);
@@ -68,10 +76,7 @@ function LayerRow({ id, index, dragState }: { id: string; index: number; dragSta
           setOver(null);
           setDragId(null);
           if (!src || src === id) return;
-          // List is displayed top → bottom, layerOrder is bottom → top.
-          const order = documentStore.getState().doc.layerOrder.filter((x) => x !== src);
-          const targetIdx = order.indexOf(id);
-          cmd.moveLayerTo(src, over === 'above' ? targetIdx + 1 : targetIdx);
+          cmd.dropLayerOn(src, id, over ?? 'above');
         }}
         onClick={() => selectionStore.getState().setActiveLayer(id)}
         onDoubleClick={() => setEditing(true)}
@@ -79,7 +84,7 @@ function LayerRow({ id, index, dragState }: { id: string; index: number; dragSta
         <button type="button" className="mini" onClick={(e) => (e.stopPropagation(), setExpanded(!expanded))} title={expanded ? 'Collapse' : 'Expand'}>
           <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
         </button>
-        <Icon name={layer.type === 'vector' ? 'vector' : layer.type === 'raster' ? 'brush' : layer.type === 'mask' ? 'reveal' : layer.type === 'reference' ? 'image' : 'layers'} size={14} className="layer-type" />
+        <Icon name={group ? 'group' : layer.type === 'vector' ? 'vector' : layer.type === 'raster' ? 'brush' : layer.type === 'mask' ? 'reveal' : layer.type === 'reference' ? 'image' : 'layers'} size={14} className="layer-type" />
         {editing ? (
           <input
             autoFocus
@@ -96,22 +101,21 @@ function LayerRow({ id, index, dragState }: { id: string; index: number; dragSta
             {layer.name}
           </span>
         )}
-        <span className="count">{layer.type === 'vector' ? layer.objectIds.length : ''}</span>
-        <button type="button" className="mini" title={layer.visible ? 'Hide layer' : 'Show layer'} onClick={(e) => (e.stopPropagation(), cmd.setLayer(id, { visible: !layer.visible }, 'Toggle layer visibility'))}>
+        <span className="count" title={group ? 'Layers in this group' : undefined}>{group ? memberCount : layer.type === 'vector' ? layer.objectIds.length : ''}</span>
+        <button type="button" className="mini" title={layer.visible ? (group ? 'Hide group' : 'Hide layer') : group ? 'Show group' : 'Show layer'} onClick={(e) => (e.stopPropagation(), cmd.setLayer(id, { visible: !layer.visible }, 'Toggle layer visibility'))}>
           <Icon name={layer.visible ? 'eye' : 'eyeOff'} size={14} />
         </button>
-        <button type="button" className="mini" title={layer.locked ? 'Unlock layer' : 'Lock layer'} onClick={(e) => (e.stopPropagation(), cmd.setLayer(id, { locked: !layer.locked }, 'Toggle layer lock'))}>
+        <button type="button" className="mini" title={layer.locked ? (group ? 'Unlock group' : 'Unlock layer') : group ? 'Lock group' : 'Lock layer'} onClick={(e) => (e.stopPropagation(), cmd.setLayer(id, { locked: !layer.locked }, 'Toggle layer lock'))}>
           <Icon name={layer.locked ? 'lock' : 'unlock'} size={14} />
         </button>
       </div>
-      {expanded && layer.objectIds.length > 0 && (
+      {!group && expanded && layer.objectIds.length > 0 && (
         <div className="object-list">
           {[...layer.objectIds].reverse().map((oid) => (
             <ObjectRow key={oid} id={oid} />
           ))}
         </div>
       )}
-      {void index}
     </div>
   );
 }
@@ -121,7 +125,13 @@ export function LayerPanel() {
   const activeId = useSelection((s) => s.activeLayerId);
   const active = useDocument((s) => s.doc.layers[activeId]);
   const dragState = useState<string | null>(null);
-  const idx = order.indexOf(activeId);
+  const [closed, setClosed] = useState<Set<string>>(() => new Set());
+  const toggleClosed = (gid: string) => setClosed((c) => { const n = new Set(c); if (n.has(gid)) n.delete(gid); else n.add(gid); return n; });
+  const top = useDocument((s) => s.doc.layerOrder[s.doc.layerOrder.length - 1]);
+  const bottom = useDocument((s) => s.doc.layerOrder[0]);
+  // Lowest position of the active layer's block (a group sits above its layers).
+  const blockLow = useDocument((s) => s.doc.layerOrder.findIndex((x) => x === activeId || s.doc.layers[x]?.parentId === activeId));
+  const group = isGroup(active);
   return (
     <Section
       id="layers"
@@ -132,16 +142,17 @@ export function LayerPanel() {
           <IconButton icon="brush" title="Add painting layer" onClick={cmd.addPaintingLayer} size={14} />
           <IconButton icon="reveal" title="Add reveal cover (for reveal animations)" onClick={cmd.addRevealCover} size={14} />
           <IconButton icon="copy" title="Duplicate layer" onClick={() => cmd.duplicateLayer(activeId)} size={14} />
-          <IconButton icon="up" title="Move layer up" disabled={idx >= order.length - 1} onClick={() => cmd.moveLayerBy(activeId, 1)} size={14} />
-          <IconButton icon="down" title="Move layer down" disabled={idx <= 0} onClick={() => cmd.moveLayerBy(activeId, -1)} size={14} />
-          <IconButton icon="merge" title="Merge down into the layer below" disabled={idx <= 0} onClick={() => void cmd.mergeDown()} size={14} />
-          <IconButton icon="trash" title="Delete layer" disabled={order.length <= 1} onClick={() => cmd.deleteLayer(activeId)} size={14} />
+          <IconButton icon="group" title={group ? 'Ungroup (keep the layers)' : 'Put this layer in a new group'} disabled={!active || (!group && !!active.parentId)} onClick={() => (group ? cmd.ungroupLayer(activeId) : cmd.groupLayer(activeId))} size={14} />
+          <IconButton icon="up" title="Move layer up" disabled={activeId === top} onClick={() => cmd.moveLayerBy(activeId, 1)} size={14} />
+          <IconButton icon="down" title="Move layer down" disabled={blockLow <= 0} onClick={() => cmd.moveLayerBy(activeId, -1)} size={14} />
+          <IconButton icon="merge" title="Merge down into the layer below" disabled={activeId === bottom || group} onClick={() => void cmd.mergeDown()} size={14} />
+          <IconButton icon="trash" title={group ? 'Delete group and its layers' : 'Delete layer'} disabled={order.length <= 1} onClick={() => cmd.deleteLayer(activeId)} size={14} />
         </>
       }
     >
       <div className="layer-list">
-        {[...order].reverse().map((id, i) => (
-          <LayerRow key={id} id={id} index={i} dragState={dragState} />
+        {[...order].reverse().map((id) => (
+          <LayerRow key={id} id={id} dragState={dragState} collapsed={[closed, toggleClosed]} />
         ))}
       </div>
       {active?.type === 'raster' && (
@@ -159,8 +170,13 @@ export function LayerPanel() {
           Reset reveal ({active.reveal.strokes.length} stroke{active.reveal.strokes.length === 1 ? '' : 's'})
         </button>
       )}
+      {group && (
+        <button type="button" className="btn small" onClick={() => cmd.ungroupLayer(activeId)}>
+          Ungroup
+        </button>
+      )}
       {active && (
-        <Slider label="Layer opacity" suffix="%" value={Math.round(active.opacity * 100)} onChange={(v) => cmd.liveEdit('Layer opacity', (d) => ({ ...d, layers: { ...d.layers, [activeId]: { ...d.layers[activeId], opacity: v / 100 } } }))} />
+        <Slider label={group ? 'Group opacity' : 'Layer opacity'} suffix="%" value={Math.round(active.opacity * 100)} onChange={(v) => cmd.liveEdit('Layer opacity', (d) => ({ ...d, layers: { ...d.layers, [activeId]: { ...d.layers[activeId], opacity: v / 100 } } }))} />
       )}
     </Section>
   );

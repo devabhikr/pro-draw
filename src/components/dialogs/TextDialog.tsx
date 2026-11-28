@@ -1,4 +1,5 @@
 /** Text dialog for the Text tool: type, pick a font, and the letters are added as editable shapes. */
+import { layerLocked, layerShown } from '@/engine/document/groups';
 import { useState } from 'react';
 import { useUi } from '@/stores/hooks';
 import { toolStore, colorOfPaint } from '@/stores/toolStore';
@@ -17,7 +18,7 @@ let last: Omit<TextOptions, 'text' | 'color'> = { font: FONTS[0].value, size: 12
 function textLayer(): string | null {
   const d = documentStore.getState().doc;
   const active = d.layers[selectionStore.getState().activeLayerId];
-  const ok = (id: string) => d.layers[id]?.type === 'vector' && !d.layers[id].locked && d.layers[id].visible;
+  const ok = (id: string) => d.layers[id]?.type === 'vector' && !layerLocked(d, d.layers[id]) && layerShown(d, d.layers[id]);
   if (active && ok(active.id)) return active.id;
   const top = [...d.layerOrder].reverse().find(ok);
   if (top) return top;
