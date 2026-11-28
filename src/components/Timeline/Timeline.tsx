@@ -5,17 +5,46 @@
  * animation export arrive in Phase 8.
  */
 import { useRef } from 'react';
-import { useAnimation, useDocument } from '@/stores/hooks';
+import { useAnimation, useDocument, useSelection } from '@/stores/hooks';
 import { documentStore } from '@/stores/documentStore';
 import { animationStore } from '@/stores/animationStore';
 import { pause, play, seek, stepFrame, stop } from '@/engine/animation/playback';
 import { IconButton, NumberField, Select } from '../common/Fields';
 import { Icon } from '../common/Icon';
 import { isRevealCover, revealSchedule } from '@/engine/animation/reveal';
+import { drawSchedule, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { selectionStore } from '@/stores/selectionStore';
 import type { Layer } from '@/types/document';
 import * as cmd from '@/app/commands';
 
 /** Recorded reveal strokes as blocks on the cover layer's lane. */
+/** Draw (outline) and colour blocks of each shape on an animated vector layer's lane. Click selects the shape. */
+function DrawBlocks({ layer, duration }: { layer: Layer; duration: number }) {
+  const doc = useDocument((s) => s.doc);
+  const selected = useSelection((s) => s.objectIds);
+  if (!hasDrawAnim(layer)) return null;
+  const { items } = drawSchedule(doc, layer);
+  const pct = (t: number) => `${(Math.min(t, duration) / duration) * 100}%`;
+  return (
+    <>
+      {items.map((it, i) => {
+        const o = doc.objects[it.objectId];
+        const color = o.fill.kind === 'solid' ? o.fill.color : '#9aa0b4';
+        const sel = selected.includes(it.objectId);
+        const pick = () => selectionStore.setState({ objectIds: [it.objectId], anchors: new Set() });
+        return (
+          <span key={it.objectId}>
+            <div className={`draw-block line ${sel ? 'sel' : ''}`} title={`${o.name}: lines ${it.drawStart.toFixed(2)}–${it.drawEnd.toFixed(2)}s (#${i + 1})`} style={{ left: pct(it.drawStart), width: pct(it.drawEnd - it.drawStart) }} onPointerDown={(e) => e.stopPropagation()} onClick={pick} />
+            {it.fillEnd > it.fillStart && (
+              <div className={`draw-block fill ${sel ? 'sel' : ''}`} title={`${o.name}: colour ${it.fillStart.toFixed(2)}–${it.fillEnd.toFixed(2)}s`} style={{ left: pct(it.fillStart), width: pct(it.fillEnd - it.fillStart), background: color }} onPointerDown={(e) => e.stopPropagation()} onClick={pick} />
+            )}
+          </span>
+        );
+      })}
+    </>
+  );
+}
+
 function RevealBlocks({ layer, duration, time }: { layer: Layer; duration: number; time: number }) {
   if (!isRevealCover(layer)) return null;
   const { strokes } = revealSchedule(layer.reveal);
@@ -101,7 +130,7 @@ function Tracks({ duration }: { duration: number }) {
             </div>
             <div className="tl-track-lane">
               <div className="playhead-line" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }} />
-              {isRevealCover(l) ? <RevealBlocks layer={l} duration={duration} time={time} /> : n === 0 && <span className="lane-empty">No keyframes</span>}
+              {isRevealCover(l) ? <RevealBlocks layer={l} duration={duration} time={time} /> : hasDrawAnim(l) ? <DrawBlocks layer={l} duration={duration} /> : n === 0 && <span className="lane-empty">No keyframes</span>}
             </div>
           </div>
         );
@@ -153,8 +182,8 @@ export function Timeline() {
           onChange={(v) => setTimeline({ fps: Number(v) as 24 | 30 | 60 })}
         />
         <NumberField label="Duration" value={duration} min={1} max={3600} suffix="s" precision={1} onChange={(v) => setTimeline({ duration: v })} />
-        <button type="button" className="btn small" onClick={cmd.fitTimelineToReveal} title="Set the duration to the length of the recorded reveal">
-          <Icon name="reveal" size={13} /> Fit to reveal
+        <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation} title="Set the duration to the end of the animation">
+          <Icon name="reveal" size={13} /> Fit to animation
         </button>
         <button type="button" className="btn small" disabled title="Keyframes arrive in Phase 8">
           <Icon name="keyframe" size={13} /> Add keyframe

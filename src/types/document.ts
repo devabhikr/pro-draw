@@ -119,6 +119,46 @@ export interface Layer {
   maskTargets?: Id[];
   /** Reveal cover layers: cover colour and the recorded reveal strokes. */
   reveal?: RevealData;
+  /** Vector layers: automatic "draw the lines, then colour in" animation. */
+  drawAnim?: DrawAnimation;
+}
+
+export type DrawOrderPreset = 'top-bottom' | 'left-right' | 'large-small' | 'small-large' | 'stack';
+
+/**
+ * Auto draw & colour animation of a vector layer: each shape's outline draws
+ * itself, then the shape is coloured in. Timing is derived from outline length
+ * (drawSpeed, clamped) unless overridden per shape.
+ */
+export interface DrawAnimation {
+  /** Object ids in drawing order. Objects missing from the list follow in stacking order. */
+  order: Id[];
+  orderPreset: DrawOrderPreset | 'custom';
+  /** 'outlines-first': all lines are drawn, then shapes are coloured one by one. */
+  sequence: 'outlines-first' | 'shape-by-shape';
+  startAt: number;
+  /** Outline drawing speed in document px per second. */
+  drawSpeed: number;
+  minDraw: number;
+  maxDraw: number;
+  /** Seconds to colour in each shape. */
+  fillDuration: number;
+  /** Pause between shapes, seconds. */
+  gap: number;
+  /** brush: painted in with back-and-forth brush strokes; wipe: left-to-right sweep; fade: fades in. */
+  fillStyle: 'brush' | 'wipe' | 'fade';
+  /** Show a colour palette on screen; the brush visits it to pick each colour before painting. */
+  palette?: boolean;
+  /** Seconds the brush takes to go to the palette, pick the colour and come back. */
+  pickDuration?: number;
+  /** Line used while drawing shapes that have no stroke of their own. */
+  lineColor: string;
+  lineWidth: number;
+  /** Keep that drawn line after the shape is coloured. */
+  keepLines: boolean;
+  /** Show a small pencil tip at the drawing point (no hand). */
+  pencil: boolean;
+  overrides: Record<Id, { draw?: number; fill?: number }>;
 }
 
 /** Brush settings captured with each reveal stroke so replay is exact. */

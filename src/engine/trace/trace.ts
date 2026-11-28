@@ -18,7 +18,10 @@ import { fitCurve } from '../bezier/fit';
 import type { Cubic } from '../bezier/cubic';
 
 export interface TraceOptions {
-  mode: 'shapes' | 'edges';
+  /** colors: one shape per colour region (k-means palette); shapes: luminance threshold; edges: Sobel edges. */
+  mode: 'colors' | 'shapes' | 'edges';
+  /** Colours mode: palette size including the background colour. */
+  colors: number;
   /** Shapes: luminance below this is ink (0..255). Edges: edge strength above this is ink. */
   threshold: number;
   /** Shapes mode: number of luminance bands (1 = single threshold). */
@@ -34,7 +37,7 @@ export interface TraceOptions {
   cornerAngle: number;
 }
 
-export const DEFAULT_TRACE: TraceOptions = { mode: 'shapes', threshold: 128, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70 };
+export const DEFAULT_TRACE: TraceOptions = { mode: 'colors', colors: 8, threshold: 128, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70 };
 
 export interface TraceImage {
   data: Uint8ClampedArray;
@@ -260,7 +263,112 @@ export function fitLoop(pts: Vec2[], opts: Pick<TraceOptions, 'detail' | 'corner
 
 const hex = (v: number) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0');
 
+/** Colour over white for pixel i (RGBA index / 4). */
+function rgbAt(data: Uint8ClampedArray, p: number): [number, number, number] {
+  const i = p * 4;
+  const a = data[i + 3] / 255;
+  return [data[i] * a + 255 * (1 - a), data[i + 1] * a + 255 * (1 - a), data[i + 2] * a + 255 * (1 - a)];
+}
+
+/**
+ * Palette by k-means (deterministic farthest-point seeding) and a label per
+ * pixel, cleaned with a 3×3 majority filter so anti-aliased edges don't turn
+ * into slivers. Returns one mask per colour, the background colour (most common
+ * on the border) left out.
+ */
+export function colorMasks(img: TraceImage, k: number): Uint8Array[] {
+  const { data, width: W, height: H } = img;
+  const N = W * H;
+  const K = Math.max(2, Math.min(24, Math.round(k)));
+  const step = Math.max(1, Math.floor(N / 20000));
+  const samples: [number, number, number][] = [];
+  for (let p = 0; p < N; p += step) samples.push(rgbAt(data, p));
+  const d2 = (a: number[], b: number[]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  const centers: number[][] = [samples[0].slice()];
+  while (centers.length < K) {
+    let best = -1;
+    let bestD = -1;
+    for (let i = 0; i < samples.length; i++) {
+      let m = Infinity;
+      for (const c of centers) m = Math.min(m, d2(samples[i], c));
+      if (m > bestD) {
+        bestD = m;
+        best = i;
+      }
+    }
+    if (bestD < 64) break; // fewer distinct colours than K
+    centers.push(samples[best].slice());
+  }
+  const nearest = (c: number[]) => {
+    let bi = 0;
+    let bd = Infinity;
+    for (let j = 0; j < centers.length; j++) {
+      const d = d2(c, centers[j]);
+      if (d < bd) {
+        bd = d;
+        bi = j;
+      }
+    }
+    return bi;
+  };
+  for (let it = 0; it < 8; it++) {
+    const sum = centers.map(() => [0, 0, 0, 0]);
+    for (const sp of samples) {
+      const j = nearest(sp);
+      sum[j][0] += sp[0];
+      sum[j][1] += sp[1];
+      sum[j][2] += sp[2];
+      sum[j][3]++;
+    }
+    sum.forEach((v, j) => v[3] && (centers[j] = [v[0] / v[3], v[1] / v[3], v[2] / v[3]]));
+  }
+  let label = new Uint8Array(N);
+  for (let p = 0; p < N; p++) label[p] = nearest(rgbAt(data, p));
+  // Majority filter.
+  const counts = new Uint16Array(centers.length);
+  const cleaned = new Uint8Array(N);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      counts.fill(0);
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = Math.min(W - 1, Math.max(0, x + dx));
+          const yy = Math.min(H - 1, Math.max(0, y + dy));
+          counts[label[yy * W + xx]]++;
+        }
+      let best = label[y * W + x];
+      for (let j = 0; j < counts.length; j++) if (counts[j] > counts[best]) best = j;
+      cleaned[y * W + x] = counts[best] >= 5 ? best : label[y * W + x];
+    }
+  label = cleaned;
+  const border = new Uint32Array(centers.length);
+  for (let x = 0; x < W; x++) {
+    border[label[x]]++;
+    border[label[(H - 1) * W + x]]++;
+  }
+  for (let y = 0; y < H; y++) {
+    border[label[y * W]]++;
+    border[label[y * W + W - 1]]++;
+  }
+  let bg = 0;
+  for (let j = 1; j < centers.length; j++) if (border[j] > border[bg]) bg = j;
+  const masks: Uint8Array[] = [];
+  for (let j = 0; j < centers.length; j++) {
+    if (j === bg) continue;
+    const m = new Uint8Array(N);
+    let any = false;
+    for (let p = 0; p < N; p++)
+      if (label[p] === j) {
+        m[p] = 1;
+        any = true;
+      }
+    if (any) masks.push(m);
+  }
+  return masks;
+}
+
 function bandMasks(img: TraceImage, o: TraceOptions): Uint8Array[] {
+  if (o.mode === 'colors') return colorMasks(img, o.colors);
   const { width: W, height: H } = img;
   const lum = luminance(img);
   if (o.mode === 'edges') {
@@ -312,7 +420,7 @@ function averageColor(img: TraceImage, mask: Uint8Array, outer: Vec2[]): string 
 
 export function trace(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): TracedShape[] {
   const masks = bandMasks(img, o);
-  const shapes: TracedShape[] = [];
+  const found: { shape: TracedShape; area: number }[] = [];
   const iterations = Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   masks.forEach((mask, level) => {
     const loops = contours(mask, img.width, img.height).filter((l) => Math.abs(signedArea(l)) >= Math.max(1, o.noise));
@@ -329,10 +437,12 @@ export function trace(img: TraceImage, o: TraceOptions, place: Placement = { sca
       const outer = fitLoop(smoothLoop(ou.pts, iterations), o, place);
       if (outer.length < 2) return;
       const holes = ou.holes.map((h) => fitLoop(smoothLoop(h, iterations), o, place)).filter((h) => h.length >= 2);
-      shapes.push({ outer, holes, color: averageColor(img, mask, ou.pts), level });
+      found.push({ shape: { outer, holes, color: averageColor(img, mask, ou.pts), level }, area: ou.area });
       if (onProgress && i % 20 === 0) onProgress((level + i / Math.max(1, outers.length)) / masks.length);
     });
   });
+  // Colour regions from different palette entries interleave: stack them all by size.
+  if (o.mode === 'colors') found.sort((a, b) => b.area - a.area);
   onProgress?.(1);
-  return shapes;
+  return found.map((f) => f.shape);
 }

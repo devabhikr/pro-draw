@@ -3,7 +3,7 @@
  * visible content and downscaled to a working size), runs the trace in a Web
  * Worker, and turns the result into editable path objects on a new vector layer.
  */
-import type { Id, PathObject } from '@/types/document';
+import type { Id, PathObject, ProjectDocument } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { addLayer, addObject } from '@/engine/document/mutations';
@@ -105,7 +105,7 @@ export interface TraceOutput {
 }
 
 /** Adds the traced shapes as editable paths on a new vector layer above the source (one undo step). */
-export function addTracedShapes(sourceId: Id, shapes: TracedShape[], out: TraceOutput, hideSource: boolean): Id | null {
+export function addTracedShapes(sourceId: Id, shapes: TracedShape[], out: TraceOutput, hideSource: boolean, finish?: (d: ProjectDocument, layerId: Id) => ProjectDocument): Id | null {
   if (!shapes.length) return null;
   const doc = documentStore.getState().doc;
   const src = doc.layers[sourceId];
@@ -127,7 +127,7 @@ export function addTracedShapes(sourceId: Id, shapes: TracedShape[], out: TraceO
     let x = addLayer(d, layer, sourceId);
     for (const o of objects) x = addObject(x, o);
     if (hideSource && x.layers[sourceId]) x = { ...x, layers: { ...x.layers, [sourceId]: { ...x.layers[sourceId], visible: false } } };
-    return x;
+    return finish ? finish(x, layer.id) : x;
   });
   selectionStore.getState().setActiveLayer(layer.id);
   return layer.id;
