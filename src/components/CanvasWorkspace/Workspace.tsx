@@ -20,6 +20,7 @@ import { Rulers } from './Rulers';
 import { ContextMenu } from './ContextMenu';
 import { flushLiveEdit, pickInOrder } from '@/app/commands';
 import { cursorStore } from '@/stores/cursorStore';
+import { useIsMobile } from '@/hooks/useIsMobile';
 
 function GridOverlay() {
   const show = usePrefs((s) => s.showGrid);
@@ -71,10 +72,13 @@ function EmptyHint() {
   const empty = useDocument((s) => Object.keys(s.doc.objects).length === 0);
   const tool = useTool((s) => s.active);
   const drafting = useTool((s) => !!s.interaction.penDraft);
+  const mobile = useIsMobile();
   if (!empty || drafting) return null;
   return (
     <div className="empty-hint">
-      {tool === 'pen' ? (
+      {mobile ? (
+        <>Pick a tool below and draw with your finger. Use two fingers to zoom and move.</>
+      ) : tool === 'pen' ? (
         <>Click to place points, drag to curve. Click the first point to close a fillable shape.</>
       ) : (
         <>
@@ -87,7 +91,10 @@ function EmptyHint() {
 
 export function Workspace() {
   const ref = useRef<HTMLDivElement>(null);
-  const dragging = useRef<{ pointerId: number; panning: boolean; last: { x: number; y: number } } | null>(null);
+  const dragging = useRef<{ pointerId: number; panning: boolean; last: { x: number; y: number }; histLen: number; penLen: number } | null>(null);
+  // Touch fingers currently on the canvas (screen coords), for two-finger pinch zoom / pan.
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ dist: number; mid: { x: number; y: number } } | null>(null);
   const showRulers = usePrefs((s) => s.showRulers);
 
   // Viewport size tracking + initial fit.
@@ -176,6 +183,26 @@ export function Workspace() {
     };
   }, []);
 
+  const pinchState = () => {
+    const [a, b] = [...touches.current.values()];
+    return { dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+
+  /** A second finger landed: undo whatever the first finger started and switch to pinch. */
+  const startPinch = () => {
+    const d = dragging.current;
+    if (d && !d.panning) {
+      const tool = getActiveTool();
+      const screen = touches.current.get(d.pointerId) ?? d.last;
+      tool.onUp?.({ screen, doc: viewStore.getState().toDoc(screen), button: 0, shift: false, alt: false, ctrl: false, pressure: 0, pointerType: 'touch', detail: 0 });
+      while (documentStore.getState().past.length > d.histLen) documentStore.getState().undo();
+      const pen = toolStore.getState().interaction.penDraft;
+      if (pen && pen.length > d.penLen) tool.onKeyDown?.(new KeyboardEvent('keydown', { key: 'Backspace' }));
+    }
+    dragging.current = null;
+    pinch.current = pinchState();
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button === 2) return; // context menu handles right click
     uiStore.getState().setContextMenu(null);
@@ -183,8 +210,22 @@ export function Workspace() {
     (document.activeElement as HTMLElement | null)?.blur?.();
     ref.current!.setPointerCapture(e.pointerId);
     const p = toPointer(e);
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, p.screen);
+      if (touches.current.size >= 2) {
+        if (!pinch.current) startPinch();
+        else pinch.current = pinchState();
+        return;
+      }
+    }
     const panning = e.button === 1 || keyState.space || toolStore.getState().active === 'hand';
-    dragging.current = { pointerId: e.pointerId, panning, last: p.screen };
+    dragging.current = {
+      pointerId: e.pointerId,
+      panning,
+      last: p.screen,
+      histLen: documentStore.getState().past.length,
+      penLen: toolStore.getState().interaction.penDraft?.length ?? 0,
+    };
     if (panning) {
       e.preventDefault();
       updateCursor(p);
@@ -213,6 +254,18 @@ export function Workspace() {
 
   const onPointerMove = (e: React.PointerEvent) => {
     const p = toPointer(e);
+    if (e.pointerType === 'touch' && touches.current.has(e.pointerId)) {
+      touches.current.set(e.pointerId, p.screen);
+      if (pinch.current) {
+        if (touches.current.size < 2) return;
+        const next = pinchState();
+        const v = viewStore.getState();
+        v.panBy(next.mid.x - pinch.current.mid.x, next.mid.y - pinch.current.mid.y);
+        v.zoomAt(v.zoom * (next.dist / pinch.current.dist), next.mid);
+        pinch.current = next;
+        return;
+      }
+    }
     const native = e.nativeEvent as PointerEvent;
     if (dragging.current && typeof native.getCoalescedEvents === 'function') {
       const r = ref.current!.getBoundingClientRect();
@@ -232,6 +285,14 @@ export function Workspace() {
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      touches.current.delete(e.pointerId);
+      if (pinch.current) {
+        // Stay in pinch mode until every finger is lifted, so no stray tool action fires.
+        if (touches.current.size === 0) pinch.current = null;
+        return;
+      }
+    }
     const d = dragging.current;
     if (!d || d.pointerId !== e.pointerId) return;
     dragging.current = null;
