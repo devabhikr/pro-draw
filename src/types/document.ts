@@ -154,6 +154,12 @@ export interface DrawAnimation {
   startAfter?: Id | null;
   /** Only colour the shapes in: no outline is drawn (the lines are on another layer). */
   colourOnly?: boolean;
+  /**
+   * Also animate colouring shapes whose colour is the same as (or very close to)
+   * the background, like white on white. Off (undefined) by default: those shapes
+   * just appear, because painting them would show nothing and waste video time.
+   */
+  colourBackgroundShapes?: boolean;
   /** Outline drawing speed in document px per second. */
   drawSpeed: number;
   minDraw: number;

@@ -187,13 +187,43 @@ export function drawDuration(o: PathObject, a: DrawAnimation): number {
   return Math.min(Math.max(a.minDraw, outlineLength(o) / Math.max(1, a.drawSpeed)), Math.max(a.minDraw, a.maxDraw));
 }
 
-export function fillDuration(o: PathObject, a: DrawAnimation): number {
-  if (o.fill.kind === 'none') return 0;
-  const ov = a.overrides[o.id]?.fill;
-  return Math.max(0, ov ?? a.fillDuration);
+/** Colour the video shows behind the picture (white when the canvas is transparent). */
+export const backgroundColour = (doc: ProjectDocument) => (doc.canvas.transparent ? '#ffffff' : doc.canvas.background);
+
+const hexRgb = (c: string): [number, number, number] | null => {
+  let h = c.trim().replace(/^#/, '');
+  if (h.length === 3 || h.length === 4) h = [...h.slice(0, 3)].map((x) => x + x).join('');
+  if (!/^[0-9a-f]{6}/i.test(h)) return null;
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
+};
+
+/** True when two colours look the same (small RGB distance). */
+export function sameColour(a: string, b: string, tolerance = 24): boolean {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  if (!x || !y) return false;
+  return (x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2 <= tolerance * tolerance;
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; after: number; items: DrawItem[]; total: number }>();
+/** A solid fill the same colour as the background: painting it would show nothing. */
+export function fillMatchesBackground(o: PathObject, background: string | undefined): boolean {
+  return !!background && o.fill.kind === 'solid' && sameColour(o.fill.color, background);
+}
+
+/**
+ * Seconds to colour in a shape. Shapes coloured like the background (white on
+ * white) take 0: they just appear, unless `colourBackgroundShapes` is on or the
+ * shape has its own colour time.
+ */
+export function fillDuration(o: PathObject, a: DrawAnimation, background?: string): number {
+  if (o.fill.kind === 'none') return 0;
+  const ov = a.overrides[o.id]?.fill;
+  if (ov !== undefined) return Math.max(0, ov);
+  if (!a.colourBackgroundShapes && fillMatchesBackground(o, background)) return 0;
+  return Math.max(0, a.fillDuration);
+}
+
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; bg: string; after: number; items: DrawItem[]; total: number }>();
 
 /** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
 function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
@@ -212,7 +242,8 @@ export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: Dr
 function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number } {
   const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
-  if (cached && cached.doc === doc.objects && cached.after === after) return cached;
+  const bg = backgroundColour(doc);
+  if (cached && cached.doc === doc.objects && cached.bg === bg && cached.after === after) return cached;
   const a = layer.drawAnim;
   const ids = drawOrder(doc, layer);
   const gap = Math.max(0, a.gap);
@@ -223,7 +254,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     for (const id of ids) {
       const o = doc.objects[id];
       const dd = drawDuration(o, a);
-      const fd = fillDuration(o, a);
+      const fd = fillDuration(o, a, bg);
       const pk = fd > 0 ? pick : 0;
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd });
       t += dd + pk + fd + gap;
@@ -235,7 +266,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       if (!a.colourOnly) t += dd + gap;
     }
     for (const it of items) {
-      const fd = fillDuration(doc.objects[it.objectId], a);
+      const fd = fillDuration(doc.objects[it.objectId], a, bg);
       const pk = fd > 0 ? pick : 0;
       it.pickStart = t;
       it.fillStart = t + pk;
@@ -244,7 +275,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, after, items, total };
+  const res = { doc: doc.objects, bg, after, items, total };
   scheduleCache.set(layer, res);
   return res;
 }

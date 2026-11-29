@@ -44,6 +44,22 @@ describe('draw & colour animation', () => {
     expect(drawAnimTotal(doc)).toBeCloseTo(4, 1);
   });
 
+  it('skips colouring shapes the same colour as the background, unless turned off', () => {
+    const { doc: d0, layer, ids } = docWithSquares();
+    // Top square (drawn first) is near-white on a white background.
+    const doc = { ...d0, canvas: { ...d0.canvas, background: '#ffffff', transparent: false }, objects: { ...d0.objects, [ids[1]]: { ...d0.objects[ids[1]], fill: { kind: 'solid' as const, color: '#fafafa' } } } } as ProjectDocument;
+    const { items, total } = drawSchedule(doc, layer as never);
+    expect(items[0].fillEnd).toBe(items[0].fillStart);
+    expect(items[1].fillEnd - items[1].fillStart).toBeCloseTo(1);
+    expect(total).toBeCloseTo(3, 1);
+    // Background changed to blue: the white square is coloured again.
+    const blue = { ...doc, canvas: { ...doc.canvas, background: '#2050c0' } };
+    expect(drawSchedule(blue, layer as never).total).toBeCloseTo(4, 1);
+    // Toggle off: animate it anyway.
+    const l = { ...layer, drawAnim: { ...layer.drawAnim!, colourBackgroundShapes: true } };
+    expect(drawSchedule(doc, l as never).total).toBeCloseTo(4, 1);
+  });
+
   it('supports shape-by-shape sequencing and per-shape overrides', () => {
     const { doc, layer, ids } = docWithSquares();
     const l = { ...layer, drawAnim: { ...layer.drawAnim!, sequence: 'shape-by-shape' as const, overrides: { [ids[1]]: { draw: 0.5, fill: 0.25 } } } };
