@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { cursorStore } from '@/stores/cursorStore';
 import { TopBar } from '@/components/Toolbar/TopBar';
@@ -13,6 +13,7 @@ import { useDocument, usePrefs, useSelection, useView } from '@/stores/hooks';
 import { prefsStore } from '@/stores/prefsStore';
 import { toast } from '@/stores/uiStore';
 import { useShortcuts } from '@/hooks/useShortcuts';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { Icon } from '@/components/common/Icon';
 import { isImportableImage } from '@/services/importService';
 import * as cmd from './commands';
@@ -69,6 +70,9 @@ export function App() {
   const tlH = usePrefs((s) => s.timelineHeight);
   const rightCollapsed = usePrefs((s) => !!s.collapsed.rightPanelWidth);
   const tlCollapsed = usePrefs((s) => !!s.collapsed.timelineHeight);
+  const mobile = useIsMobile();
+  // On phones the properties + layers panels open as a sheet over the canvas.
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   useEffect(() => {
     const onDrop = async (e: Event) => {
@@ -94,20 +98,38 @@ export function App() {
 
   return (
     <div
-      className="app"
-      style={{
-        gridTemplateColumns: `48px 1fr ${rightCollapsed ? 0 : rightW}px`,
-        gridTemplateRows: `44px 36px 1fr ${tlCollapsed ? 34 : tlH}px 22px`,
-      }}
+      className={`app ${mobile ? 'mobile' : ''} ${mobile && sheetOpen ? 'sheet-open' : ''}`}
+      style={
+        mobile
+          ? { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: `46px 40px minmax(0, 1fr) ${tlCollapsed ? '34px' : `min(${Math.min(tlH, 170)}px, 26dvh)`} 54px` }
+          : {
+              gridTemplateColumns: `48px 1fr ${rightCollapsed ? 0 : rightW}px`,
+              gridTemplateRows: `44px 36px 1fr ${tlCollapsed ? 34 : tlH}px 22px`,
+            }
+      }
     >
       <TopBar />
       <ToolOptions />
       <LeftTools />
       <main className="center">
         <Workspace />
+        {mobile && (
+          <button type="button" className="tl-mobile-toggle" onClick={() => prefsStore.getState().toggleCollapsed('timelineHeight')}>
+            <Icon name={tlCollapsed ? 'up' : 'down'} size={12} /> {tlCollapsed ? 'Timeline' : 'Hide timeline'}
+          </button>
+        )}
       </main>
-      <aside className={`right-panel ${rightCollapsed ? 'collapsed' : ''}`}>
-        <Splitter axis="x" prefKey="rightPanelWidth" min={220} max={520} invert />
+      <aside className={`right-panel ${!mobile && rightCollapsed ? 'collapsed' : ''}`}>
+        {mobile ? (
+          <div className="sheet-head">
+            <span>Properties &amp; layers</span>
+            <button type="button" className="btn" onClick={() => setSheetOpen(false)}>
+              Done
+            </button>
+          </div>
+        ) : (
+          <Splitter axis="x" prefKey="rightPanelWidth" min={220} max={520} invert />
+        )}
         <div className="right-scroll">
           <PropertiesPanel />
           <LayerPanel />
@@ -120,6 +142,11 @@ export function App() {
         </button>
         <Timeline />
       </section>
+      {mobile && (
+        <button type="button" className="sheet-toggle" aria-label="Properties and layers" onClick={() => setSheetOpen((o) => !o)}>
+          <Icon name="layers" size={18} /> Layers
+        </button>
+      )}
       <button
         type="button"
         className={`right-toggle ${rightCollapsed ? 'collapsed' : ''}`}

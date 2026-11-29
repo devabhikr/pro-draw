@@ -15,6 +15,18 @@ npm run build      # type-check + production build
 npx vite preview --port 4173 & node e2e/editor-smoke.cjs && node e2e/paint-smoke.cjs && node e2e/reveal-smoke.cjs && node e2e/trace-smoke.cjs && node e2e/drawanim-smoke.cjs && node e2e/cartoon-smoke.cjs && node e2e/video-smoke.cjs && node e2e/keyframe-smoke.cjs
 ```
 
+## Use it on a phone
+
+The app works in phone browsers (Chrome on Android, Safari on iPhone):
+
+- **One finger** draws with the current tool. **Two fingers** pinch to zoom and drag to move around. A pinch never leaves a stray mark.
+- Tools sit in a bar at the bottom (swipe it sideways for more). The top bars also scroll sideways.
+- **Layers** (top right of the canvas) opens the properties and layers panel as a sheet. **Hide timeline** gives the canvas more room.
+- **Add to Home screen** installs it like an app (it also opens offline after the first visit).
+- Video export works where the browser has WebCodecs: Chrome on Android, Safari on iPhone (iOS 16.4 or newer). The video is saved to Downloads (Android) or Files (iPhone).
+
+Every push to `main` builds the app and publishes it to GitHub Pages (`.github/workflows/deploy.yml`, `gh-pages` branch). Phone test: `node e2e/mobile-smoke.cjs`.
+
 ## What works now
 
 - **Pen tool (P):** click for corners, drag for curves (symmetric handles), Alt-drag to break handles, Shift to constrain to 45°. Click the first point to close a shape, Enter/Esc to finish an open path, Backspace to remove the last point. Click the endpoint of a selected open path to continue it.

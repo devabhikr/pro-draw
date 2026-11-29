@@ -408,11 +408,11 @@ kbd {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template: 1fr / 1fr;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 }
 .workspace-frame.with-rulers {
-  grid-template-columns: 20px 1fr;
-  grid-template-rows: 20px 1fr;
+  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-rows: 20px minmax(0, 1fr);
 }
 .ruler-corner {
   background: var(--panel-2);
@@ -1428,3 +1428,175 @@ kbd {
 .order-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border-2); flex: none; }
 .order-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .order-grip { color: var(--text-3); font-size: 10px; letter-spacing: -2px; }
+
+/* ---------- phone layout ---------- */
+.sheet-toggle,
+.tl-mobile-toggle,
+.sheet-head {
+  display: none;
+}
+.app.mobile {
+  grid-template-areas:
+    'top'
+    'opts'
+    'center'
+    'bottom'
+    'left';
+  height: 100%;
+  height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-top: env(safe-area-inset-top);
+}
+.app.mobile .topbar,
+.app.mobile .tool-options {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  gap: 6px;
+  padding: 0 6px;
+}
+.app.mobile .topbar::-webkit-scrollbar,
+.app.mobile .tool-options::-webkit-scrollbar,
+.app.mobile .left-tools::-webkit-scrollbar {
+  display: none;
+}
+.app.mobile .topbar > *,
+.app.mobile .tool-options > * {
+  flex: none;
+}
+.app.mobile .tool-hint {
+  display: none;
+}
+.app.mobile .brand {
+  margin-right: 0;
+}
+.app.mobile .tb-group {
+  padding: 0 3px;
+}
+.app.mobile .tb-spacer {
+  display: none;
+}
+.app.mobile .icon-btn,
+.app.mobile .topbar button {
+  min-width: 34px;
+  min-height: 34px;
+}
+.app.mobile .left-tools {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 6px;
+  border-right: 0;
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.app.mobile .tool-slot {
+  flex-direction: row;
+  flex: none;
+}
+.app.mobile .tool-sep {
+  width: 1px;
+  height: 26px;
+  margin: 0 4px;
+  flex: none;
+}
+.app.mobile .tool-btn {
+  width: 42px;
+  height: 42px;
+}
+.app.mobile .style-swatches {
+  flex: none;
+  margin: 0 6px 0 2px;
+}
+.app.mobile .statusbar,
+.app.mobile .right-toggle,
+.app.mobile .splitter {
+  display: none;
+}
+.app.mobile .right-panel {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 65%;
+  z-index: 30;
+  flex-direction: column;
+  border: 0;
+  border-top: 1px solid var(--border-2);
+  border-radius: 14px 14px 0 0;
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5);
+  transform: translateY(105%);
+  transition: transform 0.22s ease;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.app.mobile.sheet-open .right-panel {
+  transform: none;
+}
+.app.mobile .sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 650;
+}
+.app.mobile .sheet-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: absolute;
+  z-index: 6;
+  right: 10px;
+  top: calc(46px + 40px + 10px + env(safe-area-inset-top));
+  padding: 8px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border-2);
+  background: var(--panel-2);
+  color: var(--text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+.app.mobile .tl-mobile-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 6;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-2);
+  background: var(--panel-2);
+  color: var(--text-2);
+  font-size: 11px;
+}
+.app.mobile .bottom .collapse-btn {
+  display: none;
+}
+.app.mobile .project-name,
+.app.mobile .brand-name {
+  display: none;
+}
+.app.mobile .modal-backdrop {
+  align-items: end;
+}
+.app.mobile .modal {
+  max-height: calc(100% - 24px);
+  margin-bottom: env(safe-area-inset-bottom);
+}
+.app.mobile .brand {
+  display: none;
+}
+.app.mobile .style-swatches {
+  transform: scale(0.85);
+}
+.app.mobile .empty-hint {
+  white-space: normal;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  text-align: center;
+}
+.app.mobile .empty-hint {
+  bottom: 52px;
+}
