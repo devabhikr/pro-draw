@@ -1,7 +1,8 @@
 /** Context bar with options for the active tool. */
 import { useDocument, usePrefs, useSelection, useTool } from '@/stores/hooks';
 import { isRevealCover } from '@/engine/animation/reveal';
-import { toolStore } from '@/stores/toolStore';
+import { colorOfPaint, finishOf, finishPaint, toolStore, type FillFinish } from '@/stores/toolStore';
+import { PATTERN_NAMES, TEXTURE_NAMES, textureLabel } from '@/engine/rendering/paint';
 import { prefsStore } from '@/stores/prefsStore';
 import { TOOLS } from '@/engine/tools/registry';
 import { finishPath } from '@/engine/tools/PenTool';
@@ -119,6 +120,52 @@ function RevealOptions() {
   );
 }
 
+/** Bright, kid-friendly colours for tap-to-colour. */
+export const KID_PALETTE = ['#e53935', '#fb8c00', '#fdd835', '#7cb342', '#2e7d32', '#29b6f6', '#1e63d6', '#8e44ad', '#f06292', '#8d5524', '#f5c9a0', '#9e9e9e', '#212121', '#ffffff'];
+
+const FINISHES: { value: FillFinish; label: string }[] = [
+  { value: 'plain', label: 'Plain' },
+  ...TEXTURE_NAMES.map((n) => ({ value: n as FillFinish, label: textureLabel(n) })),
+  ...PATTERN_NAMES.map((n) => ({ value: n as FillFinish, label: n[0].toUpperCase() + n.slice(1) })),
+];
+
+/** Fill tool: pick a colour and a finish, then tap shapes to colour them. */
+function FillOptions() {
+  const fill = useTool((s) => s.fill);
+  const color = colorOfPaint(fill, '#e53935');
+  const finish = finishOf(fill);
+  const set = (c: string, f: FillFinish) => toolStore.setState({ fill: finishPaint(c, f) });
+  return (
+    <>
+      <div className="kid-palette" role="radiogroup" aria-label="Colour">
+        {KID_PALETTE.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={fill.kind !== 'none' && color.toLowerCase() === c}
+            aria-label={`Colour ${c}`}
+            className={`kid-swatch ${fill.kind !== 'none' && color.toLowerCase() === c ? 'active' : ''}`}
+            style={{ background: c }}
+            onClick={() => set(c, finish)}
+          />
+        ))}
+        <label className="kid-swatch custom" title="Any colour">
+          <input type="color" value={color} aria-label="Any colour" onChange={(e) => set(e.target.value, finish)} />
+        </label>
+      </div>
+      <span className="tool-sep-v" />
+      <div className="seg finish-seg" aria-label="Finish">
+        {FINISHES.map((f) => (
+          <button key={f.value} type="button" className={finish === f.value ? 'active' : ''} onClick={() => set(color, f.value)}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function BucketOptions() {
   const bucket = useTool((s) => s.bucket);
   const set = (patch: Partial<typeof bucket>) => toolStore.setState({ bucket: { ...toolStore.getState().bucket, ...patch } });
@@ -131,6 +178,12 @@ function BucketOptions() {
       </button>
     </>
   );
+}
+
+function FillToolOptions() {
+  const activeId = useSelection((s) => s.activeLayerId);
+  const raster = useDocument((s) => s.doc.layers[activeId]?.type === 'raster');
+  return raster ? <BucketOptions /> : <FillOptions />;
 }
 
 function PenOptions() {
@@ -179,7 +232,7 @@ export function ToolOptions() {
       {active === 'pen' && <PenOptions />}
       {active === 'node' && <NodeOptions />}
       {(active === 'pencil' || active === 'brush' || active === 'eraser') && <BrushOptions tool={active} />}
-      {active === 'fill' && <BucketOptions />}
+      {active === 'fill' && <FillToolOptions />}
       {active === 'reveal' && <RevealOptions />}
       <span className="tool-hint" title={tool.hint}>
         {status || tool.hint}

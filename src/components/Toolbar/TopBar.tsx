@@ -40,7 +40,9 @@ export function TopBar() {
         <span className="brand-name">ProDraw Studio</span>
       </div>
       <div className="tb-group">
-        <IconButton icon="new" title="New project (Ctrl+N)" onClick={() => cmd.openDialog('new')} />
+        <button type="button" className="btn new-btn" title="Start fresh: clear everything for a new picture (Ctrl+N)" data-testid="new-button" onClick={() => cmd.openDialog('new')}>
+          <Icon name="new" size={16} /> New
+        </button>
         <IconButton icon="open" title="Open project (Ctrl+O)" onClick={() => cmd.openDialog('open')} />
         <IconButton icon="save" title="Save project (Ctrl+S)" onClick={() => cmd.saveNow()} />
         <IconButton icon="image" title="Import image (PNG, JPG, WebP, SVG) as a reference layer" onClick={() => fileInput.current?.click()} />
