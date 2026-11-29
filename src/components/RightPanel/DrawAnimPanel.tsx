@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { useDocument, useSelection, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
-import { drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play, seek } from '@/engine/animation/playback';
 import { ColorField, IconButton, NumberField, Section, Select } from '../common/Fields';
 import * as cmd from '@/app/commands';
@@ -189,6 +189,9 @@ export function DrawAnimLayerSection() {
           </label>
         </>
       )}
+      <label className="check" title="Shapes the same colour as the background (like white on white) just appear, because painting them shows nothing">
+        <input type="checkbox" checked={!a.colourBackgroundShapes} onChange={(e) => set({ colourBackgroundShapes: !e.target.checked })} /> Skip shapes same colour as background
+      </label>
       <label className="check">
         <input type="checkbox" checked={!!a.palette} onChange={(e) => set({ palette: e.target.checked })} /> Show colour palette (brush picks each colour)
       </label>
@@ -228,7 +231,7 @@ export function DrawAnimObjectSection({ obj }: { obj: SceneObject }) {
       </div>
       <div className="row">
         <NumberField label="Draw" value={ov.draw ?? +drawDuration(obj, layer.drawAnim).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { draw: v })} title="Time to draw this shape's lines" />
-        <NumberField label="Colour" value={ov.fill ?? +fillDuration(obj, layer.drawAnim).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { fill: v })} title="Time to colour in this shape" />
+        <NumberField label="Colour" value={ov.fill ?? +fillDuration(obj, layer.drawAnim, backgroundColour(doc)).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { fill: v })} title="Time to colour in this shape" />
       </div>
       {(ov.draw !== undefined || ov.fill !== undefined) && (
         <button type="button" className="btn small" onClick={() => cmd.setDrawOverride(obj.id, { draw: undefined, fill: undefined })}>
