@@ -1600,3 +1600,74 @@ kbd {
 .app.mobile .empty-hint {
   bottom: 52px;
 }
+
+/* Fill tool: tap-to-colour palette */
+.kid-palette {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.kid-swatch {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  padding: 0;
+  cursor: pointer;
+  flex: none;
+  position: relative;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.kid-swatch.active {
+  border-color: #fff;
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.kid-swatch.custom {
+  background: conic-gradient(#e53935, #fdd835, #7cb342, #29b6f6, #8e44ad, #f06292, #e53935);
+  overflow: hidden;
+}
+.kid-swatch.custom input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.finish-seg {
+  flex: none;
+}
+.finish-seg button {
+  white-space: nowrap;
+}
+.app.mobile .kid-swatch {
+  width: 28px;
+  height: 28px;
+}
+.new-dialog-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.new-dialog-actions .btn {
+  justify-content: center;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+.note.warn {
+  color: #ffb74d;
+}
+.new-more {
+  margin-top: 12px;
+}
+.new-more summary {
+  cursor: pointer;
+  color: var(--text-2);
+  margin-bottom: 8px;
+}
+.btn.new-btn {
+  gap: 4px;
+}

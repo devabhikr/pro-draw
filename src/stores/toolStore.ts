@@ -1,5 +1,5 @@
 import { createStore } from 'zustand/vanilla';
-import type { Anchor, Paint, RevealBrush, StrokeStyle, Vec2 } from '@/types/document';
+import type { Anchor, Paint, PatternName, RevealBrush, StrokeStyle, TextureName, Vec2 } from '@/types/document';
 import { DEFAULT_REVEAL_BRUSH } from '@/engine/animation/reveal';
 import type { Rect } from '@/engine/bezier/cubic';
 import type { ShapeKind } from '@/engine/paths/primitives';
@@ -42,6 +42,21 @@ export interface Interaction {
   /** Live stroke buffer shown above its layer while painting. */
   strokePreview: { layerId: string; canvas: HTMLCanvasElement; opacity: number } | null;
 }
+
+/** How the Fill tool paints a tapped shape: flat colour, a texture, or a pattern. */
+export type FillFinish = 'plain' | TextureName | PatternName;
+
+const TEXTURES: readonly string[] = ['paper', 'crayon', 'canvas', 'watercolor', 'chalk'];
+
+/** Paint for a colour in the chosen finish (patterns draw the colour on white). */
+export function finishPaint(color: string, finish: FillFinish): Paint {
+  if (finish === 'plain') return { kind: 'solid', color };
+  if (TEXTURES.includes(finish)) return { kind: 'texture', texture: finish as TextureName, color, scale: 1, strength: 1 };
+  return { kind: 'pattern', pattern: finish as PatternName, color, background: '#ffffff', scale: 1, rotation: 0 };
+}
+
+/** The finish a paint uses (plain for anything that is not a texture or pattern). */
+export const finishOf = (p: Paint): FillFinish => (p.kind === 'texture' ? p.texture : p.kind === 'pattern' ? p.pattern : 'plain');
 
 export interface ToolState {
   active: ToolId;

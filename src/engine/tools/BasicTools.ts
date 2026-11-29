@@ -8,7 +8,8 @@ import { toast, uiStore } from '@/stores/uiStore';
 import { buildShape } from '../paths/primitives';
 import { geometryBounds } from '../paths/pathOps';
 import { addObject, updateObject } from '../document/mutations';
-import { hitTestDocument, normalizeRect, toLocal } from '../selection/geometry';
+import { hitTestDocument, hitTestObject, normalizeRect, toLocal } from '../selection/geometry';
+import { layerLocked, layerShown } from '../document/groups';
 import { createPathObject } from '@/services/projectService';
 import { screenTol, snap, writableLayerId } from './helpers';
 import type { Tool, ToolPointer } from './types';
@@ -84,10 +85,41 @@ export const ShapeTool: Tool = {
 // Fill tool (vector): fills exactly the clicked shape — never its neighbours.
 // ---------------------------------------------------------------------------
 
+/**
+ * Topmost shape under the point that can hold a colour. Shapes that already
+ * have a fill (even white, like the colour shapes of a traced picture) win over
+ * outline-only lines on top of them, so a tap inside an outline colours the
+ * shape under the lines. Closed outlines with no fill are used only when no
+ * filled shape is there (e.g. a shape drawn with the pen and no fill).
+ */
+export function hitFillable(p: Vec2): { shape: ReturnType<typeof hitTestDocument>; lockedOnly: boolean } {
+  const doc = documentStore.getState().doc;
+  const opts = { tolerance: screenTol(3), interiorOfClosed: true };
+  let lockedOnly = false;
+  for (const wantFilled of [true, false]) {
+    for (let li = doc.layerOrder.length - 1; li >= 0; li--) {
+      const layer = doc.layers[doc.layerOrder[li]];
+      if (!layer || !layerShown(doc, layer)) continue;
+      const locked = layerLocked(doc, layer);
+      for (let oi = layer.objectIds.length - 1; oi >= 0; oi--) {
+        const o = doc.objects[layer.objectIds[oi]];
+        if (!o || (o.fill.kind !== 'none') !== wantFilled || (!wantFilled && !o.geometry.closed)) continue;
+        if (!hitTestObject(o, p, opts)) continue;
+        if (locked || o.locked) {
+          lockedOnly = true;
+          continue;
+        }
+        return { shape: o, lockedOnly: false };
+      }
+    }
+  }
+  return { shape: null, lockedOnly };
+}
+
 export const FillTool: Tool = {
   id: 'fill',
-  label: 'Fill',
-  hint: 'Vector layer: click a shape to fill just that shape (Alt = stroke colour). Painting layer: paint-bucket fill bounded by the lines of all visible layers.',
+  label: 'Fill (tap to colour)',
+  hint: 'Pick a colour and a finish (crayon, chalk, dots…) above, then tap a shape to colour it. Tap outside the picture to colour the background. Alt = stroke colour. Painting layer: paint bucket.',
   cursor: 'cell',
   onDown(p) {
     if (p.button !== 0) return;
@@ -98,20 +130,28 @@ export const FillTool: Tool = {
       void rasterBucketFill(p.doc);
       return;
     }
-    const hit = hitTestDocument(doc, p.doc, { tolerance: screenTol(3), interiorOfClosed: true });
-    if (hit) {
-      if (p.alt) {
+    if (p.alt) {
+      const hit = hitTestDocument(doc, p.doc, { tolerance: screenTol(3), interiorOfClosed: true });
+      if (hit) {
         const color = colorOfPaint(t.fill, '#000000');
         documentStore.getState().apply('Stroke colour', (d) => updateObject(d, hit.id, (o) => ({ ...o, stroke: { ...o.stroke, paint: { kind: 'solid', color } } })));
-        return;
       }
-      if (!hit.geometry.closed && hit.fill.kind === 'none') {
-        toast('This path is open. Close it (Node tool → Close path) to make it fillable.', 'warning');
-        return;
-      }
+      return;
+    }
+    const { shape: hit, lockedOnly } = hitFillable(p.doc);
+    if (hit) {
       const fill: Paint = t.fill.kind === 'none' ? { kind: 'solid', color: t.secondaryColor } : t.fill;
       documentStore.getState().apply('Fill shape', (d) => updateObject(d, hit.id, (o) => ({ ...o, fill })));
       selectionStore.getState().setObjects([hit.id]);
+      return;
+    }
+    if (lockedOnly) {
+      toast('That shape is on a locked layer. Unlock it in Layers to colour it.', 'warning');
+      return;
+    }
+    const line = hitTestDocument(doc, p.doc, { tolerance: screenTol(3) });
+    if (line && !line.geometry.closed) {
+      toast('This is an open line, so it has no inside to colour. Tap inside a closed shape.', 'warning');
       return;
     }
     const { width, height } = doc.canvas;

@@ -9,6 +9,7 @@ import { downloadBlob, exportImage, safeFileName, type ImageFormat } from '@/ser
 import { Icon } from '../common/Icon';
 import { ColorField, NumberField, Select } from '../common/Fields';
 import * as cmd from '@/app/commands';
+import { IMPORT_ACCEPT } from '@/services/importService';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
 import { TraceDialog } from './TraceDialog';
 import { TextDialog } from './TextDialog';
@@ -67,35 +68,70 @@ function SizePicker({ w, h, onChange }: { w: number; h: number; onChange: (w: nu
 }
 
 function NewDialog() {
+  const current = useDocument((s) => s.doc.canvas);
   const [name, setName] = useState('Untitled');
-  const [w, setW] = useState(1920);
-  const [h, setH] = useState(1080);
-  const create = async () => {
+  const [w, setW] = useState(current.width);
+  const [h, setH] = useState(current.height);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  /** Saves the current work, then clears everything for a fresh page (and imports the picked picture). */
+  const start = async (files?: File[]) => {
     const s = documentStore.getState();
-    if (s.revision !== s.savedRevision && !(await cmd.saveNow(true))) return;
-    cmd.newProject(name || 'Untitled', w, h);
+    if (!saveFailed && s.revision !== s.savedRevision && !(await cmd.saveNow(true))) {
+      setSaveFailed(true);
+      return;
+    }
+    cmd.startFresh(name || 'Untitled', w, h);
     closeDialog();
+    if (files?.length) await cmd.importImages(files);
   };
   return (
     <Dialog
-      title="New project"
+      title="Start fresh"
       footer={
         <>
+          <button type="button" className="btn" onClick={() => location.reload()} title="Reload the whole app (also gets the newest version). Your work stays saved.">
+            Reload app
+          </button>
+          <div className="tb-spacer" />
           <button type="button" className="btn" onClick={closeDialog}>
             Cancel
-          </button>
-          <button type="button" className="btn primary" onClick={create}>
-            Create
           </button>
         </>
       }
     >
-      <label className="field">
-        <span className="field-label">Name</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-      </label>
-      <SizePicker w={w} h={h} onChange={(a, b) => (setW(a), setH(b))} />
-      <p className="note">The current project is saved to this browser before the new one opens.</p>
+      <p className="note">
+        This clears the screen so you can start a new picture. Your current work is saved first, and you can open it again later with <b>Open</b>.
+      </p>
+      {saveFailed && <p className="note warn">Your current work could not be saved. Tap a button again to start fresh anyway (the current work will be lost).</p>}
+      <div className="new-dialog-actions">
+        <button type="button" className="btn primary" data-testid="new-with-image" onClick={() => fileRef.current?.click()}>
+          <Icon name="image" size={16} /> Start fresh with a new picture
+        </button>
+        <button type="button" className="btn" data-testid="new-empty" onClick={() => void start()}>
+          <Icon name="new" size={16} /> Start fresh with an empty page
+        </button>
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept={IMPORT_ACCEPT}
+        hidden
+        data-testid="new-image-input"
+        onChange={(e) => {
+          const files = e.target.files ? Array.from(e.target.files) : [];
+          e.target.value = '';
+          if (files.length) void start(files);
+        }}
+      />
+      <details className="new-more">
+        <summary>Name and page size</summary>
+        <label className="field">
+          <span className="field-label">Name</span>
+          <input value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <SizePicker w={w} h={h} onChange={(a, b) => (setW(a), setH(b))} />
+      </details>
     </Dialog>
   );
 }

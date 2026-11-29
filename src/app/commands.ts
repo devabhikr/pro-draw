@@ -123,6 +123,15 @@ export function newProject(name = 'Untitled', width = 1920, height = 1080) {
   toast('New project created', 'success');
 }
 
+/** Clears the whole editor for a new picture: new page, no history, playhead at 0, Select tool. */
+export function startFresh(name = 'Untitled', width = 1920, height = 1080) {
+  animationStore.getState().setPlaying(false);
+  animationStore.getState().setTime(0);
+  toolStore.getState().setActive('select');
+  uiStore.getState().setContextMenu(null);
+  newProject(name, width, height);
+}
+
 export async function saveNow(silent = false): Promise<boolean> {
   const s = documentStore.getState();
   if (s.txBase) s.commit('Edit');
