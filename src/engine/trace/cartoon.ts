@@ -564,16 +564,49 @@ export function colourName(hexColor: string): string {
 
 // ---------------------------------------------------------------- main
 
-export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): CartoonResult {
+/**
+ * Fills thin paper gaps that are closed in by ink (the white strip inside a
+ * "double" line, where a picture draws each line as two thin edges), so the
+ * pair thins to one centre line. `gap` is the widest strip to fill, in px.
+ */
+export function joinDoubleLines(ink: Uint8Array, W: number, H: number, gap: number): void {
+  if (gap <= 0) return;
+  const N = W * H;
+  const paper = new Uint8Array(N);
+  for (let p = 0; p < N; p++) paper[p] = ink[p] ? 0 : 1;
+  const d = distanceInside(paper, W, H);
+  const cc = components(paper, W, H, false, (v) => v === 1);
+  const widest = new Float32Array(cc.sizes.length);
+  const border = new Uint8Array(cc.sizes.length);
+  for (let p = 0; p < N; p++) {
+    const c = cc.label[p];
+    if (c < 0) continue;
+    if (d[p] > widest[c]) widest[c] = d[p];
+    const x = p % W;
+    if (x === 0 || x === W - 1 || p < W || p >= N - W) border[c] = 1;
+  }
+  // A strip `gap` px wide is at most about gap / 2 px from the ink on both sides.
+  const limit = gap / 2 + 0.5;
+  for (let p = 0; p < N; p++) {
+    const c = cc.label[p];
+    if (c >= 0 && !border[c] && widest[c] <= limit) ink[p] = 1;
+  }
+}
+
+/**
+ * Ink → centre-line strokes. Solid areas far thicker than a line (pupils, a
+ * black nose) are returned as a mask instead, to become filled shapes.
+ */
+function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: Placement, onProgress?: (f: number) => void) {
   const { width: W, height: H } = img;
   const N = W * H;
   const noise = Math.max(4, o.noise);
-  // 1. Ink, without tiny dark specks.
-  const ink = inkMask(img, Math.max(20, Math.min(230, o.threshold)));
+  // Without tiny specks.
   {
     const cc = components(ink, W, H, true, (v) => v === 1);
     for (let p = 0; p < N; p++) if (ink[p] && cc.sizes[cc.label[p]] < noise) ink[p] = 0;
   }
+  joinDoubleLines(ink, W, H, o.joinGap ?? 0);
   const dist = distanceInside(ink, W, H);
   onProgress?.(0.1);
   // 2. Typical half width of a line (median distance on the skeleton).
@@ -654,6 +687,42 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
     if (!closed) anchors = fitOpen(smoothOpen(pts, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, place);
     if (anchors!.length >= 2) lines.push({ anchors: anchors!, closed, width, color: toHex(inkColor) });
   }
+  return { lines, blob, half, inkColor };
+}
+
+/** Line art: every dark (or, inverted, light) line becomes ONE stroke along its middle; solid areas become filled shapes. */
+export function traceLineArt(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): CartoonResult {
+  const { width: W, height: H } = img;
+  const N = W * H;
+  const t = Math.max(1, Math.min(254, o.threshold));
+  const ink = new Uint8Array(N);
+  for (let p = 0; p < N; p++) {
+    const [r, g, b] = rgb(img.data, p);
+    const l = 0.299 * r + 0.587 * g + 0.114 * b;
+    ink[p] = (o.invert ? l > t : l < t) ? 1 : 0;
+  }
+  const { lines, blob, half, inkColor } = centreLines(img, ink, o, place, onProgress);
+  const fills: { shape: TracedShape; area: number }[] = [];
+  const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
+  for (const loop of contours(blob, W, H)) {
+    const area = signedArea(loop);
+    if (area < Math.max(4, o.noise, half * half * 4)) continue;
+    const outer = fitLoop(smoothClosed(loop, iterations), o, place);
+    if (outer.length >= 2) fills.push({ shape: { outer, holes: [], color: toHex(inkColor), level: 0 }, area });
+  }
+  fills.sort((a, b) => b.area - a.area);
+  onProgress?.(1);
+  return { lines, fills: fills.map((f) => f.shape) };
+}
+
+export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): CartoonResult {
+  const { width: W, height: H } = img;
+  const N = W * H;
+  const noise = Math.max(4, o.noise);
+  // 1–4. Ink → centre lines (and solid dark areas).
+  const ink = inkMask(img, Math.max(20, Math.min(230, o.threshold)));
+  const { lines, blob, half } = centreLines(img, ink, o, place, onProgress);
+  const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   onProgress?.(0.55);
 
   // 5. Colour areas between the lines.

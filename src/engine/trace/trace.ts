@@ -38,9 +38,13 @@ export interface TraceOptions {
   detail: number;
   /** Corner angle in degrees; sharper turns become corner nodes. */
   cornerAngle: number;
+  /** Cartoon / line art: fill paper strips up to this many px wide between two ink edges, so a double line becomes one. 0 = off. */
+  joinGap?: number;
+  /** Line art: true (default) = one stroke along the middle of each line; false = filled shapes with an edge on both sides. */
+  centerline?: boolean;
 }
 
-export const DEFAULT_TRACE: TraceOptions = { mode: 'cartoon', colors: 12, threshold: 90, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70 };
+export const DEFAULT_TRACE: TraceOptions = { mode: 'cartoon', colors: 12, threshold: 90, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70, joinGap: 0, centerline: true };
 
 export interface TraceImage {
   data: Uint8ClampedArray;

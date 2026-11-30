@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colourName, traceCartoon } from './cartoon';
+import { colourName, traceCartoon, traceLineArt } from './cartoon';
 import { DEFAULT_TRACE, type TraceImage } from './trace';
 import { smartOrder } from '../animation/drawAnim';
 
@@ -46,6 +46,41 @@ describe('traceCartoon', () => {
     expect(colourName(f.color)).toBe('Red');
     const radii = f.outer.map((a) => Math.hypot(a.x - 80, a.y - 70));
     for (const rad of radii) expect(rad).toBeGreaterThan(40);
+  });
+});
+
+/** Black rings on white: `edges` gives each ring as two thin edges with a white strip between (a "double line"). */
+function rings(edges: boolean): TraceImage {
+  const W = 160;
+  const H = 160;
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const d = Math.hypot(x - 80, y - 80);
+      const ink = edges ? (d >= 40 && d < 42) || (d >= 45 && d < 47) : d >= 40 && d < 46;
+      const c = ink ? 10 : 255;
+      data.set([c, c, c, 255], (y * W + x) * 4);
+    }
+  return { data, width: W, height: H };
+}
+
+describe('traceLineArt', () => {
+  it('turns a black ring into ONE line along its middle, not two edges', () => {
+    const r = traceLineArt(rings(false), { ...DEFAULT_TRACE, mode: 'shapes', threshold: 128 });
+    expect(r.lines).toHaveLength(1);
+    expect(r.fills).toHaveLength(0);
+    const radii = r.lines[0].anchors.map((a) => Math.hypot(a.x - 80, a.y - 80));
+    for (const rad of radii) expect(Math.abs(rad - 43)).toBeLessThan(2.5);
+  });
+
+  it('joins a double line into one when asked', () => {
+    const o = { ...DEFAULT_TRACE, mode: 'shapes' as const, threshold: 128 };
+    expect(traceLineArt(rings(true), o).lines).toHaveLength(2);
+    const joined = traceLineArt(rings(true), { ...o, joinGap: 6 }).lines;
+    expect(joined).toHaveLength(1);
+    expect(joined[0].closed).toBe(true);
+    // Along the middle of the pair (radius 40–47), not on one of the edges.
+    for (const a of joined[0].anchors) expect(Math.abs(Math.hypot(a.x - 80, a.y - 80) - 43.5)).toBeLessThan(3.5);
   });
 });
 

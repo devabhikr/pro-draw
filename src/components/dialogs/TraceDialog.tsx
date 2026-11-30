@@ -31,7 +31,7 @@ const shapeData = (s: TracedShape) =>
 const MODES: { mode: TraceOptions["mode"]; label: string; title: string; patch: Partial<TraceOptions> }[] = [
   { mode: "cartoon", label: "Cartoon", title: "Black outlines become smooth lines, areas become colours. Best for clean cartoons and colouring pages.", patch: { threshold: 90, colors: 12 } },
   { mode: "colors", label: "Colours", title: "One shape per colour area: for pictures without outlines", patch: { colors: 8 } },
-  { mode: "shapes", label: "Line art", title: "Dark areas become shapes", patch: { threshold: 128 } },
+  { mode: "shapes", label: "Line art", title: "Each dark line becomes one line along its middle", patch: { threshold: 128 } },
   { mode: "edges", label: "Edges", title: "Edges of the picture", patch: { threshold: 40, levels: 1 } },
 ];
 
@@ -50,6 +50,10 @@ export function TraceDialog() {
   const shapes = result?.fills ?? null;
   const lines = result?.lines ?? [];
   const cartoon = opts.mode === "cartoon";
+  /** Cartoon and line art (one line mode) give centre-line strokes. */
+  const lineMode = cartoon || (opts.mode === "shapes" && opts.centerline !== false);
+  /** 0 = each line as thick as in the picture. */
+  const [lineWidth, setLineWidth] = useState(0);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -100,10 +104,12 @@ export function TraceDialog() {
 
   const create = () => {
     if (!result || !count || !layerId) return;
-    if (cartoon) {
-      addCartoonTrace(layerId, result, hideSource, animate ? (d, ids) => cmd.withCartoonAnim(d, ids.lines, ids.colours) : undefined);
+    if (lineMode) {
+      addCartoonTrace(layerId, result, hideSource, animate ? (d, ids) => cmd.withCartoonAnim(d, ids.lines, ids.colours) : undefined, lineWidth);
       toast(
-        `Created ${lines.length} lines and ${shapes?.length ?? 0} colour shapes on two layers (Lines on top, Colours below).${animate ? " Press Play: lines draw first, then the colours." : ""}`,
+        shapes?.length
+          ? `Created ${lines.length} lines and ${shapes.length} colour shapes on two layers (Lines on top, Colours below).${animate ? " Press Play: lines draw first, then the colours." : ""}`
+          : `Created ${lines.length} lines on a Lines layer.${animate ? " Press Play to watch them draw." : ""} Change "Line thickness" in the right panel any time.`,
         "success",
       );
       closeDialog();
@@ -158,21 +164,21 @@ export function TraceDialog() {
                   height={view.h}
                   fill="#fff"
                 />
-                {cartoon && shapes?.map((s, i) => (
+                {lineMode && shapes?.map((s, i) => (
                   <path key={i} d={shapeData(s)} fill={s.color} />
                 ))}
-                {cartoon && lines.map((l, i) => (
+                {lineMode && lines.map((l, i) => (
                   <path
                     key={`l${i}`}
                     d={toSvgPathData({ anchors: l.anchors, closed: l.closed })}
                     fill="none"
                     stroke={l.color}
-                    strokeWidth={l.width}
+                    strokeWidth={lineWidth > 0 ? lineWidth : l.width}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                   />
                 ))}
-                {!cartoon && shapes?.map((s, i) => (
+                {!lineMode && shapes?.map((s, i) => (
                   <path
                     key={i}
                     d={shapeData(s)}
@@ -201,7 +207,7 @@ export function TraceDialog() {
                 ? "Tracing…"
                 : error
                   ? ""
-                  : cartoon
+                  : lineMode
                     ? `${lines.length} lines · ${shapes?.length ?? 0} colours · ${nodes} nodes`
                     : `${shapes?.length ?? 0} shapes · ${nodes} nodes`}
             </div>
@@ -220,6 +226,40 @@ export function TraceDialog() {
                 </button>
               ))}
             </div>
+            {opts.mode === "shapes" && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={opts.centerline !== false}
+                  onChange={(e) => set({ centerline: e.target.checked })}
+                />{" "}
+                One line (along the middle, not two edges)
+              </label>
+            )}
+            {opts.mode === "colors" && (
+              <p className="note">Black lines become two thin edges in this mode. For one line, use Cartoon or Line art.</p>
+            )}
+            {lineMode && (
+              <Slider
+                label={lineWidth > 0 ? "Line thickness" : "Line thickness (as in picture)"}
+                suffix={lineWidth > 0 ? " px" : ""}
+                min={0}
+                max={40}
+                step={0.5}
+                value={lineWidth}
+                onChange={setLineWidth}
+              />
+            )}
+            {lineMode && (
+              <Slider
+                label="Join double lines"
+                suffix=" px"
+                min={0}
+                max={16}
+                value={opts.joinGap ?? 0}
+                onChange={(v) => set({ joinGap: v })}
+              />
+            )}
             {cartoon && (
               <p className="note">Lines go on a Lines layer and colours on a Colours layer below it. The lines draw first, then each area is coloured in.</p>
             )}
@@ -249,7 +289,7 @@ export function TraceDialog() {
                 onChange={(v) => set({ threshold: v })}
               />
             )}
-            {opts.mode === "shapes" && (
+            {opts.mode === "shapes" && !lineMode && (
               <Slider
                 label="Grey levels"
                 min={1}
@@ -300,7 +340,7 @@ export function TraceDialog() {
                 Invert (trace light areas)
               </label>
             )}
-            {!cartoon && (<>
+            {!lineMode && (<>
             <Select
               label="Colour"
               value={out.colorMode}
