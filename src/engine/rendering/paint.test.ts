@@ -9,6 +9,10 @@ describe('texture and picture fills', () => {
       expect(m).toContain('fill="#ff0000"');
       expect(m).toContain('feTurbulence');
     }
+    // Glitter adds bright sparkles over the grain.
+    const g = gradientMarkup({ kind: 'texture', texture: 'glitter', color: '#3fa9f5', scale: 1, strength: 1 }, 'p4');
+    expect((g.match(/<circle/g) ?? []).length).toBeGreaterThan(50);
+    expect(g).toContain('fill="#ffffff"');
     // Strength 0 leaves the plain colour.
     expect(gradientMarkup({ kind: 'texture', texture: 'paper', color: '#00ff00', scale: 1, strength: 0 }, 'p2')).not.toContain('feTurbulence');
   });

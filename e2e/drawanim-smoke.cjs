@@ -42,7 +42,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
     return l.drawAnim;
   });
   const setT = async (t) => { await page.evaluate((t) => window.prodraw.animationStore.getState().setTime(t), t); await page.waitForTimeout(60); };
-  const frame = () => page.evaluate(() => { const s = document.querySelector('svg[data-draw-anim]'); return s ? { html: s.innerHTML.length, dash: (s.innerHTML.match(/stroke-dasharray/g) || []).length, clip: (s.innerHTML.match(/clip-path="url/g) || []).length, fills: (s.innerHTML.match(/fill="#(?!none)[0-9a-f]{6}"/g) || []).length, pencil: s.innerHTML.includes('#ffb627'), brush: s.innerHTML.includes('#8b5a2b'), palette: s.innerHTML.includes('class="palette"') } : null; });
+  const frame = () => page.evaluate(() => { const s = document.querySelector('svg[data-draw-anim]'); const tools = document.querySelector('svg[data-draw-tools]')?.innerHTML ?? ''; return s ? { html: s.innerHTML.length, dash: (s.innerHTML.match(/stroke-dasharray/g) || []).length, clip: (s.innerHTML.match(/clip-path="url/g) || []).length, fills: (s.innerHTML.match(/fill="#(?!none)[0-9a-f]{6}"/g) || []).length, pencil: tools.includes('#ffb627'), brush: tools.includes('#8b5a2b'), palette: s.innerHTML.includes('class="palette"') } : null; });
   await setT(0.01); let f = await frame(); console.log('t=0', f); assert.ok(f && f.fills === 0);
   await setT(sched.startAt + 0.2); f = await frame(); console.log('drawing first', f); assert.equal(f.dash, 1); assert.ok(f.pencil);
   await page.screenshot({ path: 'e2e/drawanim-lines.png' });

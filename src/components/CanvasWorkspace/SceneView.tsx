@@ -12,7 +12,7 @@ import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
 import { gradientMarkup, objectMarkup, paintRef, paintServerId } from '@/engine/rendering/paint';
-import { drawLayerMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
 
 /** Shown state and opacity of a layer, including its group's. */
@@ -164,9 +164,20 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
       preserveAspectRatio="none"
       overflow="visible"
       style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
-      dangerouslySetInnerHTML={{ __html: drawLayerMarkup(doc, layer, time, objectMarkup) }}
+      dangerouslySetInnerHTML={{ __html: drawLayerMarkup(doc, layer, time, objectMarkup, false) }}
     />
   );
+}
+
+/** Pens, brushes and hands of the draw & colour animations, above all layers. */
+function DrawToolsOverlay({ width, height }: { width: number; height: number }) {
+  const doc = useDocument((s) => s.doc);
+  const time = useAnimation((s) => s.time);
+  const animating = useAnimation((s) => s.playing || s.time > 0);
+  if (!animating) return null;
+  const markup = drawToolsMarkup(doc, time, objectMarkup, (l) => layerShown(doc, l));
+  if (!markup) return null;
+  return <svg className="layer-svg" data-draw-tools="" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" overflow="visible" style={{ pointerEvents: 'none' }} dangerouslySetInnerHTML={{ __html: markup }} />;
 }
 
 const LayerView = memo(function LayerView({ id, width, height }: { id: string; width: number; height: number }) {
@@ -202,6 +213,7 @@ export function SceneView() {
       {order.map((id) => (
         <LayerView key={id} id={id} width={width} height={height} />
       ))}
+      <DrawToolsOverlay width={width} height={height} />
     </>
   );
 }
