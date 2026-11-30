@@ -9,7 +9,7 @@ import { uiStore } from '@/stores/uiStore';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
 import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play, seek } from '@/engine/animation/playback';
-import { ColorField, IconButton, NumberField, Section, Select } from '../common/Fields';
+import { ColorField, IconButton, NumberField, Section, Select, Slider } from '../common/Fields';
 import * as cmd from '@/app/commands';
 
 const PRESETS: { value: DrawOrderPreset | 'custom'; label: string }[] = [
@@ -109,6 +109,20 @@ function afterOptions(doc: ProjectDocument, self: Id) {
   return [{ value: '', label: 'Nothing (use Start at)' }, ...doc.layerOrder.filter((id) => id !== self && hasDrawAnim(doc.layers[id])).map((id) => ({ value: id, label: doc.layers[id].name }))];
 }
 
+/** One slider for the thickness of every line on the layer (the traced lines), also after tracing. */
+function LineThickness({ doc, layerId }: { doc: ProjectDocument; layerId: Id }) {
+  const ids = cmd.lineObjectIds(doc, layerId);
+  if (!ids.length) return null;
+  const widths = ids.map((id) => (doc.objects[id] as SceneObject).stroke.width).sort((a, b) => a - b);
+  const mid = widths[Math.floor(widths.length / 2)];
+  const mixed = widths[0] !== widths[widths.length - 1];
+  return (
+    <div className="line-thickness" title="Makes every line on this layer this thick">
+      <Slider label={mixed ? 'Line thickness (mixed)' : 'Line thickness'} suffix=" px" min={0.5} max={40} step={0.5} value={Math.round(mid * 2) / 2} onChange={(v) => cmd.setLayerLineWidth(layerId, v)} />
+    </div>
+  );
+}
+
 export function DrawAnimLayerSection() {
   const layerId = useSelection((s) => s.activeLayerId);
   const layer = useDocument((s) => s.doc.layers[layerId]);
@@ -118,6 +132,7 @@ export function DrawAnimLayerSection() {
     return (
       <Section id="draw-anim" title="Draw & colour animation">
         <p className="note">The lines of every shape on this layer draw themselves, then each shape is coloured in. Ideal for traced pictures.</p>
+        <LineThickness doc={doc} layerId={layer.id} />
         <button type="button" className="btn primary small" disabled={!layer.objectIds.length} onClick={() => cmd.enableDrawAnim(layer.id)}>
           Animate drawing
         </button>
@@ -143,6 +158,7 @@ export function DrawAnimLayerSection() {
           {drawOrder(doc, layer).length} shapes · {fmt(total)}
         </span>
       </div>
+      <LineThickness doc={doc} layerId={layer.id} />
       <Select label="Order" value={a.orderPreset} options={PRESETS} onChange={(v) => v !== 'custom' && set({ orderPreset: v })} title="Which shapes are drawn first. Pick one, then fine-tune below." />
       <OrderList doc={doc} layer={layer} />
       <label className="check">

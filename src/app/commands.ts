@@ -665,6 +665,22 @@ export function removeDrawAnim(layerId: Id) {
   apply('Remove drawing animation', (x) => updateLayer(x, layerId, { drawAnim: undefined }));
 }
 
+/** Line-only shapes (a stroke and no fill) on a layer: the traced lines. */
+export function lineObjectIds(d: ProjectDocument, layerId: Id): Id[] {
+  const l = d.layers[layerId];
+  if (!l) return [];
+  return l.objectIds.filter((id) => {
+    const o = d.objects[id] as SceneObject | undefined;
+    return !!o && 'stroke' in o && o.stroke.paint.kind !== 'none' && (!('fill' in o) || o.fill.kind === 'none');
+  });
+}
+
+/** Sets the thickness of every line on a layer at once (coalesced while dragging). */
+export function setLayerLineWidth(layerId: Id, width: number) {
+  const w = Math.max(0.5, Math.min(100, width));
+  liveEdit('Line thickness', (x) => updateObjects(x, lineObjectIds(x, layerId), (o) => ({ ...o, stroke: { ...o.stroke, width: w } })));
+}
+
 /** Changes draw & colour settings (coalesced while dragging). Choosing an order preset re-sorts the shapes. */
 export function setDrawAnim(layerId: Id, patch: Partial<DrawAnimation>) {
   liveEdit('Drawing animation', (x) => {

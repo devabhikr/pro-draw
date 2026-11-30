@@ -157,9 +157,10 @@ export interface CartoonLayers {
 /**
  * Adds a cartoon trace the way a person would build it: a "Colours" layer of
  * fill-only shapes and a "Lines" layer of open strokes above it (one undo step).
- * `finish` can add the draw & colour animation in the same step.
+ * `finish` can add the draw & colour animation in the same step. `lineWidth` > 0 gives every
+ * line that thickness (px); 0 keeps each line as thick as it is in the picture.
  */
-export function addCartoonTrace(sourceId: Id, result: TraceResult, hideSource: boolean, finish?: (d: ProjectDocument, layers: CartoonLayers) => ProjectDocument): CartoonLayers {
+export function addCartoonTrace(sourceId: Id, result: TraceResult, hideSource: boolean, finish?: (d: ProjectDocument, layers: CartoonLayers) => ProjectDocument, lineWidth = 0): CartoonLayers {
   const doc = documentStore.getState().doc;
   const src = doc.layers[sourceId];
   const base = src?.name ?? 'image';
@@ -180,7 +181,7 @@ export function addCartoonTrace(sourceId: Id, result: TraceResult, hideSource: b
         createPathObject(
           { anchors: l.anchors, closed: l.closed },
           lines.id,
-          { fill: { kind: 'none' }, stroke: { paint: { kind: 'solid', color: l.color }, width: +l.width.toFixed(2), cap: 'round', join: 'round', dash: null } },
+          { fill: { kind: 'none' }, stroke: { paint: { kind: 'solid', color: l.color }, width: lineWidth > 0 ? lineWidth : +l.width.toFixed(2), cap: 'round', join: 'round', dash: null } },
           `Line ${i + 1}`,
         ),
       )
