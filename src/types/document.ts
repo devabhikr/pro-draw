@@ -62,7 +62,7 @@ export type Paint =
   /** A picture inside the shape. `src` is a data URL (downscaled on import) so projects stay self-contained. */
   | { kind: 'image'; src: string; fit: 'cover' | 'contain' | 'tile'; scale: number; averageColor: string };
 
-export type TextureName = 'paper' | 'crayon' | 'canvas' | 'watercolor' | 'chalk';
+export type TextureName = 'paper' | 'crayon' | 'canvas' | 'watercolor' | 'chalk' | 'glitter';
 
 export type PatternName = 'dots' | 'stripes' | 'checks' | 'grid' | 'zigzag' | 'stars' | 'hearts' | 'waves';
 
@@ -179,8 +179,16 @@ export interface DrawAnimation {
   lineWidth: number;
   /** Keep that drawn line after the shape is coloured. */
   keepLines: boolean;
-  /** Show a small pencil tip at the drawing point (no hand). */
+  /** Show a pen at the drawing point while lines are drawn. */
   pencil: boolean;
+  /** Which pen draws the lines: a yellow pencil (default) or a marker pen. */
+  pen?: 'pencil' | 'marker';
+  /** A cartoon hand holds the pen and the paint brush. */
+  hand?: boolean;
+  /** Brush strokes: brush speed in px/s, so colour time follows the size of the shape (unset = fixed fillDuration). */
+  fillSpeed?: number;
+  /** Extra pause (s) before a new part of the picture: a shape that does not touch the one before it. */
+  partPause?: number;
   overrides: Record<Id, { draw?: number; fill?: number }>;
 }
 

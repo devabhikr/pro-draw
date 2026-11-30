@@ -46,7 +46,7 @@ export interface Interaction {
 /** How the Fill tool paints a tapped shape: flat colour, a texture, or a pattern. */
 export type FillFinish = 'plain' | TextureName | PatternName;
 
-const TEXTURES: readonly string[] = ['paper', 'crayon', 'canvas', 'watercolor', 'chalk'];
+const TEXTURES: readonly string[] = ['paper', 'crayon', 'canvas', 'watercolor', 'chalk', 'glitter'];
 
 /** Paint for a colour in the chosen finish (patterns draw the colour on white). */
 export function finishPaint(color: string, finish: FillFinish): Paint {

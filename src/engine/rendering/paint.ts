@@ -5,7 +5,7 @@ import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { geometryBounds, toSvgPathData } from '../paths/pathOps';
 import type { Rect } from '../bezier/cubic';
 import { peekSurface } from '../raster/surfaces';
-import { drawLayerMarkup, hasDrawAnim } from '../animation/drawAnim';
+import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '../animation/drawAnim';
 import { syncAnimated } from '../animation/keyframes';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
@@ -53,9 +53,55 @@ const TEXTURES: Record<TextureName, { label: string; freq: string; octaves: numb
   canvas: { label: 'Canvas', freq: '0.45', octaves: 2, type: 'fractalNoise', dark: 0.6, light: 0.3, tile: 120 },
   watercolor: { label: 'Watercolour', freq: '0.018', octaves: 4, type: 'fractalNoise', dark: 0.32, light: 0.6, tile: 400 },
   chalk: { label: 'Chalk', freq: '0.7', octaves: 2, type: 'turbulence', dark: 0.1, light: 1.4, tile: 160 },
+  // Fine grain plus sparkles (see glitterMarkup).
+  glitter: { label: 'Glitter', freq: '1.1', octaves: 1, type: 'fractalNoise', dark: 0.55, light: 0.45, tile: 120 },
 };
 export const TEXTURE_NAMES = Object.keys(TEXTURES) as TextureName[];
 export const textureLabel = (t: TextureName) => TEXTURES[t]?.label ?? t;
+
+/** Lighter version of a #rrggbb colour (t = 0 → same, 1 → white). */
+function lighten(hex: string, t: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return '#ffffff';
+  const n = parseInt(m[1], 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v + (255 - v) * t));
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * Glitter sparkles for one tile: many tiny bright dots (white and a light tint of
+ * the colour) and a few four-point twinkles. Fixed random seed, so every frame
+ * and every export looks the same.
+ */
+function glitterMarkup(color: string, size: number, k: number): string {
+  let h = 0x2f6b9d;
+  const rnd = () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+  const u = size / 120;
+  const tint = lighten(color, 0.55);
+  const f = (n: number) => +n.toFixed(2);
+  const out: string[] = [];
+  const dots = Math.round(90 * Math.min(1.5, k));
+  for (let i = 0; i < dots; i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const r = (0.35 + rnd() * rnd() * 1.4) * u;
+    const white = rnd() < 0.45;
+    out.push(`<circle cx="${f(x)}" cy="${f(y)}" r="${f(r)}" fill="${white ? '#ffffff' : tint}" fill-opacity="${f(0.45 + rnd() * 0.55)}"/>`);
+  }
+  for (let i = 0; i < Math.round(4 * Math.min(1.5, k)); i++) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const r = (2 + rnd() * 2.5) * u;
+    const w = r * 0.18;
+    out.push(`<path d="M${f(x)} ${f(y - r)}L${f(x + w)} ${f(y - w)}L${f(x + r)} ${f(y)}L${f(x + w)} ${f(y + w)}L${f(x)} ${f(y + r)}L${f(x - w)} ${f(y + w)}L${f(x - r)} ${f(y)}L${f(x - w)} ${f(y - w)}Z" fill="#ffffff" fill-opacity="0.9"/>`);
+  }
+  return out.join('');
+}
 
 function textureMarkup(p: Extract<Paint, { kind: 'texture' }>, id: string): string {
   const t = TEXTURES[p.texture] ?? TEXTURES.paper;
@@ -73,6 +119,7 @@ function textureMarkup(p: Extract<Paint, { kind: 'texture' }>, id: string): stri
     (t.light * k > 0 ? layer('l', [1, 1, 1], t.light * k * 0.5, true) : '') +
     // Canvas: a fine woven grid under the grain.
     (p.texture === 'canvas' ? `<path d="${Array.from({ length: Math.ceil(size / 4) }, (_, i) => `M0 ${i * 4 + 1}H${size}M${i * 4 + 1} 0V${size}`).join('')}" stroke="#000" stroke-opacity="${(0.09 * k).toFixed(3)}" stroke-width="1.4"/>` : '') +
+    (p.texture === 'glitter' && k > 0 ? glitterMarkup(p.color, size, k) : '') +
     `</pattern>`
   );
 }
@@ -167,7 +214,7 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
     }
     if (l.type !== 'vector') continue;
     parts.push(`<g id="${esc(l.id)}" data-name="${esc(l.name)}"${alpha < 1 ? ` opacity="${alpha}"` : ''}>`);
-    if (opts.time !== undefined && hasDrawAnim(l)) parts.push(drawLayerMarkup(doc, l, opts.time, objectMarkup));
+    if (opts.time !== undefined && hasDrawAnim(l)) parts.push(drawLayerMarkup(doc, l, opts.time, objectMarkup, false));
     else
       for (const oid of l.objectIds) {
         const o = doc.objects[oid];
@@ -175,6 +222,8 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
       }
     parts.push('</g>');
   }
+  // Pens, brushes and hands go above every layer.
+  if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, objectMarkup, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
   parts.push('</svg>');
   return parts.join('');
 }

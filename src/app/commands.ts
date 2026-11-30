@@ -621,10 +621,25 @@ export function withDrawAnim(d: ProjectDocument, layerId: Id, preset: DrawOrderP
  * Animation for a cartoon trace: the Lines layer draws itself first (pencil, no palette),
  * then the Colours layer only colours in (brush and palette), starting when the lines are done.
  */
+/** New traced pictures: a hand holds the marker and the brush, like a drawing video. */
+const CARTOON_HAND = true;
+
+/** Turns the hand on or off for every draw & colour layer, so lines and colours match. */
+export function setHandForAll(hand: boolean) {
+  apply(hand ? 'Show hand' : 'Hide hand', (x) => {
+    let d = x;
+    for (const id of x.layerOrder) {
+      const l = x.layers[id];
+      if (hasDrawAnim(l)) d = updateLayer(d, id, { drawAnim: { ...l.drawAnim, hand } });
+    }
+    return d;
+  });
+}
+
 export function withCartoonAnim(d: ProjectDocument, lines: Id | null, colours: Id | null): ProjectDocument {
   let x = d;
-  if (lines) x = withDrawAnim(x, lines, 'smart', { palette: false, pencil: true, keepLines: true, minDraw: 0.3, gap: 0.1 });
-  if (colours) x = withDrawAnim(x, colours, 'smart', { colourOnly: true, startAfter: lines, startAt: lines ? 0.4 : 0.5, pencil: false, keepLines: false, palette: true, pickDuration: 0.6, fillDuration: 0.9, gap: 0.1 });
+  if (lines) x = withDrawAnim(x, lines, 'smart', { palette: false, pencil: true, pen: 'marker', hand: CARTOON_HAND, keepLines: true, drawSpeed: 380, minDraw: 0.4, gap: 0.25, partPause: 0.7 });
+  if (colours) x = withDrawAnim(x, colours, 'smart', { colourOnly: true, hand: CARTOON_HAND, fillSpeed: 700, partPause: 0.3, startAfter: lines, startAt: lines ? 0.4 : 0.5, pencil: false, keepLines: false, palette: true, pickDuration: 0.9, fillDuration: 0.9, gap: 0.15 });
   return x;
 }
 

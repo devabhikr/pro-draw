@@ -220,6 +220,8 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   const ov = a.overrides[o.id]?.fill;
   if (ov !== undefined) return Math.max(0, ov);
   if (!a.colourBackgroundShapes && fillMatchesBackground(o, background)) return 0;
+  // Brush at a steady speed: big shapes take longer, like painting by hand.
+  if (a.fillSpeed && a.fillStyle === 'brush') return Math.min(20, Math.max(0.6, scribbleFor(o).length / Math.max(20, a.fillSpeed)));
   return Math.max(0, a.fillDuration);
 }
 
@@ -250,23 +252,39 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const pick = a.palette ? Math.max(0, a.pickDuration ?? 0.7) : 0;
   let t = after + Math.max(0, a.startAt);
   const items: DrawItem[] = [];
+  // A new part of the picture (not touching the shape before) gets an extra pause, like "now the roof".
+  const partPause = Math.max(0, a.partPause ?? 0);
+  const near = Math.max(4, doc.canvas.width * 0.006);
+  const touches = (x: Id, y: Id) => {
+    const p = worldBounds(doc.objects[x]);
+    const q = worldBounds(doc.objects[y]);
+    return p.minX - near <= q.maxX && q.minX - near <= p.maxX && p.minY - near <= q.maxY && q.minY - near <= p.maxY;
+  };
+  const pauseBefore = (prev: Id | undefined, id: Id) => (partPause > 0 && prev && !touches(prev, id) ? partPause : 0);
   if (a.sequence === 'shape-by-shape') {
-    for (const id of ids) {
+    ids.forEach((id, i) => {
+      t += i ? pauseBefore(ids[i - 1], id) : 0;
       const o = doc.objects[id];
       const dd = drawDuration(o, a);
       const fd = fillDuration(o, a, bg);
       const pk = fd > 0 ? pick : 0;
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd });
       t += dd + pk + fd + gap;
-    }
+    });
   } else {
-    for (const id of ids) {
+    ids.forEach((id, i) => {
+      if (!a.colourOnly && i) t += pauseBefore(ids[i - 1], id);
       const dd = drawDuration(doc.objects[id], a);
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
       if (!a.colourOnly) t += dd + gap;
-    }
+    });
+    let prevFilled: Id | undefined;
     for (const it of items) {
       const fd = fillDuration(doc.objects[it.objectId], a, bg);
+      if (fd > 0) {
+        t += pauseBefore(prevFilled, it.objectId);
+        prevFilled = it.objectId;
+      }
       const pk = fd > 0 ? pick : 0;
       it.pickStart = t;
       it.fillStart = t + pk;
@@ -302,12 +320,14 @@ export function frameOf(item: DrawItem, t: number) {
   return { draw, fill };
 }
 
+/** A yellow pencil along +x with the tip at 0,0. */
+const PENCIL_BODY = `<path d="M0 0 L18 -8 L18 8 Z" fill="#f2c79a"/><path d="M0 0 L6 -2.7 L6 2.7 Z" fill="#2b2b2b"/>
+<rect x="18" y="-8" width="62" height="16" fill="#ffb627"/><rect x="18" y="-8" width="62" height="5" fill="#ffd166"/>
+<rect x="80" y="-8" width="8" height="16" fill="#c0c0c8"/><rect x="88" y="-8" width="12" height="16" rx="3" fill="#ff7a9a"/>`;
+
 const PENCIL = (p: Vec2, size: number) =>
   // A plain pencil (no hand): tip on the drawing point, leaning up and to the right.
-  `<g transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(-40) scale(${(size / 100).toFixed(4)})" pointer-events="none">
-<path d="M0 0 L18 -8 L18 8 Z" fill="#f2c79a"/><path d="M0 0 L6 -2.7 L6 2.7 Z" fill="#2b2b2b"/>
-<rect x="18" y="-8" width="62" height="16" fill="#ffb627"/><rect x="18" y="-8" width="62" height="5" fill="#ffd166"/>
-<rect x="80" y="-8" width="8" height="16" fill="#c0c0c8"/><rect x="88" y="-8" width="12" height="16" rx="3" fill="#ff7a9a"/></g>`;
+  `<g transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(-40) scale(${(size / 100).toFixed(4)})" pointer-events="none">${PENCIL_BODY}</g>`;
 
 const BRUSH = (p: Vec2, size: number, paint: string | null) =>
   // A paintbrush (no hand): bristle tip on the point, handle up and to the right. The tip shows the picked colour.
@@ -315,6 +335,62 @@ const BRUSH = (p: Vec2, size: number, paint: string | null) =>
 <path d="M0 0 C4 -7 12 -9 22 -7 L22 7 C12 9 4 7 0 0 Z" fill="${paint ?? '#efe6d6'}" stroke="#00000033" stroke-width="1"/>
 <rect x="22" y="-7" width="12" height="14" rx="1.5" fill="#b9bcc6"/><rect x="22" y="-7" width="12" height="4" fill="#d9dce4"/>
 <path d="M34 -5 L100 -3.5 Q104 0 100 3.5 L34 5 Z" fill="#8b5a2b"/><path d="M34 -5 L100 -3.5 L100 -1 L34 -2 Z" fill="#a87442"/></g>`;
+
+const SKIN = '#f1c29c';
+const SKIN_EDGE = '#d99f77';
+const SKIN_SHADE = '#e7b089';
+const SHINE = '#f7ddc8';
+
+/**
+ * A cartoon hand holding a pen or brush that lies along +x with its tip at 0,0:
+ * index finger on top, thumb under it, curled fingers and the arm going down
+ * and to the right, out of the picture.
+ */
+const HAND = `<path d="M62 56 C92 150 116 300 130 460 L150 1400 L330 1400 L250 460 C230 300 180 130 126 26 Z" fill="${SKIN}" stroke="${SKIN_EDGE}" stroke-width="1.5"/>
+<path d="M62 56 C92 150 116 300 130 460 L150 1400 L185 1400 L160 460 C150 300 120 150 82 52 Z" fill="${SKIN_SHADE}"/>
+<ellipse cx="94" cy="34" rx="46" ry="34" transform="rotate(40 94 34)" fill="${SKIN}" stroke="${SKIN_EDGE}" stroke-width="1.5"/>
+<path d="M46 22 C36 30 38 42 50 44 C62 46 70 38 68 30" fill="${SKIN}" stroke="${SKIN_EDGE}" stroke-width="1.5"/>
+<path d="M58 38 C52 50 58 60 70 60 C82 60 86 52 82 44" fill="${SKIN}" stroke="${SKIN_EDGE}" stroke-width="1.5"/>
+<path d="M20 7 C20 13 26 15 34 14 L80 14 L84 2 L36 3 C28 3 20 3 20 7 Z" fill="${SKIN}" stroke="${SKIN_EDGE}" stroke-width="1.5"/>
+<path d="M23 6 C23 9 26 10 30 10" fill="none" stroke="${SHINE}" stroke-width="2.5" stroke-linecap="round"/>
+<path d="M28 -9 C28 -15 36 -17 48 -15 L82 -8 L84 4 L46 -2 C34 -2 28 -5 28 -9 Z" fill="${SKIN}" stroke="${SKIN_EDGE}" stroke-width="1.5"/>
+<path d="M31 -10 C32 -13 35 -14 39 -14" fill="none" stroke="${SHINE}" stroke-width="2.5" stroke-linecap="round"/>`;
+
+/** A grey marker pen with a black felt tip, along +x with the tip at 0,0. */
+const MARKER_BODY = `<path d="M0 0 L9 -4.5 L9 4.5 Z" fill="#1b1b1b"/><rect x="8" y="-6.5" width="10" height="13" rx="2" fill="#2a2a2a"/>
+<path d="M18 -8.5 L126 -9.5 Q136 -9.5 138 0 Q136 9.5 126 9.5 L18 8.5 Z" fill="#c9c6bf"/><path d="M18 -8.5 L126 -9.5 Q133 -9 136 -4 L18 -4 Z" fill="#dedbd4"/>
+<path d="M18 4 L136 4 Q133 9 126 9.5 L18 8.5 Z" fill="#aaa69d"/><rect x="104" y="-10" width="5" height="20" fill="#b3afa6"/>`;
+
+/** A paint brush along +x with the bristle tip at 0,0 (long handle, for the hand). */
+const LONG_BRUSH_BODY = (paint: string | null) =>
+  `<path d="M0 0 C4 -7 12 -9 22 -7 L22 7 C12 9 4 7 0 0 Z" fill="${paint ?? '#efe6d6'}" stroke="#00000033" stroke-width="1"/>
+<rect x="22" y="-7" width="14" height="14" rx="1.5" fill="#b9bcc6"/><rect x="22" y="-7" width="14" height="4" fill="#d9dce4"/>
+<path d="M36 -5 L170 -3 Q175 0 170 3 L36 5 Z" fill="#3b2a20"/><path d="M36 -5 L170 -3 L170 -1 L36 -2 Z" fill="#5a4336"/>
+<path d="M150 -3.4 L170 -3 Q175 0 170 3 L150 3.4 Z" fill="#e2a23b"/>`;
+
+const placed = (p: Vec2, angle: number, scale: number, body: string) =>
+  `<g transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${angle}) scale(${scale.toFixed(4)})" pointer-events="none">${body}</g>`;
+
+/** The pen at the drawing point, in the layer's style. */
+export function penMarkup(a: Pick<DrawAnimation, 'pen' | 'hand'>, p: Vec2, size: number): string {
+  const marker = a.pen === 'marker';
+  if (!a.hand) return marker ? placed(p, -30, size / 100, MARKER_BODY) : PENCIL(p, size);
+  const body = marker ? MARKER_BODY : `<g transform="scale(1.4)">${PENCIL_BODY}</g>`;
+  return placed(p, -25, (size / 100) * 1.7, body + HAND);
+}
+
+/** The paint brush at the painting point, in the layer's style. */
+export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: number, paint: string | null, tipWidth?: number): string {
+  if (!a.hand) return BRUSH(p, size, paint);
+  const s = (size / 100) * 1.7;
+  // The bristles are as wide as the paint they leave, so colour shows only where the brush has been.
+  const k = tipWidth ? Math.max(s * 0.8, tipWidth / 15) : s;
+  const ang = -35;
+  const rad = (ang * Math.PI) / 180;
+  const at = { x: p.x + Math.cos(rad) * 22 * k, y: p.y + Math.sin(rad) * 22 * k };
+  const tip = `<path d="M0 0 C2 -8 10 -9 22 -7.5 L22 7.5 C10 9 2 8 0 0 Z" fill="${paint ?? '#efe6d6'}" stroke="#00000033" stroke-width="1"/>`;
+  return placed(p, ang, k, tip) + placed(at, ang, s, `<g transform="translate(-22 0)">${LONG_BRUSH_BODY(paint).replace(/^<path[^>]*\/>/, '')}</g><g transform="translate(-2 0)">${HAND}</g>`);
+}
 
 /** Brush path that paints a shape like a person would (world coordinates) and the brush width. */
 interface Scribble extends Ring {
@@ -390,7 +466,7 @@ export function scribbleFor(o: PathObject): Scribble {
     const vMax = Math.max(...poly.map((p) => p.v));
     const thick = vMax - vMin;
     const band = Math.max(5, Math.min(26, thick / 7));
-    width = band * 1.4;
+    width = band * 1.7;
     const toWorld = (u: number, v: number) => ({ x: cx + u * ux - v * uy, y: cy + u * uy + v * ux });
     // 1. Around the edge, just inside the line.
     const inset = band * 0.45;
@@ -504,7 +580,39 @@ const ease = (f: number) => (f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2);
  * stacking order; `objectMarkup` renders a (possibly modified) shape.
  * The pencil, palette and brush are drawn on top.
  */
-export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, t: number, objectMarkup: (o: PathObject, extra?: string) => string): string {
+type ObjectMarkup = (o: PathObject, extra?: string) => string;
+
+/** Last frame per layer, so the shapes and the pen/brush on top share one computation. */
+const frameCache = new WeakMap<Layer, { doc: ProjectDocument; t: number; body: string; tool: string }>();
+
+/**
+ * Markup of a draw & colour layer at time t. `withTool` false leaves out the
+ * pen, brush and hand: they are drawn above all layers with drawToolsMarkup.
+ */
+export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, t: number, objectMarkup: ObjectMarkup, withTool = true): string {
+  const f = layerFrame(doc, layer, t, objectMarkup);
+  return withTool ? f.body + f.tool : f.body;
+}
+
+/** The pens, brushes and hands of all shown draw & colour layers at time t, to draw on top of everything. */
+export function drawToolsMarkup(doc: ProjectDocument, t: number, objectMarkup: ObjectMarkup, shown: (l: Layer) => boolean): string {
+  let out = '';
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (hasDrawAnim(l) && shown(l)) out += layerFrame(doc, l, t, objectMarkup).tool;
+  }
+  return out;
+}
+
+function layerFrame(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, t: number, objectMarkup: ObjectMarkup): { body: string; tool: string } {
+  const hit = frameCache.get(layer);
+  if (hit && hit.doc === doc && hit.t === t) return hit;
+  const res = { doc, t, ...layerFrameUncached(doc, layer, t, objectMarkup) };
+  frameCache.set(layer, res);
+  return res;
+}
+
+function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, t: number, objectMarkup: ObjectMarkup): { body: string; tool: string } {
   const a = layer.drawAnim;
   const { items } = drawSchedule(doc, layer);
   const byId = new Map(items.map((i) => [i.objectId, i]));
@@ -555,7 +663,7 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
         const sc = scribbleFor(o);
         const stroke = `<path d="${sc.d}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="${fill.toFixed(5)} 2"/>`;
         parts.push(masked(objectMarkup(fillOnly), stroke, 'paint'));
-        tool = BRUSH(pointAlong(sc, fill), toolSize, fillColor(o));
+        tool = brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width);
       } else {
         const b = geometryBounds(o.geometry);
         const pad = 2;
@@ -591,7 +699,27 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
       const f = Math.min(1, remaining / (r.length || 1));
       remaining -= r.length;
       parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" ${strokeAttrs} pathLength="1" stroke-dasharray="${f.toFixed(5)} 2"/>`);
-      if (f < 1 && a.pencil) tool = PENCIL(pointAlong(r, f), toolSize);
+      if (f < 1 && a.pencil) tool = penMarkup(a, pointAlong(r, f), toolSize);
+    }
+  }
+
+  // Between two lines the pen lifts and moves to where the next line starts, instead of vanishing.
+  if (!tool && a.pencil && !a.colourOnly) {
+    const seq = items.filter((i) => i.drawEnd > i.drawStart).sort((x, y) => x.drawStart - y.drawStart);
+    for (let i = 1; i < seq.length; i++) {
+      const prev = seq[i - 1];
+      const next = seq[i];
+      if (t < prev.drawEnd || t >= next.drawStart) continue;
+      const pr = objectRings(doc.objects[prev.objectId]);
+      const nr = objectRings(doc.objects[next.objectId]);
+      if (!pr.length || !nr.length) break;
+      const from = pointAlong(pr[pr.length - 1], 1);
+      const to = pointAlong(nr[0], 0);
+      const f = ease(clamp01((t - prev.drawEnd) / (next.drawStart - prev.drawEnd)));
+      // A small lift in the middle of the move.
+      const p = lerp(from, to, f);
+      tool = penMarkup(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, toolSize);
+      break;
     }
   }
 
@@ -628,12 +756,12 @@ export function drawLayerMarkup(doc: ProjectDocument, layer: Layer & { drawAnim:
             p = lerp(dipAt, to, ease((f - 0.6) / 0.4));
             paint = curColor;
           }
-          tool = BRUSH(p, toolSize, paint);
+          tool = brushMarkup(a, p, toolSize, paint);
         }
       }
     }
   }
-  return parts.join('') + tool;
+  return { body: parts.join(''), tool };
 }
 
 function centerOf(o: PathObject): Vec2 {

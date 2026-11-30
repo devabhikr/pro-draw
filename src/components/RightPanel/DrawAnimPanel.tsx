@@ -194,6 +194,12 @@ export function DrawAnimLayerSection() {
         <NumberField label="Colour" value={a.fillDuration} min={0} max={20} step={0.1} precision={1} suffix="s" onChange={(v) => set({ fillDuration: v })} title="Time to colour in each shape" />
         <NumberField label="Pause" value={a.gap} min={0} max={10} step={0.05} precision={2} suffix="s" onChange={(v) => set({ gap: v })} title="Pause between shapes" />
       </div>
+      <div className="row">
+        {a.fillStyle === 'brush' && (
+          <NumberField label="Brush speed" value={a.fillSpeed ?? 0} min={0} max={10000} step={50} precision={0} suffix="px/s" onChange={(v) => set({ fillSpeed: v > 0 ? v : undefined })} title="How fast the brush paints. Big shapes take longer. 0 = every shape takes the Colour time." />
+        )}
+        <NumberField label="Part pause" value={a.partPause ?? 0} min={0} max={10} step={0.1} precision={1} suffix="s" onChange={(v) => set({ partPause: v })} title="Extra pause before a new part of the picture (a shape that does not touch the one before)" />
+      </div>
       <Select label="Start after" value={a.startAfter ?? ''} options={afterOptions(doc, layer.id)} onChange={(v) => set({ startAfter: v || null })} title="Wait until another layer has finished (for example colours after lines)" />
       <NumberField label={a.startAfter ? 'Then wait' : 'Start at'} value={a.startAt} min={0} max={600} step={0.1} precision={1} suffix="s" onChange={(v) => set({ startAt: v })} />
       {!a.colourOnly && (
@@ -212,8 +218,24 @@ export function DrawAnimLayerSection() {
         <input type="checkbox" checked={!!a.palette} onChange={(e) => set({ palette: e.target.checked })} /> Show colour palette (brush picks each colour)
       </label>
       {a.palette && <NumberField label="Pick time" value={a.pickDuration ?? 0.7} min={0.1} max={5} step={0.1} precision={1} suffix="s" onChange={(v) => set({ pickDuration: v })} title="Time for the brush to go to the palette and back" />}
-      <label className="check">
-        <input type="checkbox" checked={a.pencil} onChange={(e) => set({ pencil: e.target.checked })} /> Show pencil while drawing lines
+      {!a.colourOnly && (
+        <label className="check">
+          <input type="checkbox" checked={a.pencil} onChange={(e) => set({ pencil: e.target.checked })} /> Show pen while drawing lines
+        </label>
+      )}
+      {!a.colourOnly && a.pencil && (
+        <Select
+          label="Pen"
+          value={a.pen ?? 'pencil'}
+          options={[
+            { value: 'marker', label: 'Marker pen' },
+            { value: 'pencil', label: 'Pencil' },
+          ]}
+          onChange={(v) => set({ pen: v })}
+        />
+      )}
+      <label className="check" title="A cartoon hand holds the pen while drawing and the brush while colouring">
+        <input type="checkbox" checked={!!a.hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Show a hand holding the pen and brush
       </label>
       <div className="row">
         <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation}>

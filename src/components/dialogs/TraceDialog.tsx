@@ -3,7 +3,7 @@
  * Worker as settings change), then "Create shapes" adds them as editable paths
  * on a new vector layer above the source image.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDocument, useSelection } from "@/stores/hooks";
 import { toast } from "@/stores/uiStore";
 import {
@@ -53,7 +53,13 @@ export function TraceDialog() {
   /** Cartoon and line art (one line mode) give centre-line strokes. */
   const lineMode = cartoon || (opts.mode === "shapes" && opts.centerline !== false);
   /** 0 = each line as thick as in the picture. */
-  const [lineWidth, setLineWidth] = useState(0);
+  const [lineWidth, setLineWidthState] = useState(0);
+  /** Until the slider is moved, every line gets one even width: the typical line width in the picture. */
+  const widthTouched = useRef(false);
+  const setLineWidth = (v: number) => {
+    widthTouched.current = true;
+    setLineWidthState(v);
+  };
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +79,10 @@ export function TraceDialog() {
         .then((r) => {
           if (!alive || !r) return;
           setResult(r);
+          if (!widthTouched.current && r.lines.length) {
+            const ws = r.lines.map((l) => l.width).sort((a, b) => a - b);
+            setLineWidthState(Math.max(2, Math.round(ws[Math.floor(ws.length / 2)] * 2) / 2));
+          }
           setBusy(false);
         })
         .catch((e) => {
