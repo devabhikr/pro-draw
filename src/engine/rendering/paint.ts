@@ -205,7 +205,7 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   if (!transparent) parts.push(`<rect width="${width}" height="${height}" fill="${background}"/>`);
   for (const lid of doc.layerOrder) {
     const l = doc.layers[lid];
-    if (!l || !layerShown(doc, l) || (opts.layerIds && !opts.layerIds.has(lid))) continue;
+    if (!l || l.guide || !layerShown(doc, l) || (opts.layerIds && !opts.layerIds.has(lid))) continue;
     const alpha = layerAlpha(doc, l);
     if (l.type === 'raster' || l.type === 'reference' || l.type === 'mask') {
       const c = opts.embedRaster ? peekSurface(lid) : null;

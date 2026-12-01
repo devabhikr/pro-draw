@@ -76,7 +76,7 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
 
   for (const lid of doc.layerOrder) {
     const l = doc.layers[lid];
-    if (!l || !layerShown(doc, l) || opts.exclude?.has(lid)) continue;
+    if (!l || l.guide || !layerShown(doc, l) || opts.exclude?.has(lid)) continue;
     if (l.type === 'vector') {
       batch.push(lid);
       continue;

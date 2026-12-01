@@ -129,6 +129,13 @@ export interface Layer {
   reveal?: RevealData;
   /** Vector layers: automatic "draw the lines, then colour in" animation. */
   drawAnim?: DrawAnimation;
+  /**
+   * A sketch to draw over: shown while you work, but never in the video,
+   * the exported picture, or while the animation plays.
+   */
+  guide?: boolean;
+  /** Layers made with the Steps tool: the hand-drawn lines, or the colours tapped in. */
+  steps?: 'lines' | 'colours';
 }
 
 /**
