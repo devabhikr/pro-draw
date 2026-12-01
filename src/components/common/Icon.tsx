@@ -50,6 +50,7 @@ const P: Record<string, string> = {
   steps: 'M3 20h5v-5h5v-5h5V5h3M6 6l3-3M6 3v3h3',
   reveal: 'M4 4h16v16H4zM4 14c4-1 6-6 10-6M9 20c2-5 6-8 11-9',
   speed: 'M5 17a8 8 0 1 1 14 0M12 13l4-4',
+  picture: 'M4 7h11v10H4zM4 14l3-3 3 3 2-2 3 3M17 3h4v4M21 3l-5 5M17 21h4v-4',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9a1 1 0 1 0 .01 0',
   trace: 'M5 19c2-8 5-12 9-12s4 4 1 6-7 2-5-2M14 3v3M18 5l-2 2',
   keyframe: 'M12 4l6 8-6 8-6-8z',

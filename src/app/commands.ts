@@ -38,6 +38,7 @@ import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, hasDrawAnim, orderByPreset
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
 import type { DrawAnimation, DrawOrderPreset, RevealData } from '@/types/document';
 import { importImageFile } from '@/services/importService';
+import { editPicture } from '@/engine/tools/PictureTool';
 
 const doc = () => documentStore.getState().doc;
 const sel = () => selectionStore.getState();
@@ -748,7 +749,10 @@ export async function importImages(files: FileList | File[]) {
       toast((e as Error).message, 'error');
     }
   }
-  if (last) toast('Image imported as a reference layer. Use "Trace image" in the Layers panel to turn it into editable shapes.', 'success');
+  if (last) {
+    editPicture(last);
+    toast('Picture added. Drag a corner to make it bigger or smaller, drag inside to move it, then tap Done. Use "Trace image" in the Layers panel to turn it into shapes.', 'success');
+  }
 }
 
 /** Opens the trace dialog for the active (or topmost) pixel layer. */

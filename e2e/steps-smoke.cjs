@@ -114,6 +114,9 @@ async function run(kind) {
   await page.waitForSelector('.steps-mode');
   await page.setInputFiles('[data-testid=sketch-input]', { name: 'house.png', mimeType: 'image/png', buffer: await sketchBuffer(page) });
   await page.waitForTimeout(800);
+  // After loading, the sketch can be resized; tap Done to go back to drawing.
+  await page.click('button:has-text("Done")');
+  await page.waitForTimeout(200);
   // Zoom so the house fills the view (people zoom in on a phone to trace).
   await page.evaluate(() => {
     const v = window.prodraw.viewStore.getState();
