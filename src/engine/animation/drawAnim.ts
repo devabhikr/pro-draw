@@ -42,7 +42,7 @@ export const hasDrawAnim = (l: Layer | undefined): l is Layer & { drawAnim: Draw
 
 // ---------------------------------------------------------------- geometry helpers
 
-interface Ring {
+export interface Ring {
   d: string;
   /** World-space polyline and cumulative lengths (for the pencil position). */
   pts: Vec2[];
@@ -83,7 +83,7 @@ export function outlineLength(o: PathObject): number {
   return l * s;
 }
 
-function pointAlong(r: Ring, f: number): Vec2 {
+export function pointAlong(r: Ring, f: number): Vec2 {
   const target = Math.max(0, Math.min(1, f)) * r.length;
   let i = 1;
   while (i < r.cum.length - 1 && r.cum[i] < target) i++;
@@ -395,6 +395,8 @@ export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: numbe
 /** Brush path that paints a shape like a person would (world coordinates) and the brush width. */
 interface Scribble extends Ring {
   width: number;
+  /** Index of the point where the brush is lifted (a new sub-path starts), or -1. */
+  lift: number;
 }
 
 /** Small deterministic random generator per shape, so every render of a frame is identical. */
@@ -511,9 +513,20 @@ export function scribbleFor(o: PathObject): Scribble {
   const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + (i === lift ? 0 : 1) * Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const d = pts.map((p, i) => `${i === 0 || i === lift ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
-  sc = { d, pts: pts.length ? pts : [{ x: 0, y: 0 }], cum, length: cum[cum.length - 1] ?? 0, width };
+  sc = { d, pts: pts.length ? pts : [{ x: 0, y: 0 }], cum, length: cum[cum.length - 1] ?? 0, width, lift };
   scribbleCache.set(o, sc);
   return sc;
+}
+
+/** SVG path data of the brush path from its start up to fraction f (same point as pointAlong(sc, f)). */
+export function paintedPath(sc: Scribble, f: number): string {
+  const target = Math.max(0, Math.min(1, f)) * sc.length;
+  const n2 = (p: Vec2) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+  let d = `M${n2(sc.pts[0])}`;
+  let i = 1;
+  for (; i < sc.pts.length && sc.cum[i] <= target; i++) d += `${i === sc.lift ? 'M' : 'L'}${n2(sc.pts[i])}`;
+  if (i < sc.pts.length && i !== sc.lift) d += `L${n2(pointAlong(sc, f))}`;
+  return d;
 }
 
 const fillColor = (o: PathObject) => colorOfPaint(o.fill, '#888888');
@@ -661,7 +674,10 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       else if (a.fillStyle === 'fade') parts.push(masked(objectMarkup({ ...fillOnly, opacity: o.opacity * fill }), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleFor(o);
-        const stroke = `<path d="${sc.d}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="${fill.toFixed(5)} 2"/>`;
+        // Only the part of the brush path already travelled, ending exactly at the brush tip.
+        // (A dash on the whole path went wrong: browsers restart the dash at each
+        // sub-path, so the fill strokes showed colour far ahead of the brush.)
+        const stroke = `<path d="${paintedPath(sc, fill)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
         parts.push(masked(objectMarkup(fillOnly), stroke, 'paint'));
         tool = brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width);
       } else {
