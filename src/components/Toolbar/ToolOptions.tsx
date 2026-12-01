@@ -11,6 +11,8 @@ import type { BrushKind } from '@/engine/brushes/brushEngine';
 import { NumberField } from '../common/Fields';
 import { IconButton } from '../common/Fields';
 import * as cmd from '@/app/commands';
+import * as steps from '@/app/steps';
+import { useRef } from 'react';
 
 function ShapeOptions() {
   const shape = useTool((s) => s.shape);
@@ -166,6 +168,87 @@ function FillOptions() {
   );
 }
 
+/** Steps tool: load a sketch, draw the lines one step at a time, then tap the parts to colour them in order. */
+function StepsOptions() {
+  const st = useTool((s) => s.steps);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const counts = useDocument((s) => {
+    const { lines, colours } = steps.stepLayers(s.doc);
+    return `${lines ? s.doc.layers[lines].objectIds.length : 0}/${colours ? s.doc.layers[colours].objectIds.length : 0}`;
+  });
+  const [nLines, nColours] = counts.split('/').map(Number);
+  const speed = useDocument((s) => steps.stepsSpeed(s.doc));
+  const sketch = useDocument((s) => {
+    const ids = steps.sketchLayerIds(s.doc);
+    return ids.length ? (ids.some((id) => s.doc.layers[id].visible) ? 'shown' : 'hidden') : 'none';
+  });
+  const set = (patch: Partial<typeof st>) => toolStore.setState({ steps: { ...toolStore.getState().steps, ...patch } });
+  const setMode = (mode: 'draw' | 'colour') => {
+    steps.stopPlayback();
+    set({ mode });
+    steps.focusStepsLayer(mode);
+  };
+  return (
+    <>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/*"
+        hidden
+        data-testid="sketch-input"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void steps.loadSketch(f);
+          e.target.value = '';
+        }}
+      />
+      <button type="button" className="btn small" title="Load a picture to draw over. It does not show in the video." onClick={() => fileInput.current?.click()}>
+        {sketch === 'none' ? 'Load sketch' : 'New sketch'}
+      </button>
+      {sketch !== 'none' && (
+        <button type="button" className={`chip ${sketch === 'shown' ? 'active' : ''}`} title="Show or hide the sketch while you draw" onClick={() => steps.setSketchVisible(sketch !== 'shown')}>
+          Sketch
+        </button>
+      )}
+      <span className="tool-sep-v" />
+      <div className="seg steps-mode" role="radiogroup" aria-label="Steps mode">
+        <button type="button" role="radio" aria-checked={st.mode === 'draw'} className={st.mode === 'draw' ? 'active' : ''} onClick={() => setMode('draw')}>
+          1 Draw lines
+        </button>
+        <button type="button" role="radio" aria-checked={st.mode === 'colour'} className={st.mode === 'colour' ? 'active' : ''} onClick={() => setMode('colour')}>
+          2 Colour
+        </button>
+      </div>
+      {st.mode === 'draw' ? (
+        <>
+          <NumberField label="Line" value={st.lineWidth} min={1} max={60} precision={0} suffix="px" onChange={(v) => set({ lineWidth: v })} title="Thickness of the next lines" />
+          <label className="field color-field" title="Colour of the next lines">
+            <input type="color" value={st.lineColor} aria-label="Line colour" onChange={(e) => set({ lineColor: e.target.value })} />
+          </label>
+          <span className="muted small" data-testid="steps-count">
+            {nLines} step{nLines === 1 ? '' : 's'}
+          </span>
+        </>
+      ) : (
+        <>
+          <FillOptions />
+          <span className="muted small" data-testid="colours-count">
+            {nColours} colour{nColours === 1 ? '' : 's'}
+          </span>
+        </>
+      )}
+      <button type="button" className="btn small" title="Take back the last step (Ctrl+Z)" onClick={cmd.undo}>
+        Undo
+      </button>
+      <span className="tool-sep-v" />
+      <NumberField label="Speed" value={speed} min={0.25} max={4} step={0.25} precision={2} suffix="×" onChange={(v) => steps.setStepsSpeed(v)} title="How fast the steps are drawn and coloured in the video" />
+      <button type="button" className="btn small primary" disabled={!nLines} title="Play the steps from the start" onClick={steps.playSteps}>
+        ▶ Play
+      </button>
+    </>
+  );
+}
+
 function BucketOptions() {
   const bucket = useTool((s) => s.bucket);
   const set = (patch: Partial<typeof bucket>) => toolStore.setState({ bucket: { ...toolStore.getState().bucket, ...patch } });
@@ -234,6 +317,7 @@ export function ToolOptions() {
       {(active === 'pencil' || active === 'brush' || active === 'eraser') && <BrushOptions tool={active} />}
       {active === 'fill' && <FillToolOptions />}
       {active === 'reveal' && <RevealOptions />}
+      {active === 'steps' && <StepsOptions />}
       <span className="tool-hint" title={tool.hint}>
         {status || tool.hint}
       </span>

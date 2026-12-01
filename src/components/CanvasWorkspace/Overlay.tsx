@@ -228,6 +228,18 @@ function BrushCursor({ view }: { view: Matrix }) {
   );
 }
 
+/** Steps tool: the line being drawn, in the colour and thickness it will have. */
+function StepDraft({ view }: { view: Matrix }) {
+  const pts = useTool((s) => s.interaction.stepDraft);
+  const style = useTool((s) => s.steps);
+  if (!pts || pts.length < 2) return null;
+  const d = pts.map((p, i) => {
+    const q = sp(view, p);
+    return `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}`;
+  });
+  return <path d={d.join('')} fill="none" stroke={style.lineColor} strokeWidth={Math.max(1.5, style.lineWidth * view[0])} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} pointerEvents="none" />;
+}
+
 /** Where to put a shape's order number: its middle when that is inside the shape, else the middle of its line. */
 function labelPoint(o: SceneObject): Vec2 {
   const b = worldBounds(o);
@@ -286,6 +298,7 @@ export function Overlay() {
       <PenPreview view={view} />
       <Transient view={view} />
       <BrushCursor view={view} />
+      <StepDraft view={view} />
       <OrderNumbers view={view} />
     </svg>
   );

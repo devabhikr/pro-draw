@@ -84,6 +84,8 @@ const RasterLayerView = memo(function RasterLayerView({ id, width, height }: { i
   const layer = useDocument((s) => s.doc.layers[id]);
   const look = useLook(id);
   const preview = useTool((s) => (s.interaction.strokePreview?.layerId === id ? s.interaction.strokePreview : null));
+  // A sketch to draw over is hidden while the animation plays, as it will be in the video.
+  const hideGuide = useAnimation((s) => !!layer?.guide && (s.playing || s.time > 0));
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = host.current;
@@ -107,7 +109,8 @@ const RasterLayerView = memo(function RasterLayerView({ id, width, height }: { i
       ref={host}
       className="layer-raster"
       data-layer={id}
-      style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
+      data-guide={layer.guide ? '' : undefined}
+      style={{ opacity: look.alpha, display: look.shown && !hideGuide ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
     />
   );
 });

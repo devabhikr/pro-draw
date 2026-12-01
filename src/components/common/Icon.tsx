@@ -47,6 +47,7 @@ const P: Record<string, string> = {
   swap: 'M7 4L3 8l4 4M3 8h13M17 12l4 4-4 4M21 16H8',
   vector: 'M5 19L19 5M5 16a3 3 0 1 1 0 6M19 2a3 3 0 1 1 0 6',
   layers: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5',
+  steps: 'M3 20h5v-5h5v-5h5V5h3M6 6l3-3M6 3v3h3',
   reveal: 'M4 4h16v16H4zM4 14c4-1 6-6 10-6M9 20c2-5 6-8 11-9',
   speed: 'M5 17a8 8 0 1 1 14 0M12 13l4-4',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9a1 1 0 1 0 .01 0',

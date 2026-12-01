@@ -16,6 +16,7 @@ export type ToolId =
   | 'brush'
   | 'eraser'
   | 'reveal'
+  | 'steps'
   | 'shape'
   | 'fill'
   | 'gradient'
@@ -41,6 +42,15 @@ export interface Interaction {
   brushCursor: Vec2 | null;
   /** Live stroke buffer shown above its layer while painting. */
   strokePreview: { layerId: string; canvas: HTMLCanvasElement; opacity: number } | null;
+  /** Steps tool: the line being drawn by hand (document coordinates). */
+  stepDraft: Vec2[] | null;
+}
+
+/** Steps tool: draw the lines one step at a time, then tap the parts to colour them in order. */
+export interface StepsSettings {
+  mode: 'draw' | 'colour';
+  lineWidth: number;
+  lineColor: string;
 }
 
 /** How the Fill tool paints a tapped shape: flat colour, a texture, or a pattern. */
@@ -75,6 +85,7 @@ export interface ToolState {
   revealBrush: RevealBrush;
   /** Show the artwork faintly through the reveal cover while editing. */
   revealGhost: boolean;
+  steps: StepsSettings;
   setRevealBrush(patch: Partial<RevealBrush>): void;
   interaction: Interaction;
   setBrush(tool: 'pencil' | 'brush' | 'eraser', patch: Partial<BrushToolSettings>): void;
@@ -96,6 +107,7 @@ const emptyInteraction: Interaction = {
   status: '',
   brushCursor: null,
   strokePreview: null,
+  stepDraft: null,
 };
 
 export const toolStore = createStore<ToolState>((set, get) => ({
@@ -110,6 +122,7 @@ export const toolStore = createStore<ToolState>((set, get) => ({
   bucket: { tolerance: 32, sampleAll: true, gap: 1 },
   revealBrush: { ...DEFAULT_REVEAL_BRUSH },
   revealGhost: true,
+  steps: { mode: 'draw', lineWidth: 6, lineColor: '#1d1d24' },
   setRevealBrush(patch) {
     set({ revealBrush: { ...get().revealBrush, ...patch } });
   },

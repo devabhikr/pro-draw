@@ -576,7 +576,7 @@ export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' 
 }
 
 /** End of every animation in the document (reveal covers and draw & colour layers). */
-const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d));
+export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d));
 
 /** Sets the timeline duration to the end of all animations (plus a short hold on the final picture). */
 export function fitTimelineToAnimation() {
@@ -590,7 +590,7 @@ export function fitTimelineToAnimation() {
 }
 
 /** Grows the timeline so the whole animation fits (never shrinks it). */
-const growTimeline = (d: ProjectDocument): ProjectDocument => {
+export const growTimeline = (d: ProjectDocument): ProjectDocument => {
   const need = Math.ceil((animationTotal(d) + 1.5) * 10) / 10;
   return need > d.timeline.duration ? { ...d, timeline: { ...d.timeline, duration: need } } : d;
 };
