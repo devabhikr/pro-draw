@@ -22,6 +22,8 @@ export interface TraceResult {
   fills: TracedShape[];
   /** Centre-line strokes (cartoon mode only). */
   lines: TracedLine[];
+  /** Colours mode found black outlines and traced them as one line each (the Cartoon way). */
+  outlined?: boolean;
 }
 
 /**
