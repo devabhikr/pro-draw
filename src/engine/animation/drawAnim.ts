@@ -395,8 +395,8 @@ export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: numbe
 /** Brush path that paints a shape like a person would (world coordinates) and the brush width. */
 interface Scribble extends Ring {
   width: number;
-  /** Index of the point where the brush is lifted (a new sub-path starts), or -1. */
-  lift: number;
+  /** Indexes of points where the brush is lifted and moved in the air to a new spot (a new sub-path starts). */
+  lifts: Set<number>;
 }
 
 /** Small deterministic random generator per shape, so every render of a frame is identical. */
@@ -410,39 +410,111 @@ function rng(seed: string) {
   };
 }
 
-/** Where a line v = const crosses the polygon (in the rotated u/v frame): the outermost u interval. */
-function spanAt(poly: { u: number; v: number }[], v: number): [number, number] | null {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    if (a.v > v === b.v > v) continue;
-    const u = a.u + ((v - a.v) / (b.v - a.v)) * (b.u - a.u);
-    lo = Math.min(lo, u);
-    hi = Math.max(hi, u);
+type UV = { u: number; v: number };
+
+/**
+ * Where a line v = const is inside the shape (in the rotated u/v frame): every
+ * inside piece, left to right (even-odd over all rings, so holes and the gap
+ * inside a "Λ" or "U" shape are left out).
+ */
+export function spansAt(rings: UV[][], v: number): [number, number][] {
+  const xs: number[] = [];
+  for (const poly of rings)
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      if (a.v > v === b.v > v) continue;
+      xs.push(a.u + ((v - a.v) / (b.v - a.v)) * (b.u - a.u));
+    }
+  xs.sort((p, q) => p - q);
+  const out: [number, number][] = [];
+  for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] > xs[i]) out.push([xs[i], xs[i + 1]]);
+  return out;
+}
+
+/** Even-odd point-in-shape test over all rings (world coordinates). */
+export function insideRings(rings: Vec2[][], p: Vec2): boolean {
+  let inside = false;
+  for (const r of rings)
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const a = r[i];
+      const b = r[j];
+      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+    }
+  return inside;
+}
+
+/** One stroke row: its v and the inside piece [u0, u1]. */
+interface Piece {
+  v: number;
+  u0: number;
+  u1: number;
+}
+
+/**
+ * Splits the inside of the shape into stroke rows and groups the pieces into
+ * regions: pieces on next rows that touch each other form one region, so the
+ * brush can go back and forth through a region without leaving the shape.
+ */
+function strokeRegions(rings: UV[][], band: number, rand: () => number): Piece[][] {
+  let vMin = Infinity;
+  let vMax = -Infinity;
+  for (const r of rings)
+    for (const p of r) {
+      vMin = Math.min(vMin, p.v);
+      vMax = Math.max(vMax, p.v);
+    }
+  const regions: Piece[][] = [];
+  let open: { piece: Piece; region: Piece[] }[] = [];
+  let v = vMin + band * 0.6;
+  while (v < vMax - band * 0.3) {
+    const row: Piece[] = [];
+    for (const [a, b] of spansAt(rings, v)) {
+      const margin = Math.min(band * (0.35 + rand() * 0.2), (b - a) * 0.3);
+      if (b - margin > a + margin) row.push({ v, u0: a + margin, u1: b - margin });
+    }
+    const touch = (p: Piece, q: Piece) => p.u0 <= q.u1 && q.u0 <= p.u1;
+    const next: typeof open = [];
+    for (const piece of row) {
+      const above = open.filter((o) => touch(o.piece, piece));
+      // Continue a region only on a clean one-to-one link (no split or join here).
+      const prev = above.length === 1 && row.filter((q) => touch(above[0].piece, q)).length === 1 ? above[0] : null;
+      const region = prev ? prev.region : [];
+      if (!prev) regions.push(region);
+      region.push(piece);
+      next.push({ piece, region });
+    }
+    open = next;
+    v += band * (0.8 + rand() * 0.25);
   }
-  return hi > lo ? [lo, hi] : null;
+  return regions;
 }
 
 const scribbleCache = new WeakMap<PathObject, Scribble>();
 
+/** How much of the in-air move between two places counts as brush time (the brush moves fast in the air). */
+const AIR = 0.3;
+
 /**
  * A human-looking painting path: first the brush runs around the inside of
  * the outline (careful edges), then it fills the middle with slightly curved
- * back-and-forth strokes along the shape's long direction, turning inside the
- * shape. Each stroke's ends are found from the outline, so the brush stays on
- * its own shape. The painted area is clipped to the shape anyway.
+ * back-and-forth strokes, turning inside the shape. Every stroke is cut to the
+ * inside of the shape, so the brush never crosses holes or the empty part of a
+ * "Λ" or "U" shape: the stroke direction is chosen so the shape needs as few
+ * separate regions as possible, and between regions the brush lifts and moves
+ * quickly. The painted area is clipped to the shape anyway.
  */
 export function scribbleFor(o: PathObject): Scribble {
   let sc = scribbleCache.get(o);
   if (sc) return sc;
-  const outline = objectRings(o)[0]?.pts ?? [];
-  const rand = rng(o.id);
+  const worldRings = objectRings(o)
+    .map((r) => r.pts)
+    .filter((r) => r.length >= 3);
+  const outline = worldRings[0] ?? objectRings(o)[0]?.pts ?? [];
   const pts: Vec2[] = [];
-  let lift = -1;
+  const lifts = new Set<number>();
   let width = 10;
-  if (outline.length >= 3) {
+  if (worldRings.length && outline.length >= 3) {
     // Principal axis of the outline: strokes run along the long direction.
     let cx = 0;
     let cy = 0;
@@ -460,60 +532,146 @@ export function scribbleFor(o: PathObject): Scribble {
       syy += (p.y - cy) ** 2;
       sxy += (p.x - cx) * (p.y - cy);
     }
-    const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
-    const ux = Math.cos(ang);
-    const uy = Math.sin(ang);
-    const poly = outline.map((p) => ({ u: (p.x - cx) * ux + (p.y - cy) * uy, v: -(p.x - cx) * uy + (p.y - cy) * ux }));
-    const vMin = Math.min(...poly.map((p) => p.v));
-    const vMax = Math.max(...poly.map((p) => p.v));
-    const thick = vMax - vMin;
+    const principal = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+    const frame = (ang: number) => {
+      const ux = Math.cos(ang);
+      const uy = Math.sin(ang);
+      return {
+        rings: worldRings.map((r) => r.map((p) => ({ u: (p.x - cx) * ux + (p.y - cy) * uy, v: -(p.x - cx) * uy + (p.y - cy) * ux }))),
+        toWorld: (u: number, v: number) => ({ x: cx + u * ux - v * uy, y: cy + u * uy + v * ux }),
+      };
+    };
+    const main = frame(principal);
+    // Brush size from the shape's real thickness (a thin "Λ" roof is thin, even if its box is big).
+    let area = 0;
+    let perim = 0;
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      area += outline[j].x * outline[i].y - outline[i].x * outline[j].y;
+      perim += Math.hypot(outline[i].x - outline[j].x, outline[i].y - outline[j].y);
+    }
+    const ccw = area > 0;
+    area = Math.abs(area) / 2;
+    const vs = main.rings[0].map((p) => p.v);
+    const thick = Math.min(Math.max(...vs) - Math.min(...vs), perim > 0 ? (4 * area) / perim : Infinity);
     const band = Math.max(5, Math.min(26, thick / 7));
     width = band * 1.7;
-    const toWorld = (u: number, v: number) => ({ x: cx + u * ux - v * uy, y: cy + u * uy + v * ux });
-    // 1. Around the edge, just inside the line.
+    // 1. Around the edge, just inside the line (each point moved inward along the edge normal).
     const inset = band * 0.45;
-    const ring = poly.map((p) => {
-      const len = Math.hypot(p.u, p.v) || 1;
-      const k = Math.max(0, 1 - inset / len);
-      return toWorld(p.u * k, p.v * k);
+    const ring: Vec2[] = [];
+    // Same point twice in a row (e.g. the closing point) would give no edge direction.
+    const edge = outline.filter((p, i) => {
+      const q = outline[(i + 1) % outline.length];
+      return Math.hypot(p.x - q.x, p.y - q.y) > 1e-6;
     });
+    const n = edge.length;
+    for (let i = 0; i < n; i++) {
+      const p = edge[i];
+      const a = edge[(i - 1 + n) % n];
+      const b = edge[(i + 1) % n];
+      const e1 = { x: p.x - a.x, y: p.y - a.y };
+      const e2 = { x: b.x - p.x, y: b.y - p.y };
+      const l1 = Math.hypot(e1.x, e1.y) || 1;
+      const l2 = Math.hypot(e2.x, e2.y) || 1;
+      // Inward normal: left of the edge for a counter-clockwise (in y-down: positive area) ring.
+      const s = ccw ? 1 : -1;
+      let nx = s * (-e1.y / l1 - e2.y / l2);
+      let ny = s * (e1.x / l1 + e2.x / l2);
+      const nl = Math.hypot(nx, ny) || 1;
+      nx /= nl;
+      ny /= nl;
+      // In a sharp corner there may be no room inside: then the brush skips that point.
+      for (const k of [1, 0.5, 0.25]) {
+        const c = { x: p.x + nx * inset * k, y: p.y + ny * inset * k };
+        if (insideRings(worldRings, c)) {
+          ring.push(c);
+          break;
+        }
+      }
+    }
+    if (!ring.length) ring.push(...outline);
     const step = Math.max(1, Math.floor(ring.length / 160));
     for (let i = 0; i < ring.length; i += step) pts.push(ring[i]);
     pts.push(ring[0]);
-    lift = pts.length; // brush is lifted from the edge to the first fill stroke
-    // 2. Fill strokes, back and forth, gently curved, with a little variation.
-    let v = vMin + band * 0.6;
-    let dir = 1;
-    while (v < vMax - band * 0.3) {
-      const span = spanAt(poly, v);
-      if (span) {
-        const margin = band * (0.35 + rand() * 0.2);
-        const u0 = span[0] + margin;
-        const u1 = span[1] - margin;
-        if (u1 > u0) {
-          // Each stroke bows a little, tilts a little and wobbles like a hand.
-          const bow = band * (0.3 + rand() * 0.4) * (rand() < 0.5 ? -1 : 1);
-          const tilt = band * (rand() - 0.5) * 0.8;
-          const wob = band * 0.12;
-          const ph = rand() * Math.PI * 2;
-          const n = Math.max(6, Math.ceil((u1 - u0) / band));
-          for (let i = 0; i <= n; i++) {
-            const f = i / n;
-            const u = dir > 0 ? u0 + (u1 - u0) * f : u1 - (u1 - u0) * f;
-            const g = (u - u0) / (u1 - u0);
-            const dv = Math.sin(g * Math.PI) * bow + (g - 0.5) * tilt + Math.sin(g * 9 + ph) * wob;
-            pts.push(toWorld(u, Math.min(vMax - band * 0.3, Math.max(vMin + band * 0.3, v + dv))));
+    // 2. Fill strokes. Try several directions; keep the one where the brush has to lift the fewest times.
+    const inside = (p: Vec2) => insideRings(worldRings, p);
+    const chordInside = (p: Vec2, q: Vec2) => [0.25, 0.5, 0.75].every((k) => inside({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }));
+    const fillPath = (f: ReturnType<typeof frame>, start: Vec2) => {
+      const regions = strokeRegions(f.rings, band, rng(`${o.id}:rows`)).filter((r) => r.length);
+      const rand = rng(o.id);
+      const out: Vec2[] = [];
+      const air = new Set<number>();
+      const left = [...regions];
+      let dir = 1;
+      while (left.length) {
+        // Next region: the one that starts nearest to the brush (from its first or its last row).
+        const at = out[out.length - 1] ?? start;
+        let pick = 0;
+        let flip = false;
+        let near = Infinity;
+        left.forEach((r, i) => {
+          for (const fl of [false, true]) {
+            const first = fl ? r[r.length - 1] : r[0];
+            for (const u of [first.u0, first.u1]) {
+              const w = f.toWorld(u, first.v);
+              const dd = Math.hypot(w.x - at.x, w.y - at.y);
+              if (dd < near) {
+                near = dd;
+                pick = i;
+                flip = fl;
+                dir = u === first.u0 ? 1 : -1;
+              }
+            }
           }
+        });
+        const region = left.splice(pick, 1)[0];
+        const rows = flip ? [...region].reverse() : region;
+        air.add(out.length); // brush lifts and moves to the start of this region
+        for (const { v, u0, u1 } of rows) {
+          // Each stroke bows a little, tilts a little and wobbles like a hand
+          // (less on short strokes); it stays straight if the wobble would leave the shape.
+          const len = u1 - u0;
+          const bow = Math.min(band * (0.3 + rand() * 0.4), len * 0.12) * (rand() < 0.5 ? -1 : 1);
+          const tilt = Math.min(band, len * 0.2) * (rand() - 0.5) * 0.8;
+          const wob = Math.min(band * 0.12, len * 0.03);
+          const ph = rand() * Math.PI * 2;
+          const k = Math.max(6, Math.ceil(len / band));
+          const stroke = (wobble: boolean) => {
+            const line: Vec2[] = [];
+            for (let i = 0; i <= k; i++) {
+              const g0 = i / k;
+              const u = dir > 0 ? u0 + len * g0 : u1 - len * g0;
+              const g = (u - u0) / (len || 1);
+              const dv = wobble ? Math.sin(g * Math.PI) * bow + (g - 0.5) * tilt + Math.sin(g * 9 + ph) * wob : 0;
+              line.push(f.toWorld(u, v + dv));
+            }
+            return line;
+          };
+          let line = stroke(true);
+          if (!line.every((p, i) => inside(p) && (i === 0 || chordInside(line[i - 1], p)))) line = stroke(false);
+          // Turning to the next stroke would cross outside the shape: lift instead.
+          const prev = out[out.length - 1];
+          if (prev && !air.has(out.length) && !chordInside(prev, line[0])) air.add(out.length);
+          out.push(...line);
           dir = -dir;
         }
       }
-      v += band * (0.8 + rand() * 0.25);
+      return { out, air };
+    };
+    const start = pts[pts.length - 1];
+    let best: ReturnType<typeof fillPath> | null = null;
+    for (let i = 0; i < 12; i++) {
+      const fp = fillPath(i === 0 ? main : frame(principal + (i * Math.PI) / 12), start);
+      if (!best || fp.air.size < best.air.size) best = fp;
+      if (best.air.size <= 1) break;
     }
+    const base = pts.length;
+    for (const i of best!.air) lifts.add(base + i);
+    pts.push(...best!.out);
   } else if (outline.length) pts.push(...outline);
   const cum = [0];
-  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + (i === lift ? 0 : 1) * Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
-  const d = pts.map((p, i) => `${i === 0 || i === lift ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
-  sc = { d, pts: pts.length ? pts : [{ x: 0, y: 0 }], cum, length: cum[cum.length - 1] ?? 0, width, lift };
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + (lifts.has(i) ? AIR : 1) * Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  const d = pts.map((p, i) => `${i === 0 || lifts.has(i) ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
+  sc = { d, pts: pts.length ? pts : [{ x: 0, y: 0 }], cum, length: cum[cum.length - 1] ?? 0, width, lifts };
   scribbleCache.set(o, sc);
   return sc;
 }
@@ -524,8 +682,9 @@ export function paintedPath(sc: Scribble, f: number): string {
   const n2 = (p: Vec2) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
   let d = `M${n2(sc.pts[0])}`;
   let i = 1;
-  for (; i < sc.pts.length && sc.cum[i] <= target; i++) d += `${i === sc.lift ? 'M' : 'L'}${n2(sc.pts[i])}`;
-  if (i < sc.pts.length && i !== sc.lift) d += `L${n2(pointAlong(sc, f))}`;
+  for (; i < sc.pts.length && sc.cum[i] <= target; i++) d += `${sc.lifts.has(i) ? 'M' : 'L'}${n2(sc.pts[i])}`;
+  // While the brush is in the air (moving to a new region) nothing is painted.
+  if (i < sc.pts.length && !sc.lifts.has(i)) d += `L${n2(pointAlong(sc, f))}`;
   return d;
 }
 

@@ -8,11 +8,11 @@ import { selectionStore } from './stores/selectionStore';
 import { toolStore } from './stores/toolStore';
 import { viewStore } from './stores/viewStore';
 import { renderComposite } from './engine/rendering/composite';
-import { drawSchedule, pointAlong, scribbleFor } from './engine/animation/drawAnim';
+import { drawSchedule, objectRings, pointAlong, scribbleFor } from './engine/animation/drawAnim';
 import './styles/global.css';
 
 // Expose stores for debugging and automated tests.
-(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor } };
+(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor, objectRings } };
 
 restoreLastProject().finally(() => {
   startAutosave();
