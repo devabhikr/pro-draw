@@ -56,6 +56,8 @@ const P: Record<string, string> = {
   grid: 'M4 4h16v16H4zM4 10h16M4 16h16M10 4v16M16 4v16',
   ruler: 'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10',
+  music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM9 9l11-2',
+  mic: 'M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8',
   logo: 'M5 19c3-9 7-13 15-14-3 4-5 9-6 14M5 19a2 2 0 1 0 .01 0',
   corner: 'M5 19L12 5l7 14',
   smooth: 'M4 17c3-12 13-12 16 0M7 8h10',

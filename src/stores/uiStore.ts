@@ -1,7 +1,7 @@
 import { createStore } from 'zustand/vanilla';
 import type { Vec2 } from '@/types/document';
 
-export type DialogId = 'open' | 'canvas' | 'export' | 'settings' | 'shortcuts' | 'new' | 'trace' | 'export-video' | 'text' | 'ai' | null;
+export type DialogId = 'open' | 'canvas' | 'export' | 'settings' | 'shortcuts' | 'new' | 'trace' | 'export-video' | 'text' | 'ai' | 'audio' | null;
 
 export interface Toast {
   id: number;
@@ -22,6 +22,8 @@ export interface UiState {
   showOrderNumbers: boolean;
   /** Shape under the pointer in the drawing-order list (outlined on the canvas). */
   orderHover: string | null;
+  /** Sound clip picked in the Audio panel / timeline. */
+  audioClipId: string | null;
   openDialog(d: DialogId): void;
   toast(text: string, kind?: Toast['kind']): void;
   dismissToast(id: number): void;
@@ -40,6 +42,7 @@ export const uiStore = createStore<UiState>((set, get) => ({
   orderPick: null,
   showOrderNumbers: true,
   orderHover: null,
+  audioClipId: null,
   openDialog(d) {
     set({ dialog: d });
   },

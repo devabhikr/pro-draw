@@ -16,6 +16,8 @@ import type { ProjectDocument } from '@/types/document';
 import { renderComposite } from '@/engine/rendering/composite';
 import { WebmMuxer } from './webmMuxer';
 import { Mp4Muxer } from './mp4Muxer';
+import { encodeAudio, pickAudioCodec, renderMix, type AudioCodec, type EncodedAudio } from './audioTrack';
+import { audibleClips } from '@/engine/audio/audioMix';
 
 export interface VideoSettings {
   /** Output height in px (width follows the canvas aspect ratio, rounded to even). */
@@ -37,6 +39,10 @@ export interface VideoEncoderBackend {
   addFrame(canvas: HTMLCanvasElement, timeUs: number, durationUs: number, keyFrame: boolean): Promise<void>;
   finish(durationMs: number): Promise<Blob>;
   cancel(): void;
+  /** Sound codecs this file type can hold, best first (empty = no sound). */
+  readonly audioCodecs: AudioCodec[];
+  /** Adds the sound track (before `finish`). */
+  setAudio?(a: EncodedAudio): void;
 }
 
 export const outputSize = (doc: ProjectDocument, h: number) => {
@@ -49,6 +55,7 @@ export const outputSize = (doc: ProjectDocument, h: number) => {
 
 class WebCodecsBackend implements VideoEncoderBackend {
   readonly name = 'WebCodecs';
+  readonly audioCodecs: AudioCodec[] = ['opus'];
   private encoder: VideoEncoder | null = null;
   private muxer: WebmMuxer | null = null;
   private error: Error | null = null;
@@ -88,6 +95,10 @@ class WebCodecsBackend implements VideoEncoderBackend {
     this.encoder.configure(pick.cfg);
   }
 
+  setAudio(a: EncodedAudio) {
+    this.muxer!.setAudio(a);
+  }
+
   async addFrame(canvas: HTMLCanvasElement, timeUs: number, durationUs: number, keyFrame: boolean) {
     if (this.error) throw this.error;
     const enc = this.encoder!;
@@ -125,6 +136,7 @@ const AVC_CODECS = ['avc1.640033', 'avc1.640028', 'avc1.4d0033', 'avc1.4d0028', 
 
 class Mp4Backend implements VideoEncoderBackend {
   readonly name = 'WebCodecs H.264';
+  readonly audioCodecs: AudioCodec[] = ['aac', 'opus'];
   private encoder: VideoEncoder | null = null;
   private muxer: Mp4Muxer | null = null;
   private error: Error | null = null;
@@ -159,6 +171,10 @@ class Mp4Backend implements VideoEncoderBackend {
       },
     });
     this.encoder.configure(cfg);
+  }
+
+  setAudio(a: EncodedAudio) {
+    this.muxer!.setAudio(a);
   }
 
   async addFrame(canvas: HTMLCanvasElement, timeUs: number, durationUs: number, keyFrame: boolean) {
@@ -197,6 +213,7 @@ export const canExportMp4 = async (width: number, height: number, fps: number, b
 
 class MediaRecorderBackend implements VideoEncoderBackend {
   readonly name = 'MediaRecorder';
+  readonly audioCodecs: AudioCodec[] = [];
   private rec: MediaRecorder | null = null;
   private chunks: Blob[] = [];
   private out: HTMLCanvasElement | null = null;
@@ -255,7 +272,7 @@ export async function createBackend(width: number, height: number, fps: number, 
 export interface ExportProgress {
   frame: number;
   frames: number;
-  phase: 'rendering' | 'finishing';
+  phase: 'sound' | 'rendering' | 'finishing';
 }
 
 export class ExportCancelled extends Error {
@@ -264,12 +281,38 @@ export class ExportCancelled extends Error {
   }
 }
 
-/** Renders the animation to a WebM or MP4 blob. Abort with the signal. */
-export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<{ blob: Blob; backend: string; width: number; height: number }> {
+export interface VideoResult {
+  blob: Blob;
+  backend: string;
+  width: number;
+  height: number;
+  /** Sound codec in the file (null = silent video). */
+  audio: AudioCodec | null;
+  /** Why some or all sound is missing, for the person to read. */
+  audioWarning?: string;
+}
+
+/** Mixes and encodes the project's sound for this backend. */
+async function makeSound(doc: ProjectDocument, duration: number, backend: VideoEncoderBackend, signal?: AbortSignal): Promise<{ audio: EncodedAudio | null; warning?: string }> {
+  if (!audibleClips(doc, duration).length) return { audio: null };
+  const codec = backend.setAudio ? await pickAudioCodec(backend.audioCodecs) : null;
+  if (!codec) return { audio: null, warning: 'This browser cannot add sound to this video type, so the video has no sound. Try MP4 in Chrome.' };
+  const { buffer, failed } = await renderMix(doc, duration);
+  const warning = failed.length ? `Some sounds could not be read and were left out: ${failed.join(', ')}.` : undefined;
+  if (!buffer) return { audio: null, warning };
+  return { audio: await encodeAudio(buffer, codec, signal), warning };
+}
+
+/** Renders the animation (and its sound) to a WebM or MP4 blob. Abort with the signal. */
+export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<VideoResult> {
   const { width, height } = outputSize(doc, s.height);
   const frames = Math.max(1, Math.round(s.duration * s.fps));
   const backend = await createBackend(width, height, s.fps, s.bitrate, s.container);
+  onProgress({ frame: 0, frames, phase: 'sound' });
+  const sound = await makeSound(doc, frames / s.fps, backend, signal);
+  if (signal?.aborted) throw new ExportCancelled();
   await backend.start(width, height, s.fps, s.bitrate);
+  if (sound.audio) backend.setAudio!(sound.audio);
   const scale = height / doc.canvas.height;
   const frameCanvas = document.createElement('canvas');
   const out = document.createElement('canvas');
@@ -291,7 +334,7 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
     }
     onProgress({ frame: frames, frames, phase: 'finishing' });
     const blob = await backend.finish(frames * (1000 / s.fps));
-    return { blob, backend: backend.name, width, height };
+    return { blob, backend: backend.name, width, height, audio: sound.audio?.codec ?? null, audioWarning: sound.warning };
   } catch (e) {
     backend.cancel();
     throw e;

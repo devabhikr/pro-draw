@@ -260,6 +260,41 @@ export interface TimelineSettings {
   tracks: AnimationTrack[];
 }
 
+export type AudioKind = 'music' | 'voice' | 'effect';
+
+/**
+ * One sound on the timeline: background music, a recorded voice, or a sound effect.
+ * Times are in seconds. The clip plays the source from `trimStart` for `duration`
+ * seconds, starting at `start` on the timeline; with `loop` it repeats the
+ * source (from `trimStart`) until `duration` is filled.
+ */
+export interface AudioClip {
+  id: Id;
+  name: string;
+  kind: AudioKind;
+  /** A data URL of the sound file, or `sfx:<name>` for a built-in sound that the app makes itself. */
+  src: string;
+  /** Length of the whole source sound, seconds. */
+  length: number;
+  start: number;
+  duration: number;
+  trimStart: number;
+  /** 0..2 (1 = as recorded). */
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
+  loop: boolean;
+  muted: boolean;
+  /** Made by "Add drawing sounds" (replaced when that runs again). */
+  auto?: boolean;
+}
+
+export interface AudioSettings {
+  clips: AudioClip[];
+  /** Music gets quieter while a voice clip plays. */
+  duck: boolean;
+}
+
 export interface ProjectDocument {
   format: 'prodraw';
   version: 1;
@@ -273,4 +308,6 @@ export interface ProjectDocument {
   layerOrder: Id[];
   objects: Record<Id, SceneObject>;
   timeline: TimelineSettings;
+  /** Music, voice and sound effects (older projects have none). */
+  audio?: AudioSettings;
 }

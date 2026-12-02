@@ -5,7 +5,7 @@
  * their per-shape blocks, and keyframed shapes their keyframe diamonds.
  */
 import { useRef } from 'react';
-import { useAnimation, useDocument, useSelection } from '@/stores/hooks';
+import { useAnimation, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { documentStore } from '@/stores/documentStore';
 import { animationStore } from '@/stores/animationStore';
 import { pause, play, seek, stepFrame, stop } from '@/engine/animation/playback';
@@ -15,8 +15,10 @@ import { isRevealCover, revealSchedule } from '@/engine/animation/reveal';
 import { drawSchedule, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { keyTimes } from '@/engine/animation/keyframes';
 import { selectionStore } from '@/stores/selectionStore';
-import type { Layer } from '@/types/document';
+import type { AudioClip, AudioKind, Layer } from '@/types/document';
 import * as cmd from '@/app/commands';
+import * as audioCmd from '@/app/audioCommands';
+import { clipEnd } from '@/engine/audio/audioMix';
 
 /** Recorded reveal strokes as blocks on the cover layer's lane. */
 /** Draw (outline) and colour blocks of each shape on an animated vector layer's lane. Click selects the shape. */
@@ -164,6 +166,80 @@ function Ruler({ duration, fps }: { duration: number; fps: number }) {
   );
 }
 
+const SOUND_ROWS: { kind: AudioKind; label: string; icon: string }[] = [
+  { kind: 'music', label: 'Music', icon: 'music' },
+  { kind: 'voice', label: 'Voice', icon: 'mic' },
+  { kind: 'effect', label: 'Sound effects', icon: 'plus' },
+];
+
+/** One sound clip as a bar. Tap opens it in the Sound panel; drag moves it in time. */
+function SoundBar({ clip, duration, selected }: { clip: AudioClip; duration: number; selected: boolean }) {
+  const end = Math.min(clipEnd(clip), duration);
+  const down = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    const el = e.currentTarget as HTMLElement;
+    const lane = el.parentElement!;
+    const r = lane.getBoundingClientRect();
+    const startX = e.clientX;
+    let moved = false;
+    const at = (x: number) => Math.max(0, Math.round((clip.start + ((x - startX) / r.width) * duration) * 10) / 10);
+    const move = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - startX) > 4 && !clip.auto) moved = true;
+      if (moved) el.style.left = `${(Math.min(at(ev.clientX), duration) / duration) * 100}%`;
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      if (moved) audioCmd.updateClip(clip.id, { start: at(ev.clientX) }, 'Move sound');
+      else {
+        audioCmd.selectClip(clip.auto ? null : clip.id);
+        cmd.openDialog('audio');
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  if (clip.start >= duration) return null;
+  return (
+    <div
+      className={`sound-bar ${clip.kind} ${clip.auto ? 'auto' : ''} ${selected ? 'sel' : ''} ${clip.muted ? 'muted' : ''}`}
+      style={{ left: `${(clip.start / duration) * 100}%`, width: `${(Math.max(0, end - clip.start) / duration) * 100}%` }}
+      title={`${clip.name}: ${clip.start.toFixed(1)}–${end.toFixed(1)} s${clip.auto ? '' : ' (drag to move, tap to change)'}`}
+      onPointerDown={down}
+    >
+      {!clip.auto && <span>{clip.name}</span>}
+    </div>
+  );
+}
+
+function SoundTracks({ duration }: { duration: number }) {
+  const clips = useDocument((s) => s.doc.audio?.clips);
+  const time = useAnimation((s) => s.time);
+  const selected = useUi((s) => s.audioClipId);
+  if (!clips?.length) return null;
+  return (
+    <>
+      {SOUND_ROWS.map((row) => {
+        const list = clips.filter((c) => c.kind === row.kind);
+        if (!list.length) return null;
+        return (
+          <div className="tl-track sound-track" key={row.kind}>
+            <div className="tl-track-name">
+              <Icon name={row.icon} size={12} /> {row.label}
+            </div>
+            <div className="tl-track-lane">
+              <div className="playhead-line" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }} />
+              {list.map((c) => (
+                <SoundBar key={c.id} clip={c} duration={duration} selected={c.id === selected} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 function Tracks({ duration }: { duration: number }) {
   const layers = useDocument((s) => s.doc.layerOrder);
   const docLayers = useDocument((s) => s.doc.layers);
@@ -187,6 +263,7 @@ function Tracks({ duration }: { duration: number }) {
           </div>
         );
       })}
+      <SoundTracks duration={duration} />
     </div>
   );
 }
@@ -244,6 +321,9 @@ export function Timeline() {
           {fmt(time, fps)}
         </span>
         <span className="muted small">frame {Math.round(time * fps)}</span>
+        <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('audio')} title="Music, voice and sound effects for the video" data-testid="open-sound">
+          <Icon name="music" size={13} /> Sound
+        </button>
         <div className="tb-spacer" />
         <label className="check small">
           <input type="checkbox" checked={loop} onChange={(e) => animationStore.getState().setLoop(e.target.checked)} /> Loop
