@@ -66,6 +66,66 @@ export function inkMask(img: TraceImage, threshold: number): Uint8Array {
   return m;
 }
 
+/**
+ * Ink for cartoon pictures. Pixels darker than the threshold are ink for sure.
+ * Thin lines are often lighter than that (anti-aliasing mixes them with the
+ * paper, more so in small or soft pictures), so a lighter pixel is ink too
+ * when it is a dark ridge (clearly darker than the picture on BOTH sides, as
+ * across a line, not just at the edge of a darker colour area) and it joins
+ * up with sure ink. Then a faint line is followed to its end instead of
+ * breaking into pieces, while dark colour areas (a brown door) stay colour.
+ */
+export function cartoonInk(img: TraceImage, threshold: number): Uint8Array {
+  const { width: W, height: H } = img;
+  const N = W * H;
+  const v = new Float32Array(N);
+  for (let p = 0; p < N; p++) {
+    const [r, g, b] = rgb(img.data, p);
+    v[p] = Math.max(r, g, b);
+  }
+  const m = new Uint8Array(N);
+  const weak = Math.min(235, threshold + 90);
+  const queue: number[] = [];
+  for (let p = 0; p < N; p++)
+    if (v[p] < threshold) {
+      m[p] = 1;
+      queue.push(p);
+    }
+  // A ridge: brighter by `rise` at distance 2 or 3 on both sides, in one of 4 directions.
+  const rise = 28;
+  const dirs = [1, 0, 0, 1, 1, 1, 1, -1];
+  const ridge = (p: number) => {
+    const x = p % W;
+    const y = (p - x) / W;
+    for (let k = 0; k < 8; k += 2)
+      for (const s of [2, 3]) {
+        const dx = dirs[k] * s;
+        const dy = dirs[k + 1] * s;
+        if (x - dx < 0 || x + dx >= W || Math.min(y - dy, y + dy) < 0 || Math.max(y - dy, y + dy) >= H) continue;
+        if (v[p - dy * W - dx] - v[p] > rise && v[p + dy * W + dx] - v[p] > rise) return true;
+      }
+    return false;
+  };
+  const tried = new Uint8Array(N);
+  for (let i = 0; i < queue.length; i++) {
+    const p = queue[i];
+    const x = p % W;
+    const y = (p - x) / W;
+    for (let k = 0; k < 8; k++) {
+      const xx = x + NX[k];
+      const yy = y + NY[k];
+      if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+      const q = yy * W + xx;
+      if (m[q] || tried[q] || v[q] >= weak) continue;
+      tried[q] = 1;
+      if (!ridge(q)) continue;
+      m[q] = 1;
+      queue.push(q);
+    }
+  }
+  return m;
+}
+
 /** Connected components (4- or 8-connected) of pixels where value[p] === v. Returns labels (-1 = other) and sizes. */
 export function components(value: ArrayLike<number>, W: number, H: number, eight: boolean, include: (v: number) => boolean): { label: Int32Array; sizes: number[]; values: number[] } {
   const N = W * H;
@@ -645,7 +705,33 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
       }
     }
     const cc = components(blob, W, H, false, (v) => v === 1);
-    for (let p = 0; p < N; p++) if (blob[p] && cc.sizes[cc.label[p]] < Math.max(noise, half * half * 12)) blob[p] = 0;
+    // A solid area is round-ish (a pupil). A long thick part is just a bolder line
+    // (a thick roof edge): it stays a line, so the line is not cut there.
+    const deepest = new Float32Array(cc.sizes.length);
+    for (let p = 0; p < N; p++) if (blob[p] && dist[p] > deepest[cc.label[p]]) deepest[cc.label[p]] = dist[p];
+    // Width of the line(s) leaving each solid area: when that is nearly as thick
+    // as the area itself, the "area" is only the corner or bend of a bold line.
+    const leaving = Array.from({ length: cc.sizes.length }, () => [] as number[]);
+    for (let p = 0; p < N; p++) {
+      if (!skel[p] || blob[p]) continue;
+      const x = p % W;
+      const y = (p - x) / W;
+      const r = 3;
+      search: for (let dy = -r; dy <= r; dy++)
+        for (let dx = -r; dx <= r; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= W || yy >= H || !blob[yy * W + xx]) continue;
+          leaving[cc.label[yy * W + xx]].push(dist[p]);
+          break search;
+        }
+    }
+    const boldLine = (c: number) => {
+      const ws = leaving[c].sort((a, b) => a - b);
+      return ws.length >= 2 && ws[Math.floor(ws.length / 2)] >= 0.6 * deepest[c];
+    };
+    const isBlob = (c: number) => cc.sizes[c] >= Math.max(noise, half * half * 12) && cc.sizes[c] <= 16 * deepest[c] * deepest[c] && !boldLine(c);
+    for (let p = 0; p < N; p++) if (blob[p] && !isBlob(cc.label[p])) blob[p] = 0;
   }
   for (let p = 0; p < N; p++) if (blob[p]) skel[p] = 0;
   // Re-skeletonize lines that touched a blob so their ends are clean.
@@ -720,7 +806,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   const N = W * H;
   const noise = Math.max(4, o.noise);
   // 1–4. Ink → centre lines (and solid dark areas).
-  const ink = inkMask(img, Math.max(20, Math.min(230, o.threshold)));
+  const ink = cartoonInk(img, Math.max(20, Math.min(230, o.threshold)));
   const { lines, blob, half } = centreLines(img, ink, o, place, onProgress);
   const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   onProgress?.(0.55);
@@ -742,7 +828,8 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
     return true;
   });
   const raw = palette(img, flat.length > 100 ? flat : paperPx, Math.max(2, Math.min(24, o.colors)));
-  for (const c of raw.map(tidy)) if (!centers.some((x) => x[0] === c[0] && x[1] === c[1] && x[2] === c[2])) centers.push(c);
+  // Near-same colours (a slightly different red on the chimney and the roof, JPEG noise) become one.
+  for (const c of raw.map(tidy)) if (!centers.some((x) => (x[0] - c[0]) ** 2 + (x[1] - c[1]) ** 2 + (x[2] - c[2]) ** 2 < 30 * 30)) centers.push(c);
   const NONE = 255;
   const cls = new Uint8Array(N).fill(NONE);
   for (const p of paperPx) {
@@ -834,6 +921,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
       queue[qt++] = q;
     }
   }
+  mergeSameColour(region, cc.values, W, H, ink, isBg, Math.max(4, Math.round(half * 3)));
   onProgress?.(0.7);
   // Bounding boxes, so every region is traced on a small crop.
   const box = new Map<number, number[]>();
@@ -869,6 +957,45 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   found.sort((a, b) => b.area - a.area);
   onProgress?.(1);
   return { lines, fills: found.map((f) => f.shape) };
+}
+
+/**
+ * One shape per part: areas of the same colour that only a line separates (the
+ * bricks of a chimney, the panes of a window, a wall under a roof line) become
+ * one shape. The line is drawn on top anyway, so the picture looks the same,
+ * but the colouring has far fewer pieces. Areas must share a real stretch of
+ * line (`minShared` px), not just touch at a corner. The background is never merged.
+ * Rewrites `region` in place.
+ */
+export function mergeSameColour(region: Int32Array, value: number[], W: number, H: number, ink: Uint8Array, isBg: (r: number) => boolean, minShared: number): void {
+  const parent = new Int32Array(value.length);
+  for (let i = 0; i < parent.length; i++) parent[i] = i;
+  const find = (i: number): number => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  const shared = new Map<number, number>();
+  const n = value.length;
+  const touch = (a: number, b: number) => {
+    if (a < 0 || b < 0 || a === b || value[a] !== value[b] || isBg(a) || isBg(b)) return;
+    const key = a < b ? a * n + b : b * n + a;
+    shared.set(key, (shared.get(key) ?? 0) + 1);
+  };
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      // Only where the two areas meet on a line (they were grown into it).
+      if (!ink[p]) continue;
+      if (x + 1 < W) touch(region[p], region[p + 1]);
+      if (y + 1 < H) touch(region[p], region[p + W]);
+    }
+  for (const [key, count] of shared) {
+    if (count < minShared) continue;
+    const a = find(Math.floor(key / n));
+    const b = find(key % n);
+    if (a !== b) parent[Math.max(a, b)] = Math.min(a, b);
+  }
+  for (let p = 0; p < region.length; p++) if (region[p] >= 0) region[p] = find(region[p]);
 }
 
 function smoothClosed(pts: Vec2[], iterations: number): Vec2[] {
