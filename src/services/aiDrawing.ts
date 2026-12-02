@@ -15,6 +15,7 @@ import { makeAnchor } from '@/engine/paths/pathOps';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal } from '@/engine/animation/drawAnim';
 import { coloursAnim, linesAnim } from '@/engine/steps/stepsAnim';
 import { createDocument, createLayer, createPathObject } from './projectService';
+import { coloursFromPicture, dropStrayLines, hideCoveredLines, orderParts, polyline, boxOf, type Cover, type Picture } from './aiParts';
 
 export interface AiItem {
   name?: string;
@@ -41,6 +42,15 @@ export interface AiDrawing {
   speed?: number;
   lines?: AiItem[];
   colours?: AiItem[];
+  /** Newer, simpler form: closed parts back to front, each with its colour and inside lines. */
+  parts?: (AiItem & { details?: (string | AiItem)[]; outline?: boolean })[];
+}
+
+export interface AiImportOptions {
+  /** The same picture the AI traced: colours are read from it. */
+  picture?: Picture;
+  /** Page size for "parts" answers (they are drawn on the AI's own grid and fitted to the page). */
+  page?: { width: number; height: number };
 }
 
 // ---------------------------------------------------------------- forgiving JSON
@@ -436,23 +446,24 @@ export function isAiDrawing(data: unknown): boolean {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
   const d = data as Record<string, unknown>;
   if (d.format === 'prodraw') return false;
-  return ['lines', 'colours', 'colors', 'steps'].some((k) => Array.isArray(d[k])) || (typeof d.drawing === 'object' && d.drawing !== null);
+  return ['parts', 'shapes', 'lines', 'colours', 'colors', 'steps'].some((k) => Array.isArray(d[k])) || (typeof d.drawing === 'object' && d.drawing !== null);
 }
 
 /** Builds a ready-to-play project from an AI drawing. Small mistakes are fixed and listed in `notes`. */
-export function aiDrawingToProject(data: unknown, notes: string[] = []): ProjectDocument {
+export function aiDrawingToProject(data: unknown, notes: string[] = [], opts: AiImportOptions = {}): ProjectDocument {
   let raw = data as Record<string, unknown>;
-  if (raw && typeof raw.drawing === 'object' && raw.drawing && !Array.isArray(raw.lines)) raw = raw.drawing as Record<string, unknown>;
-  const W = clampNum(n(raw.width), 1920, 64, 8192);
-  const H = clampNum(n(raw.height), 1080, 64, 8192);
+  if (raw && typeof raw.drawing === 'object' && raw.drawing && !Array.isArray(raw.lines) && !Array.isArray(raw.parts)) raw = raw.drawing as Record<string, unknown>;
+  const partItems = asItems(raw.parts ?? raw.shapes);
+  const W = partItems.length ? clampNum(opts.page?.width ?? NaN, 1920, 64, 8192) : clampNum(n(raw.width), 1920, 64, 8192);
+  const H = partItems.length ? clampNum(opts.page?.height ?? NaN, 1080, 64, 8192) : clampNum(n(raw.height), 1080, 64, 8192);
   const background = toHex(raw.background) ?? '#ffffff';
   const lineColor = toHex(raw.lineColor ?? raw.lineColour) ?? '#1d1d24';
-  const lineWidth = clampNum(n(raw.lineWidth), Math.max(4, Math.round(Math.min(W, H) / 110)), 1, 80);
+  const lineWidth = clampNum(partItems.length ? NaN : n(raw.lineWidth), Math.max(4, Math.round(Math.min(W, H) / 110)), 1, 80);
   const speed = clampNum(n(raw.speed), 1, 0.2, 5);
   const lineItems = asItems(raw.lines ?? raw.steps);
   const colourItems = asItems(raw.colours ?? raw.colors ?? raw.fills);
   if (raw.colors && !raw.colours) notes.push('read "colors" as "colours"');
-  if (!lineItems.length && !colourItems.length) throw new Error('The drawing has no "lines" and no "colours".');
+  if (!partItems.length && !lineItems.length && !colourItems.length) throw new Error('The drawing has no "parts".');
 
   // Geometry of every item, so the picture can be fitted to the page before objects are made.
   type Made = { it: AiItem & Record<string, unknown>; subs: Subpath[]; index: number };
@@ -474,12 +485,14 @@ export function aiDrawingToProject(data: unknown, notes: string[] = []): Project
     });
     return res;
   };
+  const parts = made(partItems, 'part');
+  const details = parts.map((p) => made(asItems(p.it.details ?? p.it.inside ?? p.it.lines), `line of ${p.it.name ?? `part ${p.index + 1}`}`));
   const lines = made(lineItems, 'line');
   const colours = made(colourItems, 'colour');
-  if (!lines.length && !colours.length) throw new Error('None of the shapes could be read. Ask the AI to use SVG path data in "d".');
+  if (!parts.length && !lines.length && !colours.length) throw new Error('None of the shapes could be read. Ask the AI to use SVG path data in "d".');
 
-  // Fit to the page when the picture is off the page, or tiny (an AI drawing on a 100×100 grid).
-  const all = [...lines, ...colours].flatMap((m) => m.subs.flatMap((s) => s.anchors));
+  // Fit to the page. Parts are always fitted (the AI draws on its own grid); older answers only when off the page or tiny.
+  const all = [...parts, ...details.flat(), ...lines, ...colours].flatMap((m) => m.subs.flatMap((s) => s.anchors));
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const a of all) {
     minX = Math.min(minX, a.x);
@@ -494,12 +507,12 @@ export function aiDrawingToProject(data: unknown, notes: string[] = []): Project
   const tiny = Math.max(bw / W, bh / H) < 0.2;
   let map = (p: Vec2) => p;
   let k = 1;
-  if ((off || tiny) && bw > 0 && bh > 0) {
+  if ((parts.length || off || tiny) && bw > 0 && bh > 0) {
     k = Math.min((W * 0.84) / bw, (H * 0.84) / bh);
     const ox = W / 2 - ((minX + maxX) / 2) * k;
     const oy = H / 2 - ((minY + maxY) / 2) * k;
     map = (p) => ({ x: p.x * k + ox, y: p.y * k + oy });
-    notes.push(off ? 'the picture was off the page, so it was moved and sized to fit' : 'the picture was very small, so it was made bigger');
+    if (!parts.length) notes.push(off ? 'the picture was off the page, so it was moved and sized to fit' : 'the picture was very small, so it was made bigger');
   }
   const mapSub = (s: Subpath): Subpath => ({
     closed: s.closed,
@@ -508,6 +521,62 @@ export function aiDrawingToProject(data: unknown, notes: string[] = []): Project
       return { ...a, x: p.x, y: p.y, hin: a.hin && { x: a.hin.x * k, y: a.hin.y * k }, hout: a.hout && { x: a.hout.x * k, y: a.hout.y * k } };
     }),
   });
+
+  type Spec = { it: AiItem & Record<string, unknown>; subs: Subpath[]; index: number };
+  let colourSpecs: Spec[];
+  let lineSpecs: Spec[];
+  if (parts.length) {
+    // Every part is a colour (unless its colour is "none") and its outline is a line.
+    const mapped = parts.map((p) => ({ ...p, subs: p.subs.map(mapSub) }));
+    const filled = mapped.map((p) => String(p.it.color ?? p.it.colour ?? p.it.fill ?? '').toLowerCase() !== 'none');
+    colourSpecs = mapped.filter((_, i) => filled[i]).map((p) => ({ ...p, subs: p.subs.map((s) => ({ ...s, closed: true })) }));
+    const covers: (Cover | null)[] = mapped.map((p, i) => {
+      if (!filled[i]) return null;
+      const poly = polyline({ ...p.subs[0], closed: true }, 2);
+      return { poly, box: boxOf(poly) };
+    });
+    // Lines of each part, with the bits hidden behind later (front) parts cut away.
+    let cut = 0;
+    const partLines = mapped.map((p, i) => {
+      const front = covers.slice(i + 1).filter((c): c is Cover => !!c);
+      const rings: { it: Spec['it']; sub: Subpath }[] = [];
+      const add = (it: Spec['it'], subs: Subpath[]) => {
+        for (const sub of subs) {
+          const pieces = hideCoveredLines(sub, front, lineWidth * 0.8);
+          if (pieces.length !== 1 || pieces[0] !== sub) cut++;
+          for (const piece of pieces) rings.push({ it, sub: piece });
+        }
+      };
+      if (p.it.outline !== false) add(p.it, p.subs);
+      for (const d of details[i]) add({ ...d.it, name: d.it.name ?? p.it.name }, d.subs.map(mapSub));
+      return rings;
+    });
+    if (cut) notes.push(`hid ${cut} line${cut > 1 ? 's' : ''} behind the parts in front`);
+    // Drop scribbles and lines drawn twice.
+    const flat = partLines.flatMap((rs, pi) => rs.map((r) => ({ ...r, pi })));
+    const size = Math.hypot(bw * k, bh * k);
+    const keep = new Set(dropStrayLines(flat.map((r) => polyline(r.sub, 2)), size * 0.012, lineWidth * 0.9));
+    const dropped = flat.length - keep.size;
+    if (dropped) notes.push(`removed ${dropped} tiny or double line${dropped > 1 ? 's' : ''}`);
+    // Drawing order: big parts first, then what is inside them, top to bottom.
+    const order = orderParts(mapped.map((p) => boxOf(polyline({ ...p.subs[0], closed: true }, 4))));
+    lineSpecs = [];
+    for (const pi of order)
+      flat.forEach((r, i) => {
+        if (r.pi === pi && keep.has(i)) lineSpecs.push({ it: r.it, subs: [r.sub], index: pi });
+      });
+  } else {
+    colourSpecs = colours.map((m) => ({ ...m, subs: m.subs.map(mapSub) }));
+    lineSpecs = lines.map((m) => ({ ...m, subs: m.subs.map(mapSub) }));
+  }
+
+  // Colours from the picture, when the person gave it to the app too.
+  let pictureHex: (string | null)[] = [];
+  if (opts.picture && colourSpecs.length) {
+    pictureHex = coloursFromPicture(colourSpecs.map((c) => polyline({ ...c.subs[0], closed: true }, 2)), opts.picture);
+    const changed = pictureHex.filter((h, i) => h && h !== toHex(colourSpecs[i].it.color ?? colourSpecs[i].it.colour ?? colourSpecs[i].it.fill)).length;
+    if (changed) notes.push(`took ${changed} colour${changed > 1 ? 's' : ''} from your picture`);
+  }
 
   let doc = createDocument(typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : 'AI drawing', { width: W, height: H, background, transparent: false });
   const colourLayer = { ...createLayer('Steps – colours', 'vector'), steps: 'colours' as const };
@@ -520,10 +589,10 @@ export function aiDrawingToProject(data: unknown, notes: string[] = []): Project
   const noStroke = { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null };
 
   let badColour = 0;
-  colours.forEach((m, ci) => {
-    const subs = m.subs.map(mapSub);
-    if (subs.some((s) => !s.closed)) notes.push(`closed colour ${m.index + 1}${m.it.name ? ` (${m.it.name})` : ''}, its shape was open`);
-    let hex = toHex(m.it.color ?? m.it.colour ?? m.it.fill);
+  colourSpecs.forEach((m, ci) => {
+    const subs = m.subs;
+    if (!parts.length && subs.some((s) => !s.closed)) notes.push(`closed colour ${m.index + 1}${m.it.name ? ` (${m.it.name})` : ''}, its shape was open`);
+    let hex = pictureHex[ci] ?? toHex(m.it.color ?? m.it.colour ?? m.it.fill);
     if (!hex) {
       hex = KID_PALETTE[ci % KID_PALETTE.length];
       badColour++;
@@ -539,9 +608,9 @@ export function aiDrawingToProject(data: unknown, notes: string[] = []): Project
   });
   if (badColour) notes.push(`${badColour} colour${badColour > 1 ? 's' : ''} had no colour I could read, so a bright colour was picked`);
 
-  lines.forEach((m, li) => {
-    const subs = m.subs.map(mapSub);
-    const color = toHex(m.it.color ?? m.it.colour) ?? lineColor;
+  lineSpecs.forEach((m, li) => {
+    const subs = m.subs;
+    const color = toHex(m.it.lineColor ?? m.it.lineColour ?? (parts.length ? undefined : m.it.color ?? m.it.colour)) ?? lineColor;
     const w = clampNum(n(m.it.width), lineWidth, 0.5, 120);
     const s = n(m.it.seconds);
     subs.forEach((sub, si) => {
@@ -550,7 +619,7 @@ export function aiDrawingToProject(data: unknown, notes: string[] = []): Project
       const obj: PathObject = { ...o, fill: { kind: 'none' } };
       objects[obj.id] = obj;
       lineIds.push(obj.id);
-      if (Number.isFinite(s) && s > 0) lineOverrides[obj.id] = { draw: Math.min(s / subs.length, 60) };
+      if (Number.isFinite(s) && s > 0 && !parts.length) lineOverrides[obj.id] = { draw: Math.min(s / subs.length, 60) };
     });
   });
 

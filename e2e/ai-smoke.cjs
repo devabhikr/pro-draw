@@ -30,8 +30,8 @@ async function run(kind) {
   await page.click('[data-testid=ai-copy]');
   await page.waitForTimeout(200);
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
-  assert.ok(prompt.includes('Draw: a happy cat'), 'prompt copied with the subject');
-  assert.ok(prompt.includes('"prodraw": "ai-drawing"'), 'prompt shows the format');
+  assert.ok(prompt.includes('DRAW: a happy cat'), 'prompt copied with the subject');
+  assert.ok(prompt.includes('"prodraw": "ai-drawing"') && prompt.includes('"parts"'), 'prompt shows the format');
   await page.fill('[data-testid=ai-answer]', ANSWER);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `ai-1-dialog-${kind}.png`) });
   await page.click('[data-testid=ai-open]');

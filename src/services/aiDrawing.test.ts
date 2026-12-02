@@ -6,23 +6,77 @@ import { drawAnimTotal } from '@/engine/animation/drawAnim';
 import { worldBounds } from '@/engine/selection/geometry';
 
 describe('AI drawing import', () => {
-  it('turns the example into a Steps project that plays lines then colours', () => {
-    const doc = validateProject(aiDrawingToProject(AI_EXAMPLE));
+  it('turns the example (parts) into a Steps project that plays lines then colours', () => {
+    const notes: string[] = [];
+    const doc = validateProject(aiDrawingToProject(AI_EXAMPLE, notes));
+    expect(doc.canvas.width).toBe(1920);
     expect(doc.layerOrder).toHaveLength(2);
     const [colours, lines] = doc.layerOrder.map((id) => doc.layers[id]);
     expect(lines.steps).toBe('lines');
     expect(colours.steps).toBe('colours');
-    expect(lines.objectIds.map((id) => doc.objects[id].name)).toEqual(['apple', 'stem', 'leaf', 'shine']);
-    expect(colours.drawAnim!.order.map((id) => doc.objects[id].name)).toEqual(['apple', 'leaf']);
+    // Colours paint back to front, as the AI listed them.
+    expect(colours.drawAnim!.order.map((id) => doc.objects[id].name)).toEqual(['leaf', 'stem', 'apple', 'shine']);
+    expect(doc.objects[colours.objectIds[3]].fill).toEqual({ kind: 'solid', color: '#ffffff' });
+    // Lines: the big apple first, then the parts inside or next to it.
+    const names = lines.drawAnim!.order.map((id) => doc.objects[id].name);
+    expect(names[0]).toBe('apple');
+    expect(names).toContain('shine');
     expect(colours.drawAnim!.startAfter).toBe(lines.id);
-    expect(doc.objects[colours.objectIds[0]].fill).toEqual({ kind: 'solid', color: '#e53935' });
-    expect(doc.objects[lines.objectIds[1]].geometry.closed).toBe(false);
-    expect(doc.objects[lines.objectIds[0]].geometry.closed).toBe(true);
-    // The apple outline: 4 curves → 4 anchors (the end point joins the start).
-    expect(doc.objects[lines.objectIds[0]].geometry.anchors).toHaveLength(4);
+    // The stem's bottom is behind the apple, so its outline is cut there.
+    expect(notes.join(' ')).toMatch(/hid \d+ line/);
+    // Fitted big and in the middle of the page.
+    const all = colours.objectIds.map((id) => worldBounds(doc.objects[id]));
+    const top = Math.min(...all.map((b) => b.minY));
+    const bottom = Math.max(...all.map((b) => b.maxY));
+    expect(bottom - top).toBeGreaterThan(850);
     const total = drawAnimTotal(doc);
     expect(total).toBeGreaterThan(3);
     expect(doc.timeline.duration).toBeGreaterThanOrEqual(total);
+  });
+
+  it('hides the outline of a back part under the front part, and drops double and tiny lines', () => {
+    const notes: string[] = [];
+    const doc = aiDrawingToProject(
+      {
+        parts: [
+          { name: 'arm', color: '#ff0000', d: 'M100 400 L600 400 L600 500 L100 500 Z' },
+          { name: 'body', color: '#0000ff', d: 'M400 200 L800 200 L800 800 L400 800 Z', details: ['M500 300 L700 300', 'M500 301 L700 301', 'M600 600 L601 601'] },
+        ],
+      },
+      notes,
+    );
+    const lines = Object.values(doc.objects).filter((o) => o.fill.kind === 'none');
+    const arm = lines.filter((o) => o.name === 'arm');
+    expect(arm).toHaveLength(1);
+    // The arm outline stops at the body edge (x 400 on the AI grid), it does not cross the body.
+    const b = worldBounds(arm[0]);
+    const body = worldBounds(lines.find((o) => o.name === 'body' && o.geometry.closed)!);
+    expect(b.maxX).toBeLessThan(body.minX + 15);
+    expect(arm[0].geometry.closed).toBe(false);
+    // One detail kept: the copy on top of it and the dot are gone.
+    expect(lines.filter((o) => o.name === 'body')).toHaveLength(2);
+    expect(notes.join(' ')).toMatch(/removed 2 tiny or double lines/);
+  });
+
+  it('takes the colours from the picture when it is given', () => {
+    // A 200×200 picture: blue square with a white circle in it, black outlines, on white paper.
+    const W = 200;
+    const data = new Uint8ClampedArray(W * W * 4).fill(255);
+    const set = (x: number, y: number, c: number[]) => data.set([...c, 255], (y * W + x) * 4);
+    for (let y = 40; y < 160; y++) for (let x = 40; x < 160; x++) set(x, y, x < 43 || x > 156 || y < 43 || y > 156 ? [20, 20, 20] : [30, 80, 220]);
+    for (let y = 70; y < 130; y++) for (let x = 70; x < 130; x++) if ((x - 100) ** 2 + (y - 100) ** 2 < 28 ** 2) set(x, y, (x - 100) ** 2 + (y - 100) ** 2 > 25 ** 2 ? [20, 20, 20] : [255, 255, 255]);
+    const notes: string[] = [];
+    // The AI got the colours wrong (red square, black "eye").
+    const doc = aiDrawingToProject(
+      { parts: [{ name: 'square', color: '#ff0000', d: 'M0 0 L600 0 L600 600 L0 600 Z' }, { name: 'eye', color: '#000000', d: 'M150 300 C150 217 217 150 300 150 C383 150 450 217 450 300 C450 383 383 450 300 450 C217 450 150 383 150 300 Z' }] },
+      notes,
+      { picture: { data, width: W, height: W } },
+    );
+    const fills = Object.values(doc.objects).filter((o) => o.fill.kind === 'solid');
+    const col = (name: string) => (fills.find((o) => o.name === name)!.fill as { color: string }).color;
+    expect(col('square')).toMatch(/^#(1|2)[0-9a-f](4|5)[0-9a-f](d|e)[0-9a-f]$/);
+    expect(col('eye')).toBe('#ffffff');
+    expect(notes.join(' ')).toMatch(/took 2 colours from your picture/);
   });
 
   it('reads a typical chat answer with words, fences, comments, trailing commas and curly quotes', () => {
@@ -117,9 +171,9 @@ describe('SVG path data', () => {
 
 describe('AI prompt', () => {
   it('names the subject and its example is a valid AI drawing', () => {
-    const p = aiPrompt('a happy dog', { width: 1080, height: 1920 });
-    expect(p).toContain('Draw: a happy dog');
-    expect(p).toContain('"width": 1080');
+    const p = aiPrompt('a happy dog');
+    expect(p).toContain('DRAW: a happy dog');
+    expect(aiPrompt('my dog', { picture: true })).toContain('TRACE THE PICTURE I ATTACHED (my dog)');
     const example = p.slice(p.indexOf('EXAMPLE'));
     const data = parseLooseJson(example);
     expect(isAiDrawing(data)).toBe(true);

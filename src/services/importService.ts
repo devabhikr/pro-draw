@@ -50,14 +50,15 @@ async function decode(file: File): Promise<{ source: CanvasImageSource; width: n
 }
 
 /** Imports an image file as a new reference layer above the active layer. Returns the layer id. */
-export async function importImageFile(file: File): Promise<Id> {
+export async function importImageFile(file: File, opts: { big?: boolean } = {}): Promise<Id> {
   if (!isImportableImage(file)) throw new Error(`"${file.name}" is not a supported image (PNG, JPG, WebP, GIF or SVG).`);
   const { source, width, height, close } = await decode(file);
   const doc = documentStore.getState().doc;
   const { width: W, height: H } = doc.canvas;
   // Fit inside the canvas (never upscale small images beyond 1:1 unless they are vector).
   const isSvg = /svg/i.test(file.type) || /\.svg$/i.test(file.name);
-  const s = Math.min(W / width, H / height, isSvg ? Infinity : 1);
+  // `big`: fill 90% of the page, even when the picture is small (for tracing).
+  const s = opts.big ? Math.min((W * 0.9) / width, (H * 0.9) / height) : Math.min(W / width, H / height, isSvg ? Infinity : 1);
   const w = width * s;
   const h = height * s;
   const name = file.name.replace(/\.[^.]+$/, '') || 'Image';

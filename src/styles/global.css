@@ -1861,3 +1861,21 @@ kbd {
   cursor: pointer;
   font: inherit;
 }
+.ai-picture {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 6px 0 10px;
+}
+.ai-picture img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  border: 1px solid var(--border, #444);
+  border-radius: 6px;
+  background: #fff;
+  flex: none;
+}
+.ai-picture .note {
+  margin: 4px 0;
+}
