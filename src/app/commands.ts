@@ -2,7 +2,7 @@
  * Editor commands: the single place UI buttons, menus and shortcuts call into.
  * Commands talk to the framework-agnostic stores and the pure engine modules.
  */
-import type { AnchorType, Id, ProjectDocument, SceneObject } from '@/types/document';
+import type { AnchorType, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { viewStore } from '@/stores/viewStore';
@@ -23,7 +23,7 @@ import {
 } from '@/engine/document/mutations';
 import { closePath, convertAnchor, openPath, simplifyGeometry, smoothAnchors } from '@/engine/paths/pathOps';
 import { createDocument, createLayer, validateProject } from '@/services/projectService';
-import { aiDrawingToProject, isAiDrawing, parseLooseJson } from '@/services/aiDrawing';
+import { aiDrawingToProject, isAiDrawing, parseLooseJson, type AiImportOptions } from '@/services/aiDrawing';
 import { blockOf, contentLayerCount, deleteLayerBlock, dropLayer, duplicateLayerBlock, groupLayers, isGroup, layerLocked, layerShown, stepLayer, ungroup } from '@/engine/document/groups';
 import * as storage from '@/services/storageService';
 import { deleteSelectedAnchors } from '@/engine/tools/NodeTool';
@@ -101,12 +101,29 @@ export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, stri
  * "AI drawing" JSON written by an AI chat. Small mistakes in the JSON are fixed
  * and listed in `notes`.
  */
-export async function importProjectText(text: string, notes: string[] = []) {
+export async function importProjectText(text: string, notes: string[] = [], ai: AiImportOptions & { guide?: (doc: ProjectDocument) => { layer: Layer; png: string } | null } = {}) {
   const data = parseLooseJson(text, notes);
-  const doc = isAiDrawing(data) ? aiDrawingToProject(data, notes) : validateProject(data);
-  const rasters = isAiDrawing(data) ? undefined : (data as { rasterAssets?: Record<Id, string> }).rasterAssets;
+  let doc = isAiDrawing(data) ? aiDrawingToProject(data, notes, ai) : validateProject(data);
+  let rasters = isAiDrawing(data) ? undefined : (data as { rasterAssets?: Record<Id, string> }).rasterAssets;
+  // The picture the AI traced, as a hidden sketch layer at the bottom (never in the video).
+  const g = isAiDrawing(data) && ai.guide ? ai.guide(doc) : null;
+  if (g) {
+    doc = { ...doc, layers: { ...doc.layers, [g.layer.id]: g.layer }, layerOrder: [g.layer.id, ...doc.layerOrder] };
+    rasters = { [g.layer.id]: g.png };
+  }
   await loadDocument(doc, rasters);
   return doc;
+}
+
+/** Imports a picture big on a new page and opens Trace image (cartoon: lines, then colours). */
+export async function tracePictureFile(file: File) {
+  const s = documentStore.getState();
+  if (s.revision !== s.savedRevision) await saveNow(true);
+  const { width, height } = doc().canvas;
+  await loadDocument(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }));
+  const id = await importImageFile(file, { big: true });
+  sel().setActiveLayer(id);
+  uiStore.getState().openDialog('trace');
 }
 
 /** Portable project file: document JSON plus painting layers as embedded PNG data. */
