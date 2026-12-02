@@ -1,9 +1,11 @@
 /**
- * Minimal WebM (Matroska) muxer for one video track, written for exact
- * frame timing with WebCodecs. Produces: EBML header, Segment { Info, Tracks,
- * Clusters of SimpleBlocks, Cues }. No dependencies; everything is buffered in
- * memory (fine for the video lengths this editor produces).
+ * Minimal WebM (Matroska) muxer for one video track and an optional Opus
+ * sound track, written for exact frame timing with WebCodecs. Produces: EBML
+ * header, Segment { Info, Tracks, Clusters of SimpleBlocks, Cues }. No
+ * dependencies; everything is buffered in memory (fine for the video lengths
+ * this editor produces).
  */
+import type { EncodedAudio } from './audioTrack';
 
 type Bytes = Uint8Array;
 
@@ -96,6 +98,12 @@ const ID = {
   CueTrackPositions: 0xb7,
   CueTrack: 0xf7,
   CueClusterPosition: 0xf1,
+  CodecPrivate: 0x63a2,
+  CodecDelay: 0x56aa,
+  SeekPreRoll: 0x56bb,
+  Audio: 0xe1,
+  SamplingFrequency: 0xb5,
+  Channels: 0x9f,
 } as const;
 
 export interface MuxerOptions {
@@ -110,11 +118,37 @@ interface Frame {
   /** Milliseconds. */
   time: number;
   key: boolean;
+  /** 1 = video, 2 = sound. */
+  track?: 1 | 2;
 }
 
 export class WebmMuxer {
   private frames: Frame[] = [];
+  private audio: EncodedAudio | null = null;
   constructor(private opts: MuxerOptions) {}
+
+  /** Adds the Opus sound track (all of it at once). */
+  setAudio(a: EncodedAudio) {
+    if (a.codec !== 'opus') throw new Error('WebM sound must be Opus.');
+    this.audio = a;
+  }
+
+  private audioEntry(a: EncodedAudio): Bytes {
+    const d = a.description;
+    const isHead = d.length >= 19 && String.fromCharCode(...d.subarray(0, 8)) === 'OpusHead';
+    const preSkip = isHead ? new DataView(d.buffer, d.byteOffset, d.byteLength).getUint16(10, true) : 312;
+    return master(ID.TrackEntry, [
+      uint(ID.TrackNumber, 2),
+      uint(ID.TrackUID, 2),
+      uint(ID.FlagLacing, 0),
+      str(ID.CodecID, 'A_OPUS'),
+      uint(ID.TrackType, 2),
+      ...(isHead ? [el(ID.CodecPrivate, d)] : []),
+      uint(ID.CodecDelay, Math.round((preSkip / 48000) * 1e9)),
+      uint(ID.SeekPreRoll, 80_000_000),
+      master(ID.Audio, [float(ID.SamplingFrequency, a.sampleRate), uint(ID.Channels, a.channels)]),
+    ]);
+  }
 
   /** Adds an encoded frame. `timeUs` is the presentation time in microseconds. */
   addFrame(data: Bytes, timeUs: number, key: boolean) {
@@ -147,27 +181,32 @@ export class WebmMuxer {
         uint(ID.DefaultDuration, Math.round(1e9 / fps)),
         master(ID.Video, [uint(ID.PixelWidth, width), uint(ID.PixelHeight, height)]),
       ]),
+      ...(this.audio ? [this.audioEntry(this.audio)] : []),
     ]);
+    // Video and sound blocks in time order (video first at equal times), sound cut at the video end.
+    const audioFrames: Frame[] = (this.audio?.chunks ?? []).filter((c) => c.timeUs / 1000 < durationMs).map((c) => ({ data: c.data, time: Math.round(c.timeUs / 1000), key: true, track: 2 }));
+    const frames = audioFrames.length ? [...this.frames, ...audioFrames].sort((a, b) => a.time - b.time || (a.track ?? 1) - (b.track ?? 1)) : this.frames;
+    const isVideoKey = (f: Frame) => f.key && (f.track ?? 1) === 1;
     // Clusters start at every keyframe (and at least every 30 s so block offsets fit in int16).
     const clusters: Bytes[] = [];
     const cues: { time: number; offset: number }[] = [];
     let offset = info.length + tracks.length;
     let i = 0;
-    while (i < this.frames.length) {
-      const start = this.frames[i].time;
+    while (i < frames.length) {
+      const start = frames[i].time;
       const blocks: Bytes[] = [uint(ID.Timecode, start)];
       let j = i;
-      while (j < this.frames.length && (j === i || (!this.frames[j].key && this.frames[j].time - start < 30000))) {
-        const f = this.frames[j];
+      while (j < frames.length && (j === i || (!isVideoKey(frames[j]) && frames[j].time - start < 30000))) {
+        const f = frames[j];
         const head = new Uint8Array(4);
-        head[0] = 0x81; // track number 1 as a 1-byte vint
+        head[0] = 0x80 | (f.track ?? 1); // track number as a 1-byte vint
         new DataView(head.buffer).setInt16(1, f.time - start);
         head[3] = f.key ? 0x80 : 0x00;
         blocks.push(el(ID.SimpleBlock, concat([head, f.data])));
         j++;
       }
       const cluster = master(ID.Cluster, blocks);
-      cues.push({ time: start, offset });
+      if (isVideoKey(frames[i])) cues.push({ time: start, offset });
       clusters.push(cluster);
       offset += cluster.length;
       i = j;
