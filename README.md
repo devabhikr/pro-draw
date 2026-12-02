@@ -29,6 +29,7 @@ Every push to `main` builds the app and publishes it to GitHub Pages (`.github/w
 
 ## What works now
 
+- **Draw with AI (New → Draw with AI):** copy a prompt into a free AI chat (Claude, Gemini, ChatGPT…), paste its JSON answer back, and the drawing opens ready to play: lines with the hand and marker, then colours. Small AI mistakes are fixed on import. Steps and prompt: [docs/AI-PROMPT.md](docs/AI-PROMPT.md). Test: `node e2e/ai-smoke.cjs`.
 - **Pen tool (P):** click for corners, drag for curves (symmetric handles), Alt-drag to break handles, Shift to constrain to 45°. Click the first point to close a shape, Enter/Esc to finish an open path, Backspace to remove the last point. Click the endpoint of a selected open path to continue it.
 - **Node tool (A):** select nodes (click, Shift-click, marquee), drag nodes or handles, Alt-drag to break a handle, drag a curve segment to bend it, double-click a curve to add a node, double-click a node to toggle corner/smooth, Delete removes nodes, arrow keys nudge. Corner / smooth / symmetric conversion. Close and open paths. Auto-smooth. Simplify with an adjustable strength.
 - **Select (V) / Move (M):** click, Shift-click, marquee, drag to move, Alt-drag to duplicate, scale handles (Shift keeps proportions, Alt scales from the centre), rotate handle (Shift snaps to 15°). Numeric X/Y/W/H/rotation, flip, opacity.

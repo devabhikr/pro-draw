@@ -13,6 +13,7 @@ import { IMPORT_ACCEPT } from '@/services/importService';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
 import { TraceDialog } from './TraceDialog';
 import { TextDialog } from './TextDialog';
+import { AiDialog } from './AiDialog';
 import { AudioDialog } from './AudioDialog';
 import { audibleClips } from '@/engine/audio/audioMix';
 import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
@@ -113,6 +114,9 @@ function NewDialog() {
         <button type="button" className="btn" data-testid="new-empty" onClick={() => void start()}>
           <Icon name="new" size={16} /> Start fresh with an empty page
         </button>
+        <button type="button" className="btn" data-testid="new-ai" onClick={() => cmd.openDialog('ai')} title="A free AI chat draws the picture for you; paste its answer to open it">
+          <Icon name="wand" size={16} /> Draw with AI (paste from ChatGPT, Gemini…)
+        </button>
       </div>
       <input
         ref={fileRef}
@@ -153,9 +157,11 @@ function OpenDialog() {
   }, []);
   const importFile = async (f: File) => {
     try {
-      const doc = await cmd.importProjectText(await f.text());
+      const notes: string[] = [];
+      const doc = await cmd.importProjectText(await f.text(), notes);
       await cmd.saveNow(true);
       toast(`Imported "${doc.name}"`, 'success');
+      if (notes.length) toast(`Fixed: ${notes.join('; ')}.`, 'info');
       closeDialog();
     } catch (e) {
       toast(`Import failed: ${(e as Error).message}`, 'error');
@@ -170,6 +176,9 @@ function OpenDialog() {
           <input ref={fileRef} type="file" accept=".json,.prodraw,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
           <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
             Import project file…
+          </button>
+          <button type="button" className="btn" onClick={() => cmd.openDialog('ai')}>
+            Paste AI drawing…
           </button>
           <button type="button" className="btn" onClick={closeDialog}>
             Close
@@ -556,6 +565,8 @@ export function Dialogs() {
       return <AudioDialog />;
     case 'shortcuts':
       return <ShortcutsDialog />;
+    case 'ai':
+      return <AiDialog />;
     default:
       return null;
   }

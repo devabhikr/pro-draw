@@ -7,7 +7,7 @@
  * Two layers hold the work: "Steps – lines" (the hand-drawn lines, drawn first)
  * above "Steps – colours" (one fill-only shape per tapped part, coloured after).
  */
-import type { DrawAnimation, Id, Paint, PathObject, ProjectDocument, Vec2 } from '@/types/document';
+import type { Id, Paint, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { colorOfPaint, toolStore } from '@/stores/toolStore';
@@ -23,24 +23,13 @@ import { toSvgPathData } from '@/engine/paths/pathOps';
 import { hitTestObject, worldBounds } from '@/engine/selection/geometry';
 import { colourName } from '@/engine/trace/cartoon';
 import { regionAt, regionToShape, strokeToGeometry } from '@/engine/steps/handSteps';
+import { BASE_DRAW, coloursAnim, linesAnim } from '@/engine/steps/stepsAnim';
 import { animationTotal, flushLiveEdit, growTimeline, liveEdit } from './commands';
 
 const doc = () => documentStore.getState().doc;
 const apply = (label: string, fn: (d: ProjectDocument) => ProjectDocument) => documentStore.getState().apply(label, fn);
 
-/** Speed 1×: marker in px/s and brush in px/s. */
-const BASE_DRAW = 380;
-const BASE_FILL = 700;
-
 const NO_STROKE = { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null };
-
-/** Animation settings of the two Steps layers at a speed (1 = normal). */
-function linesAnim(speed: number): Partial<DrawAnimation> {
-  return { palette: false, pencil: true, pen: 'marker', hand: true, keepLines: true, drawSpeed: BASE_DRAW * speed, minDraw: 0.3 / speed, maxDraw: 60, gap: 0.35 / speed, partPause: 0, startAt: 0.5, sequence: 'outlines-first' };
-}
-function coloursAnim(speed: number, lines: Id): Partial<DrawAnimation> {
-  return { colourOnly: true, hand: true, pencil: false, keepLines: false, palette: true, fillStyle: 'brush', fillSpeed: BASE_FILL * speed, pickDuration: 0.9 / speed, fillDuration: 0.9 / speed, gap: 0.2 / speed, partPause: 0, startAfter: lines, startAt: 0.4, sequence: 'outlines-first' };
-}
 
 /** The Steps layers of a document (the top-most ones when there are several). */
 export function stepLayers(d: ProjectDocument): { lines: Id | null; colours: Id | null } {

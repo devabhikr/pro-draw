@@ -1673,6 +1673,47 @@ kbd {
   gap: 4px;
 }
 
+/* ---------- Draw with AI dialog ---------- */
+.ai-step {
+  margin: 12px 0 6px;
+  font-size: 14px;
+}
+.ai-step:first-child {
+  margin-top: 0;
+}
+.ai-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 6px 0;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: inherit;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 6px 8px;
+  resize: vertical;
+}
+.ai-text:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.ai-error {
+  font-size: 12px;
+  margin: 6px 0;
+}
+.ai-fix {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
 /* ---------- sound ---------- */
 .tl-track-lane .sound-bar {
   position: absolute;
