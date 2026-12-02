@@ -49,6 +49,64 @@ describe('traceCartoon', () => {
   });
 });
 
+/** Paints a picture from a function of (x, y) → rgb. */
+function paint(W: number, H: number, at: (x: number, y: number) => number[]): TraceImage {
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) data.set([...at(x, y), 255], (y * W + x) * 4);
+  return { data, width: W, height: H };
+}
+
+describe('traceCartoon: one shape per part', () => {
+  it('makes a brick wall ONE red shape, with the brick lines as lines on top', () => {
+    // Red box 40..160 x 40..120 with a black 4 px outline and 2 px brick lines.
+    const img = paint(200, 160, (x, y) => {
+      const inBox = x >= 40 && x < 160 && y >= 40 && y < 120;
+      const edge = inBox && (x < 44 || x >= 156 || y < 44 || y >= 116);
+      const row = Math.floor((y - 44) / 18);
+      const brick = inBox && ((y - 44) % 18 < 2 || (x - 44 + (row % 2) * 15) % 30 < 2);
+      return edge || brick ? [20, 20, 20] : inBox ? [210, 70, 60] : [255, 255, 255];
+    });
+    const r = traceCartoon(img, { ...DEFAULT_TRACE });
+    expect(r.fills).toHaveLength(1);
+    expect(colourName(r.fills[0].color)).toBe('Red');
+    expect(r.lines.length).toBeGreaterThan(5);
+  });
+
+  it('keeps a faint thin line (lighter than the line darkness) instead of skipping it', () => {
+    // Black ring, and a grey 2 px line across it that is never darker than 140.
+    const img = paint(160, 160, (x, y) => {
+      const d = Math.hypot(x - 80, y - 80);
+      if (d >= 50 && d < 55) return [15, 15, 15];
+      if (d < 50 && Math.abs(y - 80) < 1) return [140, 140, 150];
+      return d < 50 ? [250, 220, 150] : [255, 255, 255];
+    });
+    const r = traceCartoon(img, { ...DEFAULT_TRACE });
+    const across = r.lines.filter((l) => !l.closed && l.anchors.every((a) => Math.abs(a.y - 80) < 3));
+    expect(across.length).toBe(1);
+    const xs = across[0].anchors.map((a) => a.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(90);
+  });
+
+  it('keeps a bold square frame as ONE line, without black blobs at its corners', () => {
+    // Thin 2 px circles and a line (they set the usual line width) and a bold 9 px square frame.
+    const img = paint(220, 150, (x, y) => {
+      const d = Math.hypot(x - 50, y - 70);
+      if ((d >= 30 && d < 32) || (d >= 20 && d < 22) || (d >= 10 && d < 12)) return [10, 10, 10];
+      if (y >= 130 && y < 132 && x >= 10 && x < 210) return [10, 10, 10];
+      const inner = x >= 109 && x < 191 && y >= 29 && y < 111;
+      const outer = x >= 100 && x < 200 && y >= 20 && y < 120;
+      if (outer && !inner) return [10, 10, 10];
+      return inner ? [170, 220, 255] : [255, 255, 255];
+    });
+    const r = traceCartoon(img, { ...DEFAULT_TRACE });
+    const frame = r.lines.filter((l) => l.anchors.every((a) => a.x > 90));
+    expect(frame).toHaveLength(1);
+    expect(frame[0].closed).toBe(true);
+    expect(frame[0].width).toBeGreaterThan(6);
+    expect(r.fills.every((f) => colourName(f.color) !== 'Black')).toBe(true);
+  });
+});
+
 /** Black rings on white: `edges` gives each ring as two thin edges with a white strip between (a "double line"). */
 function rings(edges: boolean): TraceImage {
   const W = 160;
