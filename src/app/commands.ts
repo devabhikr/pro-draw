@@ -22,7 +22,8 @@ import {
   type ZOrderOp,
 } from '@/engine/document/mutations';
 import { closePath, convertAnchor, openPath, simplifyGeometry, smoothAnchors } from '@/engine/paths/pathOps';
-import { createDocument, createLayer, parseProject } from '@/services/projectService';
+import { createDocument, createLayer, validateProject } from '@/services/projectService';
+import { aiDrawingToProject, isAiDrawing, parseLooseJson } from '@/services/aiDrawing';
 import { blockOf, contentLayerCount, deleteLayerBlock, dropLayer, duplicateLayerBlock, groupLayers, isGroup, layerLocked, layerShown, stepLayer, ungroup } from '@/engine/document/groups';
 import * as storage from '@/services/storageService';
 import { deleteSelectedAnchors } from '@/engine/tools/NodeTool';
@@ -94,15 +95,15 @@ export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, stri
   if (rasters) for (const lid of Object.keys(rasters)) dirtySurfaces.add(lid);
 }
 
-/** Opens a project file (JSON with optional embedded painting-layer PNGs). */
-export async function importProjectText(text: string) {
-  const doc = parseProject(text);
-  let rasters: Record<Id, string> | undefined;
-  try {
-    rasters = (JSON.parse(text) as { rasterAssets?: Record<Id, string> }).rasterAssets;
-  } catch {
-    /* parseProject already validated */
-  }
+/**
+ * Opens a project file (JSON with optional embedded painting-layer PNGs), or an
+ * "AI drawing" JSON written by an AI chat. Small mistakes in the JSON are fixed
+ * and listed in `notes`.
+ */
+export async function importProjectText(text: string, notes: string[] = []) {
+  const data = parseLooseJson(text, notes);
+  const doc = isAiDrawing(data) ? aiDrawingToProject(data, notes) : validateProject(data);
+  const rasters = isAiDrawing(data) ? undefined : (data as { rasterAssets?: Record<Id, string> }).rasterAssets;
   await loadDocument(doc, rasters);
   return doc;
 }
