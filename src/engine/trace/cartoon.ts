@@ -776,6 +776,29 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
   return { lines, blob, half, inkColor };
 }
 
+/**
+ * True when the picture is drawn with dark outlines (a cartoon or colouring
+ * page): there is a fair amount of dark ink and it is thin, like lines, not
+ * big dark areas. Such pictures must be traced the Cartoon way, or every
+ * outline becomes two thin edges.
+ */
+export function hasOutlines(img: TraceImage): boolean {
+  const { width: W, height: H } = img;
+  const ink = inkMask(img, 90);
+  let area = 0;
+  for (let p = 0; p < ink.length; p++) area += ink[p];
+  if (area < W * H * 0.005 || area > W * H * 0.45) return false;
+  // Outlines are a few long connected lines; a photo has dark specks everywhere.
+  const cc = components(ink, W, H, true, (v) => v === 1);
+  const big = cc.sizes.slice().sort((a, b) => b - a).slice(0, 40).reduce((n, v) => n + v, 0);
+  if (big < area * 0.7) return false;
+  const skel = skeletonize(ink, W, H);
+  let length = 0;
+  for (let p = 0; p < skel.length; p++) length += skel[p];
+  // Average ink width: area / centre-line length.
+  return length > 0 && area / length <= Math.max(8, Math.max(W, H) * 0.04);
+}
+
 /** Line art: every dark (or, inverted, light) line becomes ONE stroke along its middle; solid areas become filled shapes. */
 export function traceLineArt(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): CartoonResult {
   const { width: W, height: H } = img;

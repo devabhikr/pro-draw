@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colourName, traceCartoon, traceLineArt } from './cartoon';
+import { colourName, hasOutlines, traceCartoon, traceLineArt } from './cartoon';
 import { DEFAULT_TRACE, type TraceImage } from './trace';
 import { smartOrder } from '../animation/drawAnim';
 
@@ -104,6 +104,18 @@ describe('traceCartoon: one shape per part', () => {
     expect(frame[0].closed).toBe(true);
     expect(frame[0].width).toBeGreaterThan(6);
     expect(r.fills.every((f) => colourName(f.color) !== 'Black')).toBe(true);
+  });
+});
+
+describe('hasOutlines', () => {
+  it('finds black outlines in a cartoon, but not in flat colour areas', () => {
+    expect(hasOutlines(picture())).toBe(true);
+    // Same disc without the black ring and line: colours only.
+    const flat = paint(160, 160, (x, y) => (Math.hypot(x - 80, y - 70) < 40 ? [220, 30, 40] : [255, 255, 255]));
+    expect(hasOutlines(flat)).toBe(false);
+    // A big solid dark area is not an outline either.
+    const dark = paint(160, 160, (x, y) => (Math.hypot(x - 80, y - 70) < 60 ? [20, 20, 30] : [255, 255, 255]));
+    expect(hasOutlines(dark)).toBe(false);
   });
 });
 

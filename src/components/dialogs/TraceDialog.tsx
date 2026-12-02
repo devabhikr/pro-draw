@@ -51,7 +51,7 @@ export function TraceDialog() {
   const lines = result?.lines ?? [];
   const cartoon = opts.mode === "cartoon";
   /** Cartoon and line art (one line mode) give centre-line strokes. */
-  const lineMode = cartoon || (opts.mode === "shapes" && opts.centerline !== false);
+  const lineMode = cartoon || (opts.mode === "shapes" && opts.centerline !== false) || (opts.mode === "colors" && !!result?.outlined);
   /** 0 = each line as thick as in the picture. */
   const [lineWidth, setLineWidthState] = useState(0);
   /** Until the slider is moved, every line gets one even width: the typical line width in the picture. */
@@ -247,7 +247,11 @@ export function TraceDialog() {
               </label>
             )}
             {opts.mode === "colors" && (
-              <p className="note">Black lines become two thin edges in this mode. For one line, use Cartoon or Line art.</p>
+              <p className="note">
+                {result?.outlined
+                  ? "This picture has black outlines, so each outline becomes one line (like Cartoon), never two edges."
+                  : "One shape per colour area, for pictures without black outlines."}
+              </p>
             )}
             {lineMode && (
               <Slider
