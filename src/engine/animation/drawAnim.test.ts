@@ -4,7 +4,7 @@ import { createDocument, createPathObject } from '@/services/projectService';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { objectMarkup } from '../rendering/paint';
-import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawLayerMarkup, drawSchedule, frameOf, orderByPreset, outlineLength, scribbleFor } from './drawAnim';
+import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawLayerMarkup, drawSchedule, frameOf, insideRings, objectRings, orderByPreset, outlineLength, paintedPath, scribbleFor } from './drawAnim';
 
 const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
 
@@ -125,5 +125,54 @@ describe('draw & colour animation', () => {
     // Once the small shape is coloured, it no longer cuts the big one.
     const end = drawLayerMarkup(doc, l, 100, objectMarkup);
     expect(end).not.toContain('<mask');
+  });
+
+  it.each(Array.from({ length: 10 }, (_, i) => i))('keeps the brush inside a "Λ" roof: it never crosses the empty part under it (%i)', (n) => {
+    const doc = createDocument();
+    const lid = doc.layerOrder[0];
+    // The roof from the house picture: a thin upside-down V band.
+    const roof = [
+      [110, 450],
+      [500, 100],
+      [890, 450],
+      [813, 450],
+      [500, 180],
+      [187, 450],
+    ];
+    const anchors = roof.map(([x, y], i) => ({ id: `a${i}`, x, y, hin: null, hout: null, type: 'corner' as const }));
+    const o = { ...createPathObject({ anchors, closed: true } as never, lid, style, 'Roof'), id: `roof${n}` };
+    const sc = scribbleFor(o);
+    const rings = objectRings(o).map((r) => r.pts);
+    // Every brush point is inside the roof.
+    const out = sc.pts.filter((p) => !insideRings(rings, p));
+    expect(out).toEqual([]);
+    // Every painted move (not a lift in the air) stays inside the roof all the way.
+    const bad: number[][] = [];
+    for (let i = 1; i < sc.pts.length; i++) {
+      if (sc.lifts.has(i)) continue;
+      const a = sc.pts[i - 1];
+      const b = sc.pts[i];
+      for (const k of [0.25, 0.5, 0.75]) if (!insideRings(rings, { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k })) bad.push([i, Math.round(a.x), Math.round(a.y), Math.round(b.x), Math.round(b.y)]);
+    }
+    expect(bad).toEqual([]);
+    // One lift only: from the edge to the fill strokes (the roof is painted in one go, no jump across).
+    expect(sc.lifts.size).toBe(1);
+    // The painted part ends at the brush tip.
+    expect(paintedPath(sc, 0.5).startsWith('M')).toBe(true);
+  });
+
+  it('keeps the brush out of a hole in a shape', () => {
+    const doc = createDocument();
+    const a = (pts: number[][]) => pts.map(([x, y], i) => ({ id: `h${x}-${y}-${i}`, x, y, hin: null, hout: null, type: 'corner' as const }));
+    const geo = { anchors: a([[100, 100], [500, 100], [500, 500], [100, 500]]), closed: true, holes: [a([[200, 200], [400, 200], [400, 400], [200, 400]])] };
+    const o = createPathObject(geo as never, doc.layerOrder[0], style, 'Frame');
+    const sc = scribbleFor(o);
+    const rings = objectRings(o).map((r) => r.pts);
+    expect(sc.pts.filter((p) => !insideRings(rings, p))).toEqual([]);
+    for (let i = 1; i < sc.pts.length; i++) {
+      if (sc.lifts.has(i)) continue;
+      const m = { x: (sc.pts[i - 1].x + sc.pts[i].x) / 2, y: (sc.pts[i - 1].y + sc.pts[i].y) / 2 };
+      expect(insideRings(rings, m)).toBe(true);
+    }
   });
 });
