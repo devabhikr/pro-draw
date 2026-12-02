@@ -13,6 +13,8 @@ import { IMPORT_ACCEPT } from '@/services/importService';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
 import { TraceDialog } from './TraceDialog';
 import { TextDialog } from './TextDialog';
+import { AudioDialog } from './AudioDialog';
+import { audibleClips } from '@/engine/audio/audioMix';
 import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
 
 export const closeDialog = () => uiStore.getState().openDialog(null);
@@ -274,6 +276,7 @@ function VideoExport() {
   const base = height === 720 ? 5e6 : height === 1080 ? 10e6 : 35e6;
   const bitrate = Math.round(base * (quality === 'high' ? 1.6 : 1) * (fps === 60 ? 1.5 : 1));
   const busy = !!progress;
+  const soundCount = audibleClips(doc, duration).length;
   useEffect(() => {
     let live = true;
     setMp4Ok(null);
@@ -300,7 +303,8 @@ function VideoExport() {
       const res = await exportVideo(documentStore.getState().doc, { height, fps, duration, bitrate, container: useMp4 ? 'mp4' : 'webm' }, setProgress, ctrl.signal);
       // Success is reported only once the file exists and the download has started.
       downloadBlob(res.blob, `${safeFileName(doc.name)}-${res.height}p${fps}.${useMp4 ? 'mp4' : 'webm'}`);
-      toast(`Exported video: ${res.width}×${res.height}, ${fps} fps, ${duration.toFixed(1)} s (${res.blob.size > 1048576 ? `${(res.blob.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(res.blob.size / 1024))} KB`})`, 'success');
+      toast(`Exported video: ${res.width}×${res.height}, ${fps} fps, ${duration.toFixed(1)} s${res.audio ? ', with sound' : ''} (${res.blob.size > 1048576 ? `${(res.blob.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(res.blob.size / 1024))} KB`})`, 'success');
+      if (res.audioWarning) toast(res.audioWarning, 'warning');
       closeDialog();
     } catch (e) {
       if (e instanceof ExportCancelled) toast('Video export cancelled.', 'info');
@@ -362,9 +366,15 @@ function VideoExport() {
       {progress && (
         <div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <div className="progress-bar" style={{ width: `${pct}%` }} />
-          <span>{progress.phase === 'finishing' ? 'Finishing the file…' : `Rendering frame ${progress.frame} of ${progress.frames} (${pct}%)`}</span>
+          <span>{progress.phase === 'sound' ? 'Mixing the sound…' : progress.phase === 'finishing' ? 'Finishing the file…' : `Rendering frame ${progress.frame} of ${progress.frames} (${pct}%)`}</span>
         </div>
       )}
+      <p className="note">
+        {soundCount ? `Sound: ${soundCount} ${soundCount === 1 ? 'sound' : 'sounds'} will be mixed into the video. ` : 'No sound yet. '}
+        <button type="button" className="link-btn" disabled={busy} onClick={() => cmd.openDialog('audio')}>
+          {soundCount ? 'Change sound' : 'Add music or voice'}
+        </button>
+      </p>
       <p className="note">{useMp4 ? 'MP4 video (H.264), ready for phones, YouTube and video editors.' : 'WebM video (VP9).'} Frames are rendered one by one at exact times, so the video is smooth even if rendering is slow.</p>
       {error && <p className="error">Video export failed: {error}</p>}
       <div className="row end">
@@ -542,6 +552,8 @@ export function Dialogs() {
       return <TraceDialog />;
     case 'text':
       return <TextDialog />;
+    case 'audio':
+      return <AudioDialog />;
     case 'shortcuts':
       return <ShortcutsDialog />;
     default:

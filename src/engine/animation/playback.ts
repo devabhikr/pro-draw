@@ -5,6 +5,7 @@
  */
 import { animationStore } from '@/stores/animationStore';
 import { documentStore } from '@/stores/documentStore';
+import { startAudio, stopAudio } from '@/services/audio/audioPlayer';
 
 let raf = 0;
 let last = 0;
@@ -18,8 +19,11 @@ function tick(now: number) {
   last = now;
   exact += dt * a.speed;
   if (exact >= duration) {
-    if (a.loop) exact %= duration;
-    else {
+    if (a.loop) {
+      exact %= duration;
+      startAudio(exact);
+    } else {
+      stopAudio();
       animationStore.setState({ time: duration, playing: false });
       return;
     }
@@ -35,12 +39,14 @@ export function play() {
   const { duration } = documentStore.getState().doc.timeline;
   exact = a.time >= duration ? 0 : a.time;
   a.setPlaying(true);
+  startAudio(exact);
   last = performance.now();
   raf = requestAnimationFrame(tick);
 }
 
 export function pause() {
   cancelAnimationFrame(raf);
+  stopAudio();
   animationStore.getState().setPlaying(false);
 }
 

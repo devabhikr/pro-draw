@@ -103,8 +103,11 @@ export function validateProject(data: unknown): ProjectDocument {
     layers[l.id] = l;
     d.layerOrder = [l.id];
   }
+  // Sound: keep only clips that look whole.
+  const audio = d.audio && Array.isArray(d.audio.clips) ? { duck: d.audio.duck !== false, clips: d.audio.clips.filter((c) => c && typeof c.src === 'string' && c.length > 0 && c.duration > 0) } : undefined;
   return {
     ...(d as ProjectDocument),
+    audio,
     layers,
     timeline: d.timeline ?? { duration: 10, fps: 30, tracks: [] },
   };
