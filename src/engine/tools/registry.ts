@@ -8,10 +8,12 @@ import { EyedropperTool, FillTool, GradientTool, HandTool, ShapeTool, TextTool }
 import { BrushTool, EraserTool, PencilTool } from './PaintTools';
 import { RevealTool } from './RevealTool';
 import { StepsTool } from './StepsTool';
+import { PictureTool } from './PictureTool';
 
 export const TOOLS: Record<ToolId, Tool> = {
   select: SelectTool,
   move: MoveTool,
+  picture: PictureTool,
   pen: PenTool,
   node: NodeTool,
   pencil: PencilTool,
@@ -31,6 +33,7 @@ export const TOOLS: Record<ToolId, Tool> = {
 export const TOOL_ORDER: { id: ToolId; key: string }[] = [
   { id: 'select', key: 'V' },
   { id: 'move', key: 'M' },
+  { id: 'picture', key: 'Q' },
   { id: 'pen', key: 'P' },
   { id: 'node', key: 'A' },
   { id: 'pencil', key: 'N' },

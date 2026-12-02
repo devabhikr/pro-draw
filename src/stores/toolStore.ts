@@ -10,6 +10,7 @@ export type BrushToolSettings = Omit<BrushSettings, 'color'>;
 export type ToolId =
   | 'select'
   | 'move'
+  | 'picture'
   | 'pen'
   | 'node'
   | 'pencil'
@@ -44,6 +45,8 @@ export interface Interaction {
   strokePreview: { layerId: string; canvas: HTMLCanvasElement; opacity: number } | null;
   /** Steps tool: the line being drawn by hand (document coordinates). */
   stepDraft: Vec2[] | null;
+  /** Picture tool: where the picture is (document coordinates). */
+  pictureBox: { layerId: string; x: number; y: number; w: number; h: number } | null;
 }
 
 /** Steps tool: draw the lines one step at a time, then tap the parts to colour them in order. */
@@ -108,6 +111,7 @@ const emptyInteraction: Interaction = {
   brushCursor: null,
   strokePreview: null,
   stepDraft: null,
+  pictureBox: null,
 };
 
 export const toolStore = createStore<ToolState>((set, get) => ({

@@ -15,6 +15,7 @@ import { toast } from '@/stores/uiStore';
 import { addLayer, addObject, moveLayer, updateLayer, updateObject } from '@/engine/document/mutations';
 import { createLayer, createPathObject } from '@/services/projectService';
 import { importImageFile } from '@/services/importService';
+import { editPicture } from '@/engine/tools/PictureTool';
 import { DEFAULT_DRAW_ANIM, hasDrawAnim, objectRings } from '@/engine/animation/drawAnim';
 import { pause, play, seek } from '@/engine/animation/playback';
 import { animationStore } from '@/stores/animationStore';
@@ -263,7 +264,8 @@ export async function loadSketch(file: File) {
     });
     const { lines } = stepLayers(doc());
     if (lines) selectionStore.getState().setActiveLayer(lines);
-    toast('Sketch loaded. Draw over its lines, one step at a time. It will not show in the video.', 'success');
+    editPicture(id);
+    toast('Sketch loaded. Drag a corner to resize it, then tap Done and draw over its lines. It will not show in the video.', 'success');
   } catch (e) {
     toast((e as Error).message, 'error');
   }

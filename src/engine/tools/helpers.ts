@@ -5,6 +5,8 @@ import { viewStore } from '@/stores/viewStore';
 import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { toast } from '@/stores/uiStore';
+import { addLayer } from '@/engine/document/mutations';
+import { createLayer } from '@/services/projectService';
 
 /** Snaps to the grid when grid snapping is enabled (or forced). */
 export function snap(p: Vec2, force = false): Vec2 {
@@ -23,8 +25,19 @@ export function writableLayerId(): string | null {
   const layer = doc.layers[sel.activeLayerId] ?? doc.layers[doc.layerOrder[doc.layerOrder.length - 1]];
   if (!layer) return null;
   if (layer.type !== 'vector') {
-    toast(`"${layer.name}" is not a vector layer. Select a vector layer to draw shapes.`, 'warning');
-    return null;
+    // A picture or painting layer is active: draw on the drawing layer just above it, or make one.
+    const order = doc.layerOrder;
+    const above = doc.layers[order[order.indexOf(layer.id) + 1]];
+    if (above && above.type === 'vector' && !above.drawAnim && !above.steps && !layerLocked(doc, above) && layerShown(doc, above)) {
+      sel.setActiveLayer(above.id);
+      return above.id;
+    }
+    const n = order.filter((id) => doc.layers[id].type === 'vector').length + 1;
+    const fresh = createLayer(`Drawing ${n}`, 'vector');
+    documentStore.getState().apply('Add drawing layer', (d) => addLayer(d, fresh, layer.id));
+    sel.setActiveLayer(fresh.id);
+    toast(`Made a new drawing layer "${fresh.name}" above "${layer.name}".`, 'info');
+    return fresh.id;
   }
   if (layerLocked(doc, layer)) {
     toast(`Layer "${layer.name}" is locked.`, 'warning');

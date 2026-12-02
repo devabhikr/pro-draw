@@ -228,6 +228,24 @@ function BrushCursor({ view }: { view: Matrix }) {
   );
 }
 
+/** Picture tool: a frame around the picture with big corner handles (easy to grab with a finger). */
+function PictureFrame({ view }: { view: Matrix }) {
+  const box = useTool((s) => (s.active === 'picture' ? s.interaction.pictureBox : null));
+  if (!box) return null;
+  const a = sp(view, { x: box.x, y: box.y });
+  const b = sp(view, { x: box.x + box.w, y: box.y + box.h });
+  const pts = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }];
+  return (
+    <g className="picture-frame" pointerEvents="none">
+      <rect x={a.x} y={a.y} width={b.x - a.x} height={b.y - a.y} fill="none" stroke="#000" strokeOpacity={0.35} strokeWidth={3} />
+      <rect x={a.x} y={a.y} width={b.x - a.x} height={b.y - a.y} fill="none" stroke={ACCENT} strokeWidth={1.5} strokeDasharray="6 4" />
+      {pts.map((p, i) => (
+        <circle key={i} data-testid="picture-corner" cx={p.x} cy={p.y} r={9} fill="#fff" stroke={ACCENT} strokeWidth={3} />
+      ))}
+    </g>
+  );
+}
+
 /** Steps tool: the line being drawn, in the colour and thickness it will have. */
 function StepDraft({ view }: { view: Matrix }) {
   const pts = useTool((s) => s.interaction.stepDraft);
@@ -299,6 +317,7 @@ export function Overlay() {
       <Transient view={view} />
       <BrushCursor view={view} />
       <StepDraft view={view} />
+      <PictureFrame view={view} />
       <OrderNumbers view={view} />
     </svg>
   );

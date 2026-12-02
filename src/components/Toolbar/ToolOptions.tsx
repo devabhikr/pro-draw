@@ -12,6 +12,8 @@ import { NumberField } from '../common/Fields';
 import { IconButton } from '../common/Fields';
 import * as cmd from '@/app/commands';
 import * as steps from '@/app/steps';
+import * as picture from '@/engine/tools/PictureTool';
+import { documentStore } from '@/stores/documentStore';
 import { useRef } from 'react';
 
 function ShapeOptions() {
@@ -210,6 +212,11 @@ function StepsOptions() {
           Sketch
         </button>
       )}
+      {sketch !== 'none' && (
+        <button type="button" className="btn small" title="Make the sketch bigger or smaller, or move it" onClick={() => picture.editPicture(steps.sketchLayerIds(documentStore.getState().doc).at(-1)!)}>
+          Resize sketch
+        </button>
+      )}
       <span className="tool-sep-v" />
       <div className="seg steps-mode" role="radiogroup" aria-label="Steps mode">
         <button type="button" role="radio" aria-checked={st.mode === 'draw'} className={st.mode === 'draw' ? 'active' : ''} onClick={() => setMode('draw')}>
@@ -244,6 +251,27 @@ function StepsOptions() {
       <NumberField label="Speed" value={speed} min={0.25} max={4} step={0.25} precision={2} suffix="×" onChange={(v) => steps.setStepsSpeed(v)} title="How fast the steps are drawn and coloured in the video" />
       <button type="button" className="btn small primary" disabled={!nLines} title="Play the steps from the start" onClick={steps.playSteps}>
         ▶ Play
+      </button>
+    </>
+  );
+}
+
+/** Picture tool: fit the picture to the page, or finish. */
+function PictureOptions() {
+  const has = useTool((s) => !!s.interaction.pictureBox);
+  return (
+    <>
+      <button type="button" className="btn small" disabled={!has} title="Make the picture as big as fits, in the middle of the page" onClick={() => picture.fitPicture('fit')}>
+        Fit to page
+      </button>
+      <button type="button" className="btn small" disabled={!has} title="Make the picture cover the whole page" onClick={() => picture.fitPicture('fill')}>
+        Fill page
+      </button>
+      <button type="button" className="btn small" title="Take back the last change (Ctrl+Z)" onClick={cmd.undo}>
+        Undo
+      </button>
+      <button type="button" className="btn small primary" title="Done (Enter)" onClick={picture.donePicture}>
+        Done
       </button>
     </>
   );
@@ -318,6 +346,7 @@ export function ToolOptions() {
       {active === 'fill' && <FillToolOptions />}
       {active === 'reveal' && <RevealOptions />}
       {active === 'steps' && <StepsOptions />}
+      {active === 'picture' && <PictureOptions />}
       <span className="tool-hint" title={tool.hint}>
         {status || tool.hint}
       </span>
