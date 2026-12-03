@@ -49,12 +49,13 @@ echo [2/4] Python space is ready.
 rem ---- 3. Chatterbox, CPU version ----
 echo [3/4] Installing Chatterbox. This is the long part ...
 "%VPY%" -m pip install --upgrade pip
-"%VPY%" -m pip install torch==2.6.0 torchaudio==2.6.0
-"%VPY%" -m pip install chatterbox-tts==0.1.7
+call :pipi torch==2.6.0 torchaudio==2.6.0
+call :pipi chatterbox-tts==0.1.7
 "%VPY%" -c "import chatterbox.mtl_tts" >nul 2>&1
 if errorlevel 1 (
   echo.
-  echo   Chatterbox did not install. Please send a photo of this window.
+  echo   Chatterbox did not install. Just run this setup again: it goes on from where it stopped.
+  echo   If it fails again, please send a photo of this window.
   pause
   exit /b 1
 )
@@ -80,6 +81,19 @@ echo.
 start "ProDraw PC voice" "%HOME_DIR%\Start ProDraw Voice.bat"
 pause
 exit /b 0
+
+rem ---- pip install, tried again when a file is busy (antivirus scanning it) ----
+:pipi
+set /a TRY=0
+:pipi_again
+set /a TRY+=1
+"%VPY%" -m pip install --no-cache-dir %*
+if not errorlevel 1 exit /b 0
+if %TRY% GEQ 5 exit /b 1
+echo.
+echo   A file was busy, maybe the antivirus was checking it. Trying again in 15 seconds - try %TRY% of 5 ...
+timeout /t 15 /nobreak >nul
+goto pipi_again
 
 ###PRODRAW-PYTHON###
 """
