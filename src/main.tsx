@@ -12,7 +12,7 @@ import { drawSchedule, objectRings, pointAlong, scribbleFor } from './engine/ani
 import './styles/global.css';
 
 // Expose stores for debugging and automated tests.
-(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor, objectRings } };
+(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor, objectRings }, audioMix: () => import('./services/video/audioTrack').then((m) => m.renderMix) };
 
 restoreLastProject().finally(() => {
   startAutosave();

@@ -327,6 +327,9 @@ export function Timeline() {
         <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('theme')} title="Video look: board, frame, colour box and colouring tool" data-testid="open-theme">
           <Icon name="theme" size={13} /> Theme
         </button>
+        <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('story')} title="Story voice: a line for each step, said by a free voice or your own" data-testid="open-story">
+          <Icon name="mic" size={13} /> Story
+        </button>
         <div className="tb-spacer" />
         <label className="check small">
           <input type="checkbox" checked={loop} onChange={(e) => animationStore.getState().setLoop(e.target.checked)} /> Loop

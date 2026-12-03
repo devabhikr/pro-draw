@@ -17,6 +17,7 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
+import { voiceLength, VOICE_PAD } from '../story/story';
 import { DIP_AT, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
@@ -227,7 +228,7 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   return Math.max(0, a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; bg: string; after: number; items: DrawItem[]; total: number }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; bg: string; after: number; items: DrawItem[]; total: number }>();
 
 /** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
 function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
@@ -247,7 +248,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
   const bg = backgroundColour(doc);
-  if (cached && cached.doc === doc.objects && cached.bg === bg && cached.after === after) return cached;
+  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.bg === bg && cached.after === after) return cached;
   const a = layer.drawAnim;
   const ids = drawOrder(doc, layer);
   const gap = Math.max(0, a.gap);
@@ -263,26 +264,40 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     return p.minX - near <= q.maxX && q.minX - near <= p.maxX && p.minY - near <= q.maxY && q.minY - near <= p.maxY;
   };
   const pauseBefore = (prev: Id | undefined, id: Id) => (partPause > 0 && prev && !touches(prev, id) ? partPause : 0);
+  // Story voice: a step takes at least as long as its voice line (said from the step's start).
+  const voice = (id: Id) => {
+    const v = voiceLength(doc, id);
+    return v > 0 ? v + VOICE_PAD : 0;
+  };
+  const drawTime = (id: Id) => {
+    const dd = drawDuration(doc.objects[id], a);
+    return dd > 0 ? Math.max(dd, voice(id)) : 0;
+  };
+  /** Colour time; a shape that is not drawn says its line while it is coloured. */
+  const fillTime = (id: Id, pk: number, drawn: boolean) => {
+    const fd = fillDuration(doc.objects[id], a, bg);
+    return fd > 0 && !drawn ? Math.max(fd, voice(id) - pk) : fd;
+  };
   if (a.sequence === 'shape-by-shape') {
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
-      const o = doc.objects[id];
-      const dd = drawDuration(o, a);
-      const fd = fillDuration(o, a, bg);
-      const pk = fd > 0 ? pick : 0;
+      const dd = drawTime(id);
+      const pk = fillDuration(doc.objects[id], a, bg) > 0 ? pick : 0;
+      const fd = fillTime(id, pk, dd > 0);
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd });
       t += dd + pk + fd + gap;
     });
   } else {
     ids.forEach((id, i) => {
       if (!a.colourOnly && i) t += pauseBefore(ids[i - 1], id);
-      const dd = drawDuration(doc.objects[id], a);
+      const dd = drawTime(id);
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
       if (!a.colourOnly) t += dd + gap;
     });
     let prevFilled: Id | undefined;
     for (const it of items) {
-      const fd = fillDuration(doc.objects[it.objectId], a, bg);
+      const pk0 = fillDuration(doc.objects[it.objectId], a, bg) > 0 ? pick : 0;
+      const fd = fillTime(it.objectId, pk0, !a.colourOnly && it.drawEnd > it.drawStart);
       if (fd > 0) {
         t += pauseBefore(prevFilled, it.objectId);
         prevFilled = it.objectId;
@@ -295,7 +310,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, bg, after, items, total };
+  const res = { doc: doc.objects, story: doc.story, bg, after, items, total };
   scheduleCache.set(layer, res);
   return res;
 }

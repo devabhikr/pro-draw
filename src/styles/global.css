@@ -1948,3 +1948,82 @@ kbd {
   color: var(--text);
   font: inherit;
 }
+
+/* ---------------------------------------------------------------- story voice */
+.story-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.story-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-2, #23232b);
+  border-left: 3px solid transparent;
+}
+.story-row.ready {
+  border-left-color: #4cc38a;
+}
+.story-step {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: 86px;
+  font-size: 12px;
+  background: none;
+  border: 0;
+  color: var(--text-2);
+  cursor: pointer;
+  padding: 0;
+}
+.story-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  flex: none;
+}
+.story-text {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  font: inherit;
+  font-size: 13px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border, #333);
+  background: var(--bg-1, #1a1a20);
+  color: inherit;
+}
+.story-status {
+  flex: none;
+  width: 72px;
+  text-align: right;
+}
+.story-status.ok {
+  color: #4cc38a;
+}
+.icon-btn.recording {
+  color: #ff5b5b;
+  animation: rec-pulse 1s ease-in-out infinite alternate;
+}
+@media (max-width: 600px) {
+  .story-row {
+    flex-wrap: wrap;
+  }
+  .story-text {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .story-status {
+    width: auto;
+    margin-left: auto;
+  }
+}
