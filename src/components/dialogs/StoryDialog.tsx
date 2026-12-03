@@ -1,0 +1,254 @@
+/**
+ * Story panel: a line of story for each step (a shape being drawn or coloured),
+ * said by a free voice made in the browser, or by your own recorded voice.
+ * Each step waits for its voice, and the voice moves with its shape.
+ */
+import { useEffect, useRef, useState } from 'react';
+import type { Id, StoryLine, StorySettings } from '@/types/document';
+import { useDocument } from '@/stores/hooks';
+import { toast } from '@/stores/uiStore';
+import { storyOf, storySteps, voiceReady, type StoryStep } from '@/engine/story/story';
+import { loadSource, VoiceRecorder } from '@/services/audio/audioSources';
+import { previewSound } from '@/services/audio/audioPlayer';
+import { voiceDownloaded, voiceInfo, voicesFor } from '@/services/story/piper';
+import { pause, play, seek } from '@/engine/animation/playback';
+import * as story from '@/app/storyCommands';
+import { Select, Slider } from '../common/Fields';
+import { Icon } from '../common/Icon';
+import { closeDialog, Dialog } from './Dialogs';
+
+const sec = (t: number) => `${t.toFixed(1)} s`;
+
+/** Plays one line's voice; a second tap stops it. */
+function useListen() {
+  const stopRef = useRef<(() => void) | null>(null);
+  const [playing, setPlaying] = useState<Id | null>(null);
+  const stop = () => {
+    stopRef.current?.();
+    stopRef.current = null;
+    setPlaying(null);
+  };
+  useEffect(() => stop, []);
+  const toggle = async (id: Id, src: string, volume: number) => {
+    const was = playing;
+    stop();
+    if (was === id) return;
+    try {
+      const buf = await loadSource(src);
+      const s = await previewSound(buf, 0, volume, buf.duration);
+      const timer = setTimeout(() => setPlaying((p) => (p === id ? null : p)), buf.duration * 1000 + 100);
+      stopRef.current = () => {
+        clearTimeout(timer);
+        s();
+      };
+      setPlaying(id);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  return { playing, toggle };
+}
+
+/** The text box: saved when you leave it (one undo step). */
+function LineText({ id, value, lang }: { id: Id; value: string; lang: StorySettings['lang'] }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <textarea
+      className="story-text"
+      data-testid="story-text"
+      rows={1}
+      lang={lang}
+      value={text}
+      maxLength={200}
+      placeholder="No line here (quiet step)"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => story.setLineText(id, text.trim())}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          (e.target as HTMLTextAreaElement).blur();
+        }
+      }}
+    />
+  );
+}
+
+function MicButton({ id, rec, setRec }: { id: Id; rec: { id: Id; r: VoiceRecorder } | null; setRec: (r: { id: Id; r: VoiceRecorder } | null) => void }) {
+  const mine = rec?.id === id;
+  const start = async () => {
+    const r = new VoiceRecorder();
+    try {
+      await r.start();
+      setRec({ id, r });
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const stop = async () => {
+    if (!rec) return;
+    try {
+      await story.setLineRecording(id, await rec.r.stop());
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setRec(null);
+    }
+  };
+  if (!VoiceRecorder.supported()) return null;
+  return (
+    <button type="button" className={`icon-btn ${mine ? 'recording' : ''}`} disabled={!!rec && !mine} onClick={mine ? stop : start} title={mine ? 'Stop recording' : 'Record my own voice for this step'} aria-label={mine ? 'Stop recording' : 'Record my voice'}>
+      <Icon name={mine ? 'stop' : 'mic'} size={12} />
+    </button>
+  );
+}
+
+function StepRow({ n, step, line, s, listen, rec, setRec }: { n: number; step: StoryStep; line: StoryLine | undefined; s: StorySettings; listen: ReturnType<typeof useListen>; rec: { id: Id; r: VoiceRecorder } | null; setRec: (r: { id: Id; r: VoiceRecorder } | null) => void }) {
+  const ready = voiceReady(s, line);
+  const mic = line?.audio?.from === 'mic';
+  const status = ready ? (mic ? 'My voice' : `Voice ${sec(line!.audio!.length)}`) : line?.text.trim() ? 'Needs voice' : '';
+  return (
+    <div className={`story-row ${ready ? 'ready' : ''}`} data-testid="story-row" data-phase={step.phase}>
+      <button
+        type="button"
+        className="story-step"
+        title="Play the video from this step"
+        onClick={() => {
+          pause();
+          seek(Math.max(0, step.start - 0.3));
+          play();
+        }}
+      >
+        <span className="story-dot" style={{ background: step.colour ?? 'transparent' }} />
+        {n}. {step.phase === 'draw' ? 'Draw' : 'Colour'}
+      </button>
+      <LineText id={step.id} value={line?.text ?? ''} lang={s.lang} />
+      <span className={`story-status small ${ready ? 'ok' : 'muted'}`}>{status}</span>
+      {ready && (
+        <button type="button" className="icon-btn" onClick={() => listen.toggle(step.id, line!.audio!.src, s.volume)} aria-label="Listen" title="Listen">
+          <Icon name={listen.playing === step.id ? 'stop' : 'play'} size={12} />
+        </button>
+      )}
+      <MicButton id={step.id} rec={rec} setRec={setRec} />
+      {line?.audio && (
+        <button type="button" className="icon-btn" onClick={() => story.clearLineVoice(step.id)} aria-label="Remove voice" title="Remove this voice">
+          <Icon name="trash" size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Changes the volume once, when you let go (one undo step). */
+function VolumeSlider({ value }: { value: number }) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return <Slider label="Story volume" value={v} min={0} max={200} step={5} suffix="%" onChange={setV} onCommit={() => v !== value && story.setStoryVolume(v / 100)} />;
+}
+
+export function StoryDialog() {
+  const doc = useDocument((d) => d.doc);
+  const s = storyOf(doc);
+  const steps = storySteps(doc);
+  const listen = useListen();
+  const [rec, setRec] = useState<{ id: Id; r: VoiceRecorder } | null>(null);
+  const [making, setMaking] = useState<{ msg: string; frac: number } | null>(null);
+  const [have, setHave] = useState<boolean | null>(null);
+  useEffect(() => () => rec?.r.cancel(), [rec]);
+  useEffect(() => {
+    let live = true;
+    setHave(null);
+    voiceDownloaded(s.voice).then((h) => live && setHave(h));
+    return () => {
+      live = false;
+    };
+  }, [s.voice, making]);
+  const need = story.linesNeedingVoice(doc).length;
+  const lines = steps.filter((st) => s.lines[st.id]?.text.trim() || s.lines[st.id]?.audio).length;
+  const make = async () => {
+    setMaking({ msg: 'Starting…', frac: 0 });
+    try {
+      const n = await story.makeVoices((msg, frac) => setMaking({ msg, frac }));
+      if (n) toast(`Made ${n} voice lines. Press Play to hear the story.`, 'success');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setMaking(null);
+    }
+  };
+  const info = voiceInfo(s.voice);
+  return (
+    <Dialog
+      title="Story voice"
+      wide
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              closeDialog();
+              seek(0);
+              play();
+            }}
+          >
+            Close and play
+          </button>
+          <button type="button" className="btn primary" onClick={closeDialog}>
+            Done
+          </button>
+        </>
+      }
+    >
+      {steps.length === 0 ? (
+        <p className="note">First give your picture a draw &amp; colour animation (Steps tool or Trace). Then each step can have a story line here.</p>
+      ) : (
+        <>
+          <p className="note">1. Fill fun lines (or write your own). 2. Make voices. 3. Press Play. Each step waits until its voice is done. The voice goes into the exported video too.</p>
+          <div className="row wrap">
+            <label className="check">
+              <input type="checkbox" checked={s.on} onChange={(e) => story.setStoryOn(e.target.checked)} data-testid="story-on" /> Story voice on
+            </label>
+            <Select
+              label="Language"
+              value={s.lang}
+              options={[
+                { value: 'en', label: 'English' },
+                { value: 'hi', label: 'हिन्दी (Hindi)' },
+              ]}
+              onChange={(v) => story.setStoryLang(v)}
+            />
+            <Select label="Voice" value={s.voice} options={voicesFor(s.lang).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => story.setStoryVoice(v)} />
+          </div>
+          <div className="row wrap">
+            <button type="button" className="btn" onClick={story.fillStoryLines} data-testid="story-fill">
+              <Icon name="plus" size={13} /> Fill fun lines
+            </button>
+            <button type="button" className="btn primary" onClick={make} disabled={!!making || !need} data-testid="story-make">
+              <Icon name="mic" size={13} /> {need ? `Make voices (${need})` : 'All voices made'}
+            </button>
+            <span className="muted small">{lines} of {steps.length} steps have a line</span>
+          </div>
+          {making ? (
+            <div className="progress" role="progressbar" aria-valuenow={Math.round(making.frac * 100)} aria-valuemin={0} aria-valuemax={100} data-testid="story-progress">
+              <div className="progress-bar" style={{ width: `${Math.round(making.frac * 100)}%` }} />
+              <span>{making.msg}</span>
+            </div>
+          ) : (
+            have === false &&
+            need > 0 && (
+              <p className="note">The first time, the voice is downloaded once (about {info?.mb ?? 60} MB, free). After that it works without internet.</p>
+            )
+          )}
+          <VolumeSlider value={Math.round(s.volume * 100)} />
+          <div className="story-list">
+            {steps.map((st, i) => (
+              <StepRow key={st.id} n={i + 1} step={st} line={s.lines[st.id]} s={s} listen={listen} rec={rec} setRec={setRec} />
+            ))}
+          </div>
+          <p className="muted small">Tip: you can record your own voice for any step with the mic button. It is used instead of the made voice.</p>
+        </>
+      )}
+    </Dialog>
+  );
+}
