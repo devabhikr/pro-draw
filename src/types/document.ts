@@ -321,6 +321,10 @@ export interface VideoTheme {
   learn?: boolean;
   /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */
   count?: boolean;
+  /** Guess the picture: the drawing stops part way to ask "what is it?", then shows the answer. */
+  guessPicture?: boolean;
+  /** The answer for "guess the picture" (default: the project name). */
+  pictureName?: string;
 }
 
 /** The story said in one step (one shape being drawn or coloured). */

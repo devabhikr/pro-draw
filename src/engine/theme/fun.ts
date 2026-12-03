@@ -6,7 +6,8 @@
  * Everything is worked out from the time, so play, scrub and video export match.
  */
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
-import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, sameColour, type DrawItem } from '../animation/drawAnim';
+import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, picturePause, sameColour, type DrawItem } from '../animation/drawAnim';
+import { pictureGameMarkup, pictureWait } from './picture';
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
 import { learnOn, recapLen, recapMarkup, RECAP_PER } from './learn';
@@ -196,7 +197,8 @@ export function finishScale(doc: ProjectDocument, t: number): number {
 export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
-  return (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + finishShowMarkup(doc, t);
+  const gp = picturePause(doc);
+  return (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + finishShowMarkup(doc, t);
 }
 
 function finishShowMarkup(doc: ProjectDocument, t: number): string {
@@ -286,6 +288,11 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   const r = recapOf(doc);
   r?.colours.forEach((_, i) => out.push(clip(`learn-pop-${i}`, 'sfx:pop', r.start + 0.4 + i * RECAP_PER, 0.25, 0.6)));
   countGroups(doc).forEach((g, gi) => g.at.forEach((t, i) => out.push(clip(`count-${gi}-${i}`, 'sfx:pop', t, 0.25, 0.6))));
+  const gp = picturePause(doc);
+  if (gp) {
+    for (let i = 0; i < pictureWait(doc); i++) out.push(clip(`picture-tick-${i}`, 'sfx:tick', gp.at + i, 0.2, 0.5));
+    out.push(clip('picture-tada', 'sfx:tada', gp.at + pictureWait(doc), 1.8, 0.6));
+  }
   const cr = countRecapOf(doc);
   cr?.groups.forEach((_, i) => out.push(clip(`count-card-${i}`, 'sfx:ding', cr.start + 0.4 + i * COUNT_RECAP_PER, 1.5, 0.4)));
   const s = finishStart(doc);

@@ -62,6 +62,8 @@ const T = {
     lastColour: (c: string) => [`And the last part, ${c}! Wow, so pretty!`, `Last one, ${c}! We did it!`],
     countFirst: (c: string, n: string) => [`Let's count the ${c} parts! ${n}!`, `How many ${c} parts? Let's count! ${n}!`],
     countLast: (c: string, n: string, w: string) => [`${n}! There are ${w} ${c} parts!`, `${n}! We counted ${w}!`],
+    whatDraw: ['What am I drawing? Can you guess?', 'Look carefully! What will this be?', 'Hmm, what is this going to be?'],
+    reveal: (what: string) => [`It's ${what}! Did you guess it?`, `Yes! It's ${what}! Well done if you guessed it!`],
     learn: (c: string) => [`This is ${c}! Can you say ${c}?`, `Look, ${c}! This colour is ${c}.`, `${cap(c)}! Say it with me: ${c}!`, `Here is ${c}. ${cap(c)}!`],
     guess: ['What colour is this? Can you guess?', 'Hmm, which colour here? Tell me!', 'Guess the colour! Three, two, one...', 'What colour should this be?'],
   },
@@ -74,6 +76,8 @@ const T = {
     lastColour: (c: string) => [`और आख़िरी हिस्सा, ${c}! वाह, कितना सुंदर!`, `आख़िरी रंग, ${c}! हो गया!`],
     countFirst: (c: string, n: string) => [`चलो ${c} हिस्से गिनते हैं! ${n}!`, `कितने ${c} हिस्से हैं? गिनो! ${n}!`],
     countLast: (c: string, n: string, w: string) => [`${n}! कुल ${w} ${c} हिस्से!`, `${n}! हमने ${w} गिने!`],
+    whatDraw: ['मैं क्या बना रहा हूँ? बताओ!', 'ध्यान से देखो! यह क्या बनेगा?', 'सोचो, यह क्या बनने वाला है?'],
+    reveal: (what: string) => [`यह ${what} है! क्या तुमने सही बताया?`, `हाँ! यह ${what} है! शाबाश!`],
     learn: (c: string) => [`यह ${c} रंग है! बोलो, ${c}!`, `देखो, ${c}! यह रंग ${c} है।`, `${c}! मेरे साथ बोलो: ${c}!`],
     guess: ['यह कौन सा रंग होगा? बताओ!', 'सोचो, यहाँ कौन सा रंग आएगा?', 'रंग पहचानो! तीन, दो, एक...', 'इसमें कौन सा रंग भरें?'],
   },
@@ -96,13 +100,19 @@ export function pictureWord(name: string, lang: Lang): string {
  * Ready-made lines for the steps. Not every line is said: the first step,
  * about every 6th line, the last line and every colour step get a line.
  */
-export function templateLines(steps: StoryStep[], name: string, lang: Lang): Map<string, string> {
+export function templateLines(steps: StoryStep[], name: string, lang: Lang, opts: { pictureAt?: number; answer?: string } = {}): Map<string, string> {
   const t = T[lang];
   const out = new Map<string, string>();
   const draws = steps.filter((s) => s.phase === 'draw');
   const colours = steps.filter((s) => s.phase === 'colour');
+  // Guess the picture: do not say what it is at the start; say it after the pause.
+  const game = opts.pictureAt !== undefined;
+  const revealAt = game ? draws.findIndex((s) => s.start >= opts.pictureAt! - 1e-6) : -1;
+  const answer = opts.answer?.trim() ? (lang === 'hi' ? opts.answer.trim() : pictureWord(opts.answer, lang)) : '';
   draws.forEach((s, i) => {
-    if (i === 0) out.set(s.id, pick(t.start(pictureWord(name, lang)), i));
+    if (game && i === 0) out.set(s.id, pick(t.whatDraw, 0));
+    else if (game && i === revealAt) out.set(s.id, answer ? pick(t.reveal(answer), i) : pick(t.draw, i));
+    else if (i === 0) out.set(s.id, pick(t.start(pictureWord(name, lang)), i));
     else if (i === draws.length - 1 && colours.length) out.set(s.id, pick(t.lastDraw, i));
     else if (i % 6 === 0) out.set(s.id, pick(t.draw, i / 6));
   });

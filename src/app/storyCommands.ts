@@ -4,6 +4,8 @@ import { documentStore } from '@/stores/documentStore';
 import { toast } from '@/stores/uiStore';
 import { storyOf, storySteps, voiceKey, voiceReady } from '@/engine/story/story';
 import { templateLines } from '@/engine/story/templates';
+import { picturePause } from '@/engine/animation/drawAnim';
+import { pictureAnswer } from '@/engine/theme/picture';
 import { readAudioBlob } from '@/services/audio/audioSources';
 import { defaultVoice, speak, voiceInfo, type Progress } from '@/services/story/piper';
 import { growTimeline } from './commands';
@@ -23,7 +25,8 @@ const withLine = (s: StorySettings, id: Id, line: StoryLine | null): StorySettin
 
 /** Lines from the templates for every step; lines you wrote yourself stay. */
 function filled(s: StorySettings, d: ProjectDocument): StorySettings {
-  const made = templateLines(storySteps(d), d.name, s.lang);
+  const gp = picturePause(d);
+  const made = templateLines(storySteps(d), d.name, s.lang, gp ? { pictureAt: gp.at, answer: pictureAnswer(d) } : {});
   const lines: Record<Id, StoryLine> = {};
   for (const [id, line] of Object.entries(s.lines)) if (line.own || line.audio?.from === 'mic') lines[id] = line;
   for (const [id, text] of made) if (!lines[id]) lines[id] = { ...s.lines[id], text, own: false };

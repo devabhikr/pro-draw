@@ -20,6 +20,7 @@ import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
 import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
+import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -238,7 +239,7 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   return Math.max(0, a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; bg: string; after: number; items: DrawItem[]; total: number }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number }>();
 
 /** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
 function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
@@ -254,7 +255,7 @@ export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: Dr
   return scheduleOf(doc, layer, new Set([layer.id]));
 }
 
-function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number } {
+function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number; pause?: number } {
   const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
   const bg = backgroundColour(doc);
@@ -328,6 +329,21 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     const c = counts.get(id);
     return c ? { count: c.n, countOf: c.of } : {};
   };
+  // Guess the picture: the drawing stops after about 60% of the lines (on the main drawing layer).
+  const gpLen = guessPictureOn(doc) && !a.colourOnly && pictureLayerId(doc) === layer.id ? picturePauseLen(doc) : 0;
+  const drawnCount = gpLen ? ids.filter((id) => drawDuration(doc.objects[id], a) > 0).length : 0;
+  const pauseAfter = drawnCount >= 2 ? Math.max(1, Math.round(drawnCount * PAUSE_AT)) : 0;
+  let drawnSoFar = 0;
+  let pause: number | undefined;
+  /** Adds the pause after the right line; call after each line's time is added. */
+  const maybePause = (dd: number) => {
+    if (!pauseAfter || dd <= 0) return;
+    drawnSoFar++;
+    if (drawnSoFar === pauseAfter) {
+      pause = t;
+      t += gpLen;
+    }
+  };
   const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
   const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0);
   const guessOf = (id: Id) => ({ ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}) });
@@ -339,13 +355,17 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const fd = fillTime(id, pk, dd > 0);
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}) });
       t += dd + pk + fd + gap + (fd > 0 ? countPause(id) : 0);
+      maybePause(dd);
     });
   } else {
     ids.forEach((id, i) => {
       if (!a.colourOnly && i) t += pauseBefore(ids[i - 1], id);
       const dd = drawTime(id);
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
-      if (!a.colourOnly) t += dd + gap;
+      if (!a.colourOnly) {
+        t += dd + gap;
+        maybePause(dd);
+      }
     });
     let prevFilled: Id | undefined;
     for (const it of items) {
@@ -365,9 +385,36 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total };
+  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;
+}
+
+/** The layer that stops for "guess the picture": the shown, drawn (not colour-only) layer with the most shapes. */
+export function pictureLayerId(doc: ProjectDocument): Id | null {
+  let best: Id | null = null;
+  let n = 0;
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || l.drawAnim.colourOnly || !layerShown(doc, l)) continue;
+    if (l.objectIds.length > n) {
+      n = l.objectIds.length;
+      best = id;
+    }
+  }
+  return best;
+}
+
+/** Guess the picture: when the first line starts and when the drawing stops to ask (null when off). */
+export function picturePause(doc: ProjectDocument): { drawFrom: number; at: number } | null {
+  if (!guessPictureOn(doc)) return null;
+  const id = pictureLayerId(doc);
+  const l = id ? doc.layers[id] : undefined;
+  if (!hasDrawAnim(l)) return null;
+  const s = scheduleOf(doc, l, new Set([l.id]));
+  if (s.pause === undefined) return null;
+  const drawn = s.items.filter((i) => i.drawEnd > i.drawStart);
+  return { drawFrom: drawn.length ? Math.min(...drawn.map((i) => i.drawStart)) : s.pause, at: s.pause };
 }
 
 /** End time of all draw animations in the document. */
@@ -965,7 +1012,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       if (!pr.length || !nr.length) break;
       const from = pointAlong(pr[pr.length - 1], 1);
       const to = pointAlong(nr[0], 0);
-      const f = ease(clamp01((t - prev.drawEnd) / (next.drawStart - prev.drawEnd)));
+      // A long wait (like "guess the picture"): the pen rests, then moves at the end.
+      const moveFrom = next.drawStart - prev.drawEnd > 1.5 ? next.drawStart - 0.8 : prev.drawEnd;
+      const f = ease(clamp01((t - moveFrom) / (next.drawStart - moveFrom)));
       // A small lift in the middle of the move.
       const p = lerp(from, to, f);
       tool = penMarkup(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, toolSize);
