@@ -7,6 +7,7 @@ import type { Rect } from '../bezier/cubic';
 import { peekSurface } from '../raster/surfaces';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '../animation/drawAnim';
 import { syncAnimated } from '../animation/keyframes';
+import { boardColour, chalkObject, isChalk, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
 
@@ -180,6 +181,11 @@ export function objectMarkup(o: PathObject, extraAttrs = ''): string {
   return `${defs ? `<defs>${defs}</defs>` : ''}<path id="${esc(o.id)}" data-name="${esc(o.name)}" ${attrs}/>`;
 }
 
+/** objectMarkup for this document: on a chalkboard, dark lines are drawn in chalk. */
+export function markupFor(doc: Pick<ProjectDocument, 'theme'>): (o: PathObject, extraAttrs?: string) => string {
+  return isChalk(doc) ? (o, extra) => objectMarkup(chalkObject(doc, o), extra) : objectMarkup;
+}
+
 /** Standalone SVG of the whole document — vector objects stay vector. */
 export interface SvgOptions {
   transparent?: boolean;
@@ -191,6 +197,9 @@ export interface SvgOptions {
   embedRaster?: boolean;
   /** Render keyframed shapes and draw & colour animations as they look at this time (seconds). */
   time?: number;
+  /** Video theme: draw the board behind (default: when not transparent) and the frame on top (before the pens and hands). */
+  themeBack?: boolean;
+  themeFront?: boolean;
 }
 
 export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
@@ -202,7 +211,9 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   const parts: string[] = [];
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${width} ${height}">`);
   parts.push(`<title>${esc(doc.name)}</title>`);
-  if (!transparent) parts.push(`<rect width="${width}" height="${height}" fill="${background}"/>`);
+  const om = markupFor(doc);
+  if (!transparent) parts.push(`<rect width="${width}" height="${height}" fill="${boardColour(doc) ?? background}"/>`);
+  if (opts.themeBack ?? !transparent) parts.push(themeBackMarkup(doc));
   for (const lid of doc.layerOrder) {
     const l = doc.layers[lid];
     if (!l || l.guide || !layerShown(doc, l) || (opts.layerIds && !opts.layerIds.has(lid))) continue;
@@ -214,16 +225,17 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
     }
     if (l.type !== 'vector') continue;
     parts.push(`<g id="${esc(l.id)}" data-name="${esc(l.name)}"${alpha < 1 ? ` opacity="${alpha}"` : ''}>`);
-    if (opts.time !== undefined && hasDrawAnim(l)) parts.push(drawLayerMarkup(doc, l, opts.time, objectMarkup, false));
+    if (opts.time !== undefined && hasDrawAnim(l)) parts.push(drawLayerMarkup(doc, l, opts.time, om, false));
     else
       for (const oid of l.objectIds) {
         const o = doc.objects[oid];
-        if (o && o.visible) parts.push(objectMarkup(o));
+        if (o && o.visible) parts.push(om(o));
       }
     parts.push('</g>');
   }
+  if (opts.themeFront ?? !transparent) parts.push(themeFrontMarkup(doc));
   // Pens, brushes and hands go above every layer.
-  if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, objectMarkup, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
+  if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, om, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
   parts.push('</svg>');
   return parts.join('');
 }

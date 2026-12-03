@@ -20,7 +20,7 @@ export interface Patch {
   raster?: RasterPatch[];
 }
 
-const FIELD_KEYS = ['name', 'canvas', 'layerOrder', 'timeline', 'audio'] as const;
+const FIELD_KEYS = ['name', 'canvas', 'layerOrder', 'timeline', 'audio', 'theme'] as const;
 type FieldKey = (typeof FIELD_KEYS)[number];
 
 function diffMap<T>(a: Record<string, T>, b: Record<string, T>): EntityChanges<T> {

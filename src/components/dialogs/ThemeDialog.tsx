@@ -1,0 +1,142 @@
+/**
+ * Video theme panel: pick what the picture is drawn on, a frame, the colour box
+ * (and where it sits) and what colours the shapes in. Each choice shows a small
+ * picture of how it looks; the canvas and the exported video change with it.
+ */
+import type { ReactNode } from 'react';
+import type { VideoTheme } from '@/types/document';
+import { useDocument } from '@/stores/hooks';
+import { colourBoxFor, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
+import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { play } from '@/engine/animation/playback';
+import * as cmd from '@/app/commands';
+import { closeDialog, Dialog } from './Dialogs';
+
+const TW = 320;
+const TH = 180;
+const SAMPLE = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4'];
+
+const BOARDS: [VideoTheme['board'], string][] = [
+  ['none', 'Plain page'],
+  ['paper', 'Paper'],
+  ['notebook', 'Notebook'],
+  ['chalkboard', 'Chalkboard'],
+  ['easel', 'Easel'],
+];
+const FRAMES: [VideoTheme['frame'], string][] = [
+  ['none', 'No frame'],
+  ['wood', 'Wood'],
+  ['crayon', 'Crayon colours'],
+  ['stars', 'Stars'],
+];
+const BOXES: [VideoTheme['colourBox'], string][] = [
+  ['dishes', 'Paint dishes'],
+  ['palette', 'Paint palette'],
+  ['crayons', 'Crayon box'],
+  ['pencils', 'Pencil box'],
+];
+const PLACES: [VideoTheme['boxPlace'], string][] = [
+  ['bottom', 'Bottom'],
+  ['left', 'Left'],
+  ['right', 'Right'],
+];
+const TOOLS: [VideoTheme['brush'], string][] = [
+  ['brush', 'Paint brush'],
+  ['crayon', 'Crayon'],
+  ['pencil', 'Colour pencil'],
+  ['marker', 'Marker'],
+];
+
+/** A small picture of a theme: board, a sample drawing, the colour box and the frame. */
+function themeThumb(theme: VideoTheme, opts: { box?: boolean; tool?: VideoTheme['brush'] } = {}): string {
+  const mini = { theme, canvas: { width: TW, height: TH, background: '#ffffff', transparent: false } };
+  const chalk = theme.board === 'chalkboard';
+  const ink = chalk ? '#f2f0e6' : '#1d1d24';
+  const sample = `<circle cx="${TW / 2}" cy="${TH * 0.42}" r="${TH * 0.2}" fill="#ffca3a" stroke="${ink}" stroke-width="3"/><path d="M${TW / 2 - 14} ${TH * 0.38}h1M${TW / 2 + 14} ${TH * 0.38}h1" stroke="${ink}" stroke-width="7" stroke-linecap="round"/><path d="M${TW / 2 - 16} ${TH * 0.47} Q${TW / 2} ${TH * 0.57} ${TW / 2 + 16} ${TH * 0.47}" fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>`;
+  const box = opts.box ? colourBoxFor(mini, SAMPLE).markup(SAMPLE[1]) : '';
+  const tool = opts.tool ? brushMarkup({ hand: false }, { x: TW * 0.56, y: TH * 0.52 }, 110, '#ff595e', undefined, opts.tool) : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TW} ${TH}"><rect width="${TW}" height="${TH}" fill="${theme.board === 'none' ? '#ffffff' : 'none'}"/>${themeBackMarkup(mini)}${sample}${themeFrontMarkup(mini)}${box}${tool}</svg>`;
+}
+
+function Choice<T extends string>({ items, value, onPick, thumb, testid }: { items: [T, string][]; value: T; onPick: (v: T) => void; thumb?: (v: T) => string; testid: string }) {
+  return (
+    <div className={`theme-choices ${thumb ? '' : 'text'}`} data-testid={testid}>
+      {items.map(([v, label]) => (
+        <button key={v} type="button" className={`theme-card ${v === value ? 'active' : ''}`} aria-pressed={v === value} onClick={() => onPick(v)} data-value={v}>
+          {thumb && <span className="theme-thumb" dangerouslySetInnerHTML={{ __html: thumb(v) }} />}
+          <span className="theme-label">{label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <>
+      <h3 className="audio-h">{title}</h3>
+      {children}
+    </>
+  );
+}
+
+export function ThemeDialog() {
+  const doc = useDocument((s) => s.doc);
+  const theme = themeOf(doc);
+  const animLayers = doc.layerOrder.map((id) => doc.layers[id]).filter(hasDrawAnim);
+  const hand = animLayers.some((l) => l.drawAnim.hand);
+  const boxOn = animLayers.some((l) => l.drawAnim.palette);
+  const flat = { ...theme, frame: 'none' as const };
+  return (
+    <Dialog
+      title="Video theme"
+      wide
+      footer={
+        <>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              closeDialog();
+              play();
+            }}
+          >
+            Close and play
+          </button>
+          <button type="button" className="btn primary" onClick={closeDialog}>
+            Done
+          </button>
+        </>
+      }
+    >
+      <p className="muted small">Pick a look for your video. The page, the picture you export and the video all change.</p>
+      <Section title="Draw on">
+        <Choice testid="theme-board" items={BOARDS} value={theme.board} onPick={(board) => cmd.setTheme({ board })} thumb={(board) => themeThumb({ ...flat, board })} />
+      </Section>
+      <Section title="Frame">
+        <Choice testid="theme-frame" items={FRAMES} value={theme.frame} onPick={(frame) => cmd.setTheme({ frame })} thumb={(frame) => themeThumb({ ...theme, frame })} />
+      </Section>
+      <Section title="Colour box">
+        <Choice testid="theme-box" items={BOXES} value={theme.colourBox} onPick={(colourBox) => cmd.setTheme({ colourBox })} thumb={(colourBox) => themeThumb({ ...flat, board: 'none', colourBox, boxPlace: 'bottom' }, { box: true })} />
+        <div className="theme-row">
+          <span className="muted small">Place</span>
+          <Choice testid="theme-place" items={PLACES} value={theme.boxPlace} onPick={(boxPlace) => cmd.setTheme({ boxPlace })} />
+          {animLayers.length > 0 && (
+            <label className="check small">
+              <input type="checkbox" checked={boxOn} onChange={(e) => cmd.setColourBoxForAll(e.target.checked)} /> Show colour box
+            </label>
+          )}
+        </div>
+      </Section>
+      <Section title="Colour with">
+        <Choice testid="theme-tool" items={TOOLS} value={theme.brush} onPick={(brush) => cmd.setTheme({ brush })} thumb={(brush) => themeThumb({ ...flat, board: 'none' }, { tool: brush })} />
+        {animLayers.length > 0 && (
+          <label className="check small">
+            <input type="checkbox" checked={hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Cartoon hand holds the pen and the colouring tool
+          </label>
+        )}
+      </Section>
+      {animLayers.length === 0 && <p className="muted small">Tip: the colour box and hand show when your picture has a draw &amp; colour animation (Steps tool or Trace).</p>}
+    </Dialog>
+  );
+}

@@ -15,6 +15,7 @@ import { TraceDialog } from './TraceDialog';
 import { TextDialog } from './TextDialog';
 import { AiDialog } from './AiDialog';
 import { AudioDialog } from './AudioDialog';
+import { ThemeDialog } from './ThemeDialog';
 import { audibleClips } from '@/engine/audio/audioMix';
 import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
 
@@ -564,6 +565,8 @@ export function Dialogs() {
       return <TextDialog />;
     case 'audio':
       return <AudioDialog />;
+    case 'theme':
+      return <ThemeDialog />;
     case 'shortcuts':
       return <ShortcutsDialog />;
     case 'ai':
