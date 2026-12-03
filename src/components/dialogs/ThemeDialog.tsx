@@ -224,7 +224,10 @@ export function ThemeDialog() {
             <PictureName value={theme.pictureName ?? ''} placeholder={/^untitled/i.test(doc.name) ? 'for example: house' : doc.name} />
           </div>
         )}
-        {(theme.guess || theme.learn || theme.count || theme.guessPicture) && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get lines like &quot;What colour is this?&quot; or &quot;This is red!&quot;. Colour names use the Story language.</p>}
+        <label className="check" data-testid="game-shapes">
+          <input type="checkbox" checked={!!theme.shapes} onChange={(e) => cmd.setTheme({ shapes: e.target.checked })} /> Shapes: each new circle, square, triangle, star… glows and its name pops up, and a &quot;Shapes we drew!&quot; card at the end
+        </label>
+        {(theme.guess || theme.learn || theme.count || theme.guessPicture || theme.shapes) && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get lines like &quot;What colour is this?&quot; or &quot;This is red!&quot;. Colour names use the Story language.</p>}
       </Section>
       {animLayers.length === 0 && <p className="muted small">Tip: the colour box and hand show when your picture has a draw &amp; colour animation (Steps tool or Trace).</p>}
     </Dialog>

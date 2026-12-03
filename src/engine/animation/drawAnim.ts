@@ -20,6 +20,7 @@ import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
 import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
+import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
@@ -192,6 +193,9 @@ export interface DrawItem {
   /** Counting: this shape's number among shapes of its colour, and how many there are. */
   count?: number;
   countOf?: number;
+  /** Shapes: this part is the first of its shape, named at `shapeAt`. */
+  shape?: ShapeKind;
+  shapeAt?: number;
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -344,6 +348,8 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       t += gpLen;
     }
   };
+  const shapeIds = shapesOn(doc) ? shapePlan(doc) : null;
+  const named = (id: Id) => shapeIds?.get(id);
   const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
   const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0);
   const guessOf = (id: Id) => ({ ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}) });
@@ -353,8 +359,13 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const dd = drawTime(id);
       const pk = fillDuration(doc.objects[id], a, bg) > 0 ? pickOf(id) : 0;
       const fd = fillTime(id, pk, dd > 0);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}) });
-      t += dd + pk + fd + gap + (fd > 0 ? countPause(id) : 0);
+      // Shapes: wait after the line (or after the colour when it is not drawn) while the name shows.
+      const kind = named(id);
+      const sh = kind && (dd > 0 || fd > 0) ? SHAPE_HOLD : 0;
+      const shapeAfterDraw = dd > 0;
+      const d0 = t + dd + (shapeAfterDraw ? sh : 0);
+      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
+      t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
       maybePause(dd);
     });
   } else {
@@ -364,6 +375,12 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
       if (!a.colourOnly) {
         t += dd + gap;
+        const kind = dd > 0 ? named(id) : undefined;
+        if (kind) {
+          items[items.length - 1].shape = kind;
+          items[items.length - 1].shapeAt = t - gap;
+          t += SHAPE_HOLD;
+        }
         maybePause(dd);
       }
     });
@@ -382,12 +399,60 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       it.fillStart = t + pk;
       it.fillEnd = t + pk + fd;
       if (fd > 0) t += pk + fd + gap + countPause(it.objectId);
+      // Colour-only layers: the shape is named when it is coloured.
+      const kind = fd > 0 && a.colourOnly ? named(it.objectId) : undefined;
+      if (kind) {
+        it.shape = kind;
+        it.shapeAt = it.fillEnd;
+        t += SHAPE_HOLD;
+      }
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
   const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;
+}
+
+const kindCache = new WeakMap<PathObject, ShapeKind | null>();
+/** The clear shape a part is (closed outline only), cached. */
+export function partShape(o: PathObject): ShapeKind | null {
+  let k = kindCache.get(o);
+  if (k === undefined) {
+    const r = objectRings(o)[0];
+    k = o.geometry.closed && r && r.pts.length > 2 ? shapeKind(r.pts) : null;
+    kindCache.set(o, k);
+  }
+  return k;
+}
+
+const planCache = new WeakMap<object, Map<Id, ShapeKind>>();
+/**
+ * Shapes: which parts are named, the first part of each shape. Drawn layers
+ * are looked at first (in drawing order), then colour-only layers. Tiny parts are skipped.
+ */
+export function shapePlan(doc: ProjectDocument): Map<Id, ShapeKind> {
+  const hit = planCache.get(doc.objects);
+  if (hit) return hit;
+  const out = new Map<Id, ShapeKind>();
+  const seen = new Set<ShapeKind>();
+  const min = Math.min(doc.canvas.width, doc.canvas.height) * 0.025;
+  const layers = doc.layerOrder.map((id) => doc.layers[id]).filter((l): l is Layer & { drawAnim: DrawAnimation } => hasDrawAnim(l) && layerShown(doc, l));
+  for (const l of [...layers.filter((l) => !l.drawAnim.colourOnly), ...layers.filter((l) => l.drawAnim.colourOnly)]) {
+    for (const id of drawOrder(doc, l)) {
+      const o = doc.objects[id];
+      if (!o || !o.visible) continue;
+      const b = worldBounds(o);
+      if (Math.min(b.maxX - b.minX, b.maxY - b.minY) < min) continue;
+      const k = partShape(o);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        out.set(id, k);
+      }
+    }
+  }
+  planCache.set(doc.objects, out);
+  return out;
 }
 
 /** The layer that stops for "guess the picture": the shown, drawn (not colour-only) layer with the most shapes. */
@@ -1152,6 +1217,20 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       }
     }
   }
+  // Shapes: the part glows and its name pops up.
+  let shapeFx = '';
+  for (const i of items) {
+    if (!i.shape || i.shapeAt === undefined) continue;
+    const k = t - i.shapeAt;
+    if (k < 0 || k > SHAPE_HOLD + 0.3) continue;
+    const o = doc.objects[i.objectId];
+    const m = fromTransform(o.transform);
+    const w = ((toolSize * 0.2) / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(2);
+    const mx = toSvgMatrix(m);
+    if (k < SHAPE_HOLD) shapeFx += glowMarkup(objectRings(o).map((r) => `<path d="${r.d}" transform="${mx}" stroke-width="${w}"/>`).join(''), k);
+    const b = worldBounds(o);
+    shapeFx += shapeLabelMarkup(doc, { x: (b.minX + b.maxX) / 2, y: b.minY - toolSize * 0.6 }, toolSize, k, SHAPE_HOLD + 0.3, i.shape);
+  }
   // Counting: numbers pop on shapes as they are coloured, and stay until their colour is done.
   let badges = '';
   const counted = items.filter((i) => i.count);
@@ -1170,7 +1249,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       badges += badgeMarkup(centerOf(o), toolSize, i.count!, fillColor(o), t - i.fillEnd, end - i.fillEnd + COUNT_STAY, Math.min(b.maxX - b.minX, b.maxY - b.minY));
     }
   }
-  return { body: parts.join('') + glitterPops, tool: paletteMarkup + badges + tool };
+  return { body: parts.join('') + glitterPops, tool: paletteMarkup + badges + shapeFx + tool };
 }
 
 /** A wrong colour to try in the guessing game: another well of the colour box (always the same for a step). */

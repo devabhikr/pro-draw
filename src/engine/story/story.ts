@@ -8,6 +8,7 @@ import type { AudioClip, Id, ProjectDocument, StoryLine, StorySettings } from '@
 import { colorOfPaint } from '@/stores/toolStore';
 import { drawSchedule, hasDrawAnim } from '../animation/drawAnim';
 import { layerShown } from '../document/groups';
+import type { ShapeKind } from '../theme/shapes';
 
 export const DEFAULT_STORY: StorySettings = { on: true, lang: 'en', voice: 'en_US-amy-medium', volume: 1, lines: {} };
 
@@ -51,6 +52,8 @@ export interface StoryStep {
   /** Counting: this shape's number among shapes of its colour, and how many. */
   count?: number;
   countOf?: number;
+  /** Shapes: this part is the first of its shape. */
+  shape?: ShapeKind;
 }
 
 /** Every step of every shown draw & colour layer, in time order. */
@@ -63,8 +66,8 @@ export function storySteps(doc: ProjectDocument): StoryStep[] {
       const o = doc.objects[it.objectId];
       if (!o || !o.visible) continue;
       const colour = o.fill.kind === 'none' ? null : colorOfPaint(o.fill, '#888888').toLowerCase();
-      if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name });
-      else if (it.fillEnd > it.fillStart) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf });
+      if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name, shape: it.shape });
+      else if (it.fillEnd > it.fillStart) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape });
     }
   }
   return out.sort((a, b) => a.start - b.start);

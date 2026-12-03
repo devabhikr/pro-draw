@@ -325,6 +325,8 @@ export interface VideoTheme {
   guessPicture?: boolean;
   /** The answer for "guess the picture" (default: the project name). */
   pictureName?: string;
+  /** Shapes: each new clear shape (circle, square, triangle…) glows and its name pops up, and a card at the end. */
+  shapes?: boolean;
 }
 
 /** The story said in one step (one shape being drawn or coloured). */

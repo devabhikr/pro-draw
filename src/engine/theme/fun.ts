@@ -8,6 +8,7 @@
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, picturePause, sameColour, type DrawItem } from '../animation/drawAnim';
 import { pictureGameMarkup, pictureWait } from './picture';
+import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
 import { learnOn, recapLen, recapMarkup, RECAP_PER } from './learn';
@@ -48,7 +49,30 @@ export function finishStart(doc: ProjectDocument): number | null {
 function cardsLen(doc: ProjectDocument): number {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
-  return (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0);
+  const sr = shapeRecapOf(doc);
+  return (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0) + (sr ? shapeRecapLen(sr.kinds.length) : 0);
+}
+
+/** Shapes: the named shapes in the order they show, with when. */
+export function namedShapes(doc: ProjectDocument): { kind: ShapeKind; at: number }[] {
+  if (!shapesOn(doc)) return [];
+  const out: { kind: ShapeKind; at: number }[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) if (it.shape && it.shapeAt !== undefined) out.push({ kind: it.shape, at: it.shapeAt });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** Shapes: when the "Shapes we drew!" card starts (after the colour and count cards). */
+export function shapeRecapOf(doc: ProjectDocument): { start: number; kinds: ShapeKind[] } | null {
+  const ns = namedShapes(doc);
+  const total = drawAnimTotal(doc);
+  if (!ns.length || total <= 0) return null;
+  const r = recapOf(doc);
+  const c = countRecapOf(doc);
+  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0), kinds: ns.map((n) => n.kind) };
 }
 
 /** When the end show and the end cards are over (0 when there are none). */
@@ -198,7 +222,12 @@ export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const gp = picturePause(doc);
-  return (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + finishShowMarkup(doc, t);
+  return (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
+}
+
+function shapeCard(doc: ProjectDocument, t: number): string {
+  const sr = shapeRecapOf(doc);
+  return sr ? shapeRecapMarkup(doc, sr.kinds, t - sr.start) : '';
 }
 
 function finishShowMarkup(doc: ProjectDocument, t: number): string {
@@ -293,6 +322,9 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
     for (let i = 0; i < pictureWait(doc); i++) out.push(clip(`picture-tick-${i}`, 'sfx:tick', gp.at + i, 0.2, 0.5));
     out.push(clip('picture-tada', 'sfx:tada', gp.at + pictureWait(doc), 1.8, 0.6));
   }
+  namedShapes(doc).forEach((n, i) => out.push(clip(`shape-ding-${i}`, 'sfx:ding', n.at, 1.5, 0.45)));
+  const sr = shapeRecapOf(doc);
+  sr?.kinds.forEach((_, i) => out.push(clip(`shape-card-${i}`, 'sfx:pop', sr.start + 0.4 + i * SHAPE_RECAP_PER, 0.25, 0.6)));
   const cr = countRecapOf(doc);
   cr?.groups.forEach((_, i) => out.push(clip(`count-card-${i}`, 'sfx:ding', cr.start + 0.4 + i * COUNT_RECAP_PER, 1.5, 0.4)));
   const s = finishStart(doc);
