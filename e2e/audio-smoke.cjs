@@ -112,7 +112,7 @@ function checkFile(file, videoCodec) {
   await page.screenshot({ path: 'e2e/audio-timeline.png' });
 
   // Play for a moment: sound starts without errors.
-  await page.click('.tl-toolbar button[title=Play]');
+  await page.click('.tl-toolbar button[title^=Play]');
   await page.waitForTimeout(800);
   await page.click('.tl-toolbar button[title^=Pause]');
 

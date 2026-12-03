@@ -314,7 +314,7 @@ export function Timeline() {
     <div className="timeline">
       <div className="tl-toolbar">
         <IconButton icon="prev" title="Previous frame (,)" onClick={() => stepFrame(-1)} />
-        {playing ? <IconButton icon="pause" title="Pause (Enter)" onClick={pause} /> : <IconButton icon="play" title="Play" onClick={play} />}
+        {playing ? <IconButton icon="pause" title="Pause (Space)" onClick={pause} /> : <IconButton icon="play" title="Play (Space)" onClick={play} />}
         <IconButton icon="stop" title="Stop" onClick={stop} />
         <IconButton icon="next" title="Next frame (.)" onClick={() => stepFrame(1)} />
         <span className="timecode" title="Current time (mm:ss:frame)">

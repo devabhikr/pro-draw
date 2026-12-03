@@ -504,6 +504,7 @@ const SHORTCUTS: [string, string][] = [
   ['Delete', 'Delete selected objects or nodes'],
   ['Ctrl+A', 'Select all (nodes in Node tool)'],
   ['Ctrl+] / [  (+Shift)', 'Bring forward / backward (front / back)'],
+  ['Space', 'Play / pause the animation (same spot)'],
   ['Space + drag', 'Pan canvas'],
   ['+ / − / Ctrl+0 / Ctrl+1', 'Zoom in / out / fit / 100%'],
   ['Arrow keys (+Shift)', 'Nudge 1px (10px)'],

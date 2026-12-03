@@ -227,6 +227,7 @@ export function Workspace() {
       penLen: toolStore.getState().interaction.penDraft?.length ?? 0,
     };
     if (panning) {
+      if (keyState.space) keyState.spacePanned = true;
       e.preventDefault();
       updateCursor(p);
       return;

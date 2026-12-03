@@ -7,7 +7,7 @@ import { selectionStore } from '@/stores/selectionStore';
 import { getActiveTool, TOOL_ORDER } from '@/engine/tools/registry';
 import { keyState } from '@/engine/tools/keyState';
 import { colorOfPaint } from '@/stores/toolStore';
-import { stepFrame } from '@/engine/animation/playback';
+import { stepFrame, togglePlay } from '@/engine/animation/playback';
 import * as cmd from '@/app/commands';
 
 const isTyping = (t: EventTarget | null) => {
@@ -26,7 +26,9 @@ export function useShortcuts() {
       const k = e.key.toLowerCase();
 
       if (e.code === 'Space') {
+        // Tap Space = play / pause. Hold Space and drag = pan (decided on key up).
         e.preventDefault();
+        if (!e.repeat && !keyState.space) keyState.spacePanned = false;
         keyState.space = true;
         return;
       }
@@ -142,9 +144,18 @@ export function useShortcuts() {
       if (tool && !e.shiftKey) toolStore.getState().setActive(tool.id);
     };
     const up = (e: KeyboardEvent) => {
-      if (e.code === 'Space') keyState.space = false;
+      if (e.code !== 'Space') return;
+      const wasDown = keyState.space;
+      keyState.space = false;
+      if (!wasDown || keyState.spacePanned) return;
+      if (isTyping(e.target) || uiStore.getState().dialog) return;
+      e.preventDefault(); // stop a focused button from also being clicked
+      togglePlay();
     };
-    const blur = () => (keyState.space = false);
+    const blur = () => {
+      keyState.space = false;
+      keyState.spacePanned = true;
+    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);

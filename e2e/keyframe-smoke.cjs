@@ -56,7 +56,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   await setT(2); o = await obj(); console.log('t=2 after retime', o.x); assert.ok(Math.abs(o.x - 700) < 25);
 
   // Playing renders without errors.
-  await setT(0); await page.click('button[title="Play"]'); await page.waitForTimeout(500); await page.click('button[title="Stop"]');
+  await setT(0); await page.click('button[title="Play (Space)"]'); await page.waitForTimeout(500); await page.click('button[title="Stop"]');
   console.log('errors', JSON.stringify(errors)); assert.deepEqual(errors, []);
   console.log('KEYFRAME OK');
   await browser.close();

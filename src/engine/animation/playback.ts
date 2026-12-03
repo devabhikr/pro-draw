@@ -50,6 +50,12 @@ export function pause() {
   animationStore.getState().setPlaying(false);
 }
 
+/** Play from where it stopped, or pause and keep the same spot (Space key). */
+export function togglePlay() {
+  if (animationStore.getState().playing) pause();
+  else play();
+}
+
 export function stop() {
   pause();
   animationStore.getState().setTime(0);

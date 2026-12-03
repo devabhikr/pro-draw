@@ -68,7 +68,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   await page.screenshot({ path: 'e2e/export-dialog.png' });
   await page.keyboard.press('Escape');
   // timeline play
-  await page.click('button[title="Play"]'); await page.waitForTimeout(700); await page.click('button[title="Pause (Enter)"]');
+  await page.click('button[title="Play (Space)"]'); await page.waitForTimeout(700); await page.click('button[title="Pause (Space)"]');
   console.log('time', await page.evaluate(() => document.querySelector('.timecode').textContent));
   await page.keyboard.press('Control+0');
   await page.screenshot({ path: 'e2e/final.png' });

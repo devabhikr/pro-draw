@@ -56,7 +56,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   console.log('mid stroke start/end', a, b); assert.ok(a[3] < 40 && b[3] > 240);
 
   // Playback runs without errors; stop returns to the live cover.
-  await page.click('button[title="Play"]'); await page.waitForTimeout(600);
+  await page.click('button[title="Play (Space)"]'); await page.waitForTimeout(600);
   await page.click('button[title="Stop"]'); await page.waitForTimeout(100);
   assert.equal(await mode(), 'live');
   assert.ok((await page.locator('.reveal-block').count()) === 2);
