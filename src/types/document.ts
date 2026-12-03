@@ -317,6 +317,8 @@ export interface VideoTheme {
   guess?: boolean;
   /** Seconds to think in the guessing game (default 3). */
   guessWait?: number;
+  /** Learn colours: each new colour's name pops up big, and a recap of all colours at the end. */
+  learn?: boolean;
 }
 
 /** The story said in one step (one shape being drawn or coloured). */

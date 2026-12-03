@@ -32,6 +32,13 @@ export function colourName(hex: string, lang: Lang): string {
   if (!m) return lang === 'hi' ? 'रंग' : 'colour';
   const n = parseInt(m[1], 16);
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  // Colours with almost no colour in them are black, grey or white.
+  if (Math.max(...c) - Math.min(...c) < 22) {
+    const l = (c[0] + c[1] + c[2]) / 3;
+    const key = l < 60 ? 'black' : l > 232 ? 'white' : 'grey';
+    const k = COLOURS.find((x) => x[0] === key)!;
+    return lang === 'hi' ? k[3] : k[2];
+  }
   let best = COLOURS[0];
   let bd = Infinity;
   for (const k of COLOURS) {
@@ -52,6 +59,7 @@ const T = {
     colour: (c: string) => [`Let's colour this ${c}!`, `Now ${c}! Dip, dip, dip!`, `This part is ${c}.`, `Which colour next? ${cap(c)}!`, `Pretty ${c} here!`, `Let's paint it ${c}.`],
     same: (c: string) => [`More ${c}!`, `A little more ${c}.`, `${cap(c)} again!`],
     lastColour: (c: string) => [`And the last part, ${c}! Wow, so pretty!`, `Last one, ${c}! We did it!`],
+    learn: (c: string) => [`This is ${c}! Can you say ${c}?`, `Look, ${c}! This colour is ${c}.`, `${cap(c)}! Say it with me: ${c}!`, `Here is ${c}. ${cap(c)}!`],
     guess: ['What colour is this? Can you guess?', 'Hmm, which colour here? Tell me!', 'Guess the colour! Three, two, one...', 'What colour should this be?'],
   },
   hi: {
@@ -61,6 +69,7 @@ const T = {
     colour: (c: string) => [`चलो इसे ${c} रंग से रंगते हैं!`, `अब ${c} रंग!`, `यह हिस्सा ${c} है।`, `अगला रंग कौन सा? ${c}!`, `यहाँ सुंदर ${c} रंग!`],
     same: (c: string) => [`और ${c}!`, `थोड़ा और ${c}।`, `फिर से ${c}!`],
     lastColour: (c: string) => [`और आख़िरी हिस्सा, ${c}! वाह, कितना सुंदर!`, `आख़िरी रंग, ${c}! हो गया!`],
+    learn: (c: string) => [`यह ${c} रंग है! बोलो, ${c}!`, `देखो, ${c}! यह रंग ${c} है।`, `${c}! मेरे साथ बोलो: ${c}!`],
     guess: ['यह कौन सा रंग होगा? बताओ!', 'सोचो, यहाँ कौन सा रंग आएगा?', 'रंग पहचानो! तीन, दो, एक...', 'इसमें कौन सा रंग भरें?'],
   },
 };
@@ -96,7 +105,7 @@ export function templateLines(steps: StoryStep[], name: string, lang: Lang): Map
   colours.forEach((s, i) => {
     const c = colourName(s.colour ?? '', lang);
     const first = i === 0 && !draws.length;
-    let line = s.guess ? pick(t.guess, i) : i === colours.length - 1 && colours.length > 1 ? pick(t.lastColour(c), i) : c === prev ? pick(t.same(c), i) : pick(t.colour(c), i);
+    let line = s.guess ? pick(t.guess, i) : s.learn ? pick(t.learn(c), i) : i === colours.length - 1 && colours.length > 1 ? pick(t.lastColour(c), i) : c === prev ? pick(t.same(c), i) : pick(t.colour(c), i);
     if (first) line = `${pick(t.start(pictureWord(name, lang)), 0)} ${line}`;
     out.set(s.id, line);
     prev = c;
