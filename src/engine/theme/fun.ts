@@ -6,7 +6,8 @@
  * Everything is worked out from the time, so play, scrub and video export match.
  */
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
-import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings } from '../animation/drawAnim';
+import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, type DrawItem } from '../animation/drawAnim';
+import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
 import { layerShown } from '../document/groups';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
@@ -53,9 +54,32 @@ export function pickTimes(doc: ProjectDocument): number[] {
   for (const id of doc.layerOrder) {
     const l = doc.layers[id];
     if (!hasDrawAnim(l) || !l.drawAnim.palette || !layerShown(doc, l)) continue;
-    for (const it of drawSchedule(doc, l).items) if (it.fillEnd > it.fillStart && it.fillStart > it.pickStart) out.push(it.pickStart + (it.fillStart - it.pickStart) * DIP_AT);
+    for (const it of drawSchedule(doc, l).items) if (it.fillEnd > it.fillStart && it.fillStart > it.pickStart) out.push(dipTime(it));
   }
   return out.sort((a, b) => a - b);
+}
+
+/** When the tool dips into the right colour (after the guessing game's part, if any). */
+export const dipTime = (it: DrawItem) => {
+  const from = it.pickStart + (it.guess ?? 0);
+  return from + (it.fillStart - from) * DIP_AT;
+};
+
+/** Guessing game sounds: a tick for each count-down number, a buzz on the wrong colour, a happy chime on the right one. */
+export function guessSoundTimes(doc: ProjectDocument): { tick: number[]; wrong: number[]; right: number[] } {
+  const out = { tick: [] as number[], wrong: [] as number[], right: [] as number[] };
+  const wait = guessWait(doc);
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !l.drawAnim.palette || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) {
+      if (!it.guess) continue;
+      for (let i = 0; i < wait; i++) out.tick.push(it.pickStart + i);
+      out.wrong.push(it.pickStart + wait + WRONG_LEN * WRONG_DIP);
+      out.right.push(dipTime(it));
+    }
+  }
+  return out;
 }
 
 /** How the picked colour moves `since` seconds after the dip: wiggle angle and splash progress. */
@@ -177,6 +201,10 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   });
   const out = pickTimes(doc).map((t, i) => clip(`fun-pop-${i}`, 'sfx:pop', t, 0.25, 0.55));
   glitterTimes(doc).forEach((t, i) => out.push(clip(`fun-sparkle-${i}`, 'sfx:sparkle', t, 1.2, 0.45)));
+  const g = guessSoundTimes(doc);
+  g.tick.forEach((t, i) => out.push(clip(`game-tick-${i}`, 'sfx:tick', t, 0.2, 0.5)));
+  g.wrong.forEach((t, i) => out.push(clip(`game-wrong-${i}`, 'sfx:wrong', t, 0.7, 0.55)));
+  g.right.forEach((t, i) => out.push(clip(`game-right-${i}`, 'sfx:yes', t, 1, 0.6)));
   const s = finishStart(doc);
   if (s !== null) out.push(clip('fun-tada', 'sfx:tada', s, 1.8, 0.6), clip('fun-clap', 'sfx:clap', s + 0.5, 2.4, 0.6));
   return out;
