@@ -137,6 +137,48 @@ export const BUILTIN_SOUNDS: BuiltinSound[] = [
     },
   },
   {
+    id: 'sfx:tick',
+    name: 'Tick',
+    kind: 'effect',
+    length: 0.2,
+    make: (sr) => {
+      // A small wood block knock.
+      const a = new Float32Array(Math.round(0.2 * sr));
+      tone(a, sr, 0, 1050, 0.2, 1, [1, 0, 0.3], 45);
+      tone(a, sr, 0, 520, 0.2, 0.5, [1], 30);
+      return mono(normalize(a, 0.55));
+    },
+  },
+  {
+    id: 'sfx:wrong',
+    name: 'Oops (wrong)',
+    kind: 'effect',
+    length: 0.7,
+    make: (sr) => {
+      // Two low "uh-oh" notes going down, a soft buzzy sound.
+      const a = new Float32Array(Math.round(0.7 * sr));
+      const buzz = [1, 0.5, 0.33, 0.25, 0.2];
+      tone(a, sr, 0, 233, 0.3, 0.5, buzz, 5);
+      tone(a, sr, 0.28, 175, 0.42, 0.5, buzz, 4);
+      return mono(normalize(a, 0.6));
+    },
+  },
+  {
+    id: 'sfx:yes',
+    name: 'Yes! (right)',
+    kind: 'effect',
+    length: 1,
+    make: (sr) => {
+      // Three bright notes going up.
+      const a = new Float32Array(Math.round(1 * sr));
+      const bell = [1, 0, 0.3, 0, 0.1];
+      tone(a, sr, 0, note(N.C5), 0.5, 0.45, bell, 5);
+      tone(a, sr, 0.1, note(N.E5), 0.5, 0.45, bell, 5);
+      tone(a, sr, 0.2, note(N.G5), 0.8, 0.5, bell, 3.5);
+      return mono(normalize(a, 0.6));
+    },
+  },
+  {
     id: 'sfx:sparkle',
     name: 'Sparkle',
     kind: 'effect',

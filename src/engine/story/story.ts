@@ -44,6 +44,8 @@ export interface StoryStep {
   /** Fill colour of the shape (#rrggbb), for colour steps and the list. */
   colour: string | null;
   name: string;
+  /** Guessing game: this colour step asks "what colour?" first. */
+  guess?: boolean;
 }
 
 /** Every step of every shown draw & colour layer, in time order. */
@@ -57,7 +59,7 @@ export function storySteps(doc: ProjectDocument): StoryStep[] {
       if (!o || !o.visible) continue;
       const colour = o.fill.kind === 'none' ? null : colorOfPaint(o.fill, '#888888').toLowerCase();
       if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name });
-      else if (it.fillEnd > it.fillStart) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name });
+      else if (it.fillEnd > it.fillStart) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess });
     }
   }
   return out.sort((a, b) => a.start - b.start);

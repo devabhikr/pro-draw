@@ -19,6 +19,7 @@ import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
 import { DIP_AT, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
+import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
@@ -181,6 +182,8 @@ export interface DrawItem {
   drawEnd: number;
   fillStart: number;
   fillEnd: number;
+  /** Guessing game: seconds at the start of the pick for "what colour?" and the wrong try. */
+  guess?: number;
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -228,7 +231,7 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   return Math.max(0, a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; bg: string; after: number; items: DrawItem[]; total: number }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; bg: string; after: number; items: DrawItem[]; total: number }>();
 
 /** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
 function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
@@ -248,7 +251,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
   const bg = backgroundColour(doc);
-  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.bg === bg && cached.after === after) return cached;
+  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.theme === doc.theme && cached.bg === bg && cached.after === after) return cached;
   const a = layer.drawAnim;
   const ids = drawOrder(doc, layer);
   const gap = Math.max(0, a.gap);
@@ -278,13 +281,26 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     const fd = fillDuration(doc.objects[id], a, bg);
     return fd > 0 && !drawn ? Math.max(fd, voice(id) - pk) : fd;
   };
+  // Guessing game: shapes whose colour is new (not the colour just used) are asked about first.
+  const guessed = new Set<Id>();
+  if (a.palette && pick > 0 && guessOn(doc)) {
+    const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg) > 0);
+    const colours = coloured.map((id) => fillColor(doc.objects[id]).toLowerCase());
+    if (colours.some((c) => !sameColour(c, colours[0], 28)))
+      coloured.forEach((id, i) => {
+        if (i === 0 || !sameColour(colours[i], colours[i - 1], 28)) guessed.add(id);
+      });
+  }
+  const gl = guessed.size ? guessLen(doc) : 0;
+  const pickOf = (id: Id) => (guessed.has(id) ? pick + gl : pick);
+  const guessOf = (id: Id) => (guessed.has(id) ? { guess: gl } : {});
   if (a.sequence === 'shape-by-shape') {
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
       const dd = drawTime(id);
-      const pk = fillDuration(doc.objects[id], a, bg) > 0 ? pick : 0;
+      const pk = fillDuration(doc.objects[id], a, bg) > 0 ? pickOf(id) : 0;
       const fd = fillTime(id, pk, dd > 0);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd });
+      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd, ...(pk > 0 ? guessOf(id) : {}) });
       t += dd + pk + fd + gap;
     });
   } else {
@@ -296,13 +312,14 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     });
     let prevFilled: Id | undefined;
     for (const it of items) {
-      const pk0 = fillDuration(doc.objects[it.objectId], a, bg) > 0 ? pick : 0;
+      const pk0 = fillDuration(doc.objects[it.objectId], a, bg) > 0 ? pickOf(it.objectId) : 0;
       const fd = fillTime(it.objectId, pk0, !a.colourOnly && it.drawEnd > it.drawStart);
       if (fd > 0) {
         t += pauseBefore(prevFilled, it.objectId);
         prevFilled = it.objectId;
       }
-      const pk = fd > 0 ? pick : 0;
+      const pk = fd > 0 ? pk0 : 0;
+      if (pk > 0 && guessed.has(it.objectId)) it.guess = gl;
       it.pickStart = t;
       it.fillStart = t + pk;
       it.fillEnd = t + pk + fd;
@@ -310,7 +327,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, story: doc.story, bg, after, items, total };
+  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total };
   scheduleCache.set(layer, res);
   return res;
 }
@@ -930,45 +947,129 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const pal = paletteFor(doc, items);
         const cur = colouring.find((i) => t >= i.pickStart && t < i.fillEnd);
         const curColor = cur ? fillColor(doc.objects[cur.objectId]).toLowerCase() : null;
+        // Guessing game: the first part of the pick asks "what colour?" and tries a wrong colour.
+        const g = cur?.guess ?? 0;
+        const pickFrom = cur ? cur.pickStart + g : 0;
+        const wrong = g && curColor ? wrongColour(pal.pos, curColor, colouring.indexOf(cur!), pal.r) : null;
         // Fun: the picked colour wiggles and splashes when the tool dips into it.
         let wiggle = 0;
         let splash = '';
-        if (themeOf(doc).pickFx && cur && curColor && cur.fillStart > cur.pickStart) {
-          const fx = pickFx(t - (cur.pickStart + (cur.fillStart - cur.pickStart) * DIP_AT));
+        if (themeOf(doc).pickFx && cur && curColor && cur.fillStart > pickFrom) {
+          const fx = pickFx(t - (pickFrom + (cur.fillStart - pickFrom) * DIP_AT));
           const well = pal.pos.get(curColor);
           if (fx && well) {
             wiggle = fx.wiggle;
             splash = splashMarkup(well, pal.r, fillColor(doc.objects[cur.objectId]), fx.splash, colouring.indexOf(cur));
           }
         }
-        paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(curColor, wiggle)}${splash}</g>`;
+        let game = '';
+        if (cur && g && curColor) {
+          const o = doc.objects[cur.objectId];
+          const k = t - cur.pickStart;
+          const wait = guessWait(doc);
+          const u = toolSize;
+          const rightDip = pickFrom + (cur.fillStart - pickFrom) * DIP_AT;
+          if (t < rightDip) {
+            const m = fromTransform(o.transform);
+            const lw = ((u * 0.2) / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(2);
+            const mx = toSvgMatrix(m);
+            game += glowMarkup(objectRings(o).map((r) => `<path d="${r.d}" transform="${mx}" stroke-width="${lw}"/>`).join(''), k);
+          }
+          const b = worldBounds(o);
+          const ask = { x: Math.min(doc.canvas.width - u, Math.max(u, (b.minX + b.maxX) / 2)), y: Math.max(u * 1.1, b.minY - u * 0.3) };
+          game += askMarkup(ask, u, k, wait, rightDip - cur.pickStart);
+          if (wrong) game += wrongMarkup(wrong, u, k - wait - WRONG_LEN * WRONG_DIP, WRONG_LEN * (1 - WRONG_DIP) + 0.15);
+          game += rightMarkup(pal.pos.get(curColor)!, u, t - rightDip, cur.fillStart - rightDip + 0.5);
+        }
+        // While the child guesses, the colour box must not show the answer.
+        let shown = curColor;
+        if (cur && g && t < pickFrom + (cur.fillStart - pickFrom) * DIP_AT) shown = wrong && t >= cur.pickStart + guessWait(doc) + WRONG_LEN * WRONG_DIP ? wrongKey(pal.pos, wrong) : null;
+        paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(shown, wiggle)}${splash}</g>`;
         if (cur && t < cur.fillStart && cur.fillStart > cur.pickStart) {
           // Travel: previous brush position → palette well (dip) → start of this shape's brush path.
           const idx = colouring.indexOf(cur);
           const prev = idx > 0 ? colouring[idx - 1] : null;
           const well = pal.pos.get(curColor!)!;
           const dipAt = { x: well.x, y: well.y - pal.r * 0.2 };
-          const from = prev ? (a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[prev.objectId]), 1) : centerOf(doc.objects[prev.objectId])) : { x: well.x + pal.r * 4, y: well.y - pal.r * 6 };
+          const prevEnd = prev ? (a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[prev.objectId]), 1) : centerOf(doc.objects[prev.objectId])) : { x: well.x + pal.r * 4, y: well.y - pal.r * 6 };
           const to = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), 0) : centerOf(doc.objects[cur.objectId]);
-          const f = (t - cur.pickStart) / (cur.fillStart - cur.pickStart);
+          const prevPaint = prev ? fillColor(doc.objects[prev.objectId]) : null;
           let p: Vec2;
-          let paint: string | null = prev ? fillColor(doc.objects[prev.objectId]) : null;
-          if (f < 0.45) p = lerp(from, dipAt, ease(f / 0.45));
-          else if (f < 0.6) {
-            // Dip into the paint: a small press down and up.
-            const k = (f - 0.45) / 0.15;
-            p = { x: dipAt.x, y: dipAt.y + Math.sin(k * Math.PI) * pal.r * 0.5 };
-            if (k > 0.5) paint = curColor;
+          let paint: string | null = prevPaint;
+          if (g && t < pickFrom) {
+            // Thinking: the tool waits above the colour box, then tries a wrong colour and shakes "no".
+            const wait = guessWait(doc);
+            const k = t - cur.pickStart;
+            const hover = hoverPoint(doc, pal.pos, pal.r);
+            const wrongAt = wrong ?? hover;
+            const wDip = { x: wrongAt.x, y: wrongAt.y - pal.r * 0.2 };
+            if (k < wait) {
+              const f = clamp01(k / Math.min(0.8, wait * 0.4));
+              const h = lerp(prevEnd, hover, ease(f));
+              p = { x: h.x + Math.sin(k * 2.5) * pal.r * 0.6 * f, y: h.y + Math.sin(k * 5) * pal.r * 0.25 * f };
+            } else {
+              const f = (k - wait) / WRONG_LEN;
+              if (f < WRONG_REACH) p = lerp(hover, wDip, ease(f / WRONG_REACH));
+              else if (f < WRONG_DIP + 0.1) {
+                const q = (f - WRONG_REACH) / (WRONG_DIP + 0.1 - WRONG_REACH);
+                p = { x: wDip.x, y: wDip.y + Math.sin(q * Math.PI) * pal.r * 0.5 };
+                if (wrong && q > 0.5) paint = wrongKey(pal.pos, wrong);
+              } else {
+                const q = (f - WRONG_DIP - 0.1) / (0.9 - WRONG_DIP);
+                p = { x: wDip.x + Math.sin(q * Math.PI * 4) * pal.r * 0.5, y: wDip.y - pal.r * 1.2 * ease(clamp01(q * 2)) };
+                if (wrong) paint = wrongKey(pal.pos, wrong);
+              }
+            }
           } else {
-            p = lerp(dipAt, to, ease((f - 0.6) / 0.4));
-            paint = curColor;
+            const from = g ? (() => {
+              const w = wrong ?? hoverPoint(doc, pal.pos, pal.r);
+              return { x: w.x, y: w.y - pal.r * 1.4 };
+            })() : prevEnd;
+            if (g && wrong) paint = wrongKey(pal.pos, wrong);
+            const f = (t - pickFrom) / (cur.fillStart - pickFrom);
+            if (f < 0.45) p = lerp(from, dipAt, ease(f / 0.45));
+            else if (f < 0.6) {
+              // Dip into the paint: a small press down and up.
+              const k = (f - 0.45) / 0.15;
+              p = { x: dipAt.x, y: dipAt.y + Math.sin(k * Math.PI) * pal.r * 0.5 };
+              if (k > 0.5) paint = curColor;
+            } else {
+              p = lerp(dipAt, to, ease((f - 0.6) / 0.4));
+              paint = curColor;
+            }
           }
           tool = brushMarkup(a, p, toolSize, paint, undefined, colourTool);
         }
+        tool += game;
       }
     }
   }
   return { body: parts.join('') + glitterPops, tool: paletteMarkup + tool };
+}
+
+/** A wrong colour to try in the guessing game: another well of the colour box (always the same for a step). */
+function wrongColour(pos: Map<string, Vec2>, right: string, n: number, r: number): Vec2 | null {
+  const at = pos.get(right);
+  if (!at) return null;
+  const seen: Vec2[] = [];
+  for (const p of pos.values()) if (Math.hypot(p.x - at.x, p.y - at.y) > r && !seen.some((q) => q.x === p.x && q.y === p.y)) seen.push(p);
+  return seen.length ? seen[(n * 5 + 3) % seen.length] : null;
+}
+
+/** The colour of the colour-box well at p. */
+function wrongKey(pos: Map<string, Vec2>, p: Vec2): string | null {
+  for (const [c, q] of pos) if (q.x === p.x && q.y === p.y) return c;
+  return null;
+}
+
+/** Where the tool waits while the child thinks: above the colour box, towards the page. */
+function hoverPoint(doc: ProjectDocument, pos: Map<string, Vec2>, r: number): Vec2 {
+  const ps = [...pos.values()];
+  const c = ps.reduce((s, p) => ({ x: s.x + p.x / ps.length, y: s.y + p.y / ps.length }), { x: 0, y: 0 });
+  const dx = doc.canvas.width / 2 - c.x;
+  const dy = doc.canvas.height / 2 - c.y;
+  const d = Math.hypot(dx, dy) || 1;
+  return { x: c.x + (dx / d) * r * 4, y: c.y + (dy / d) * r * 4 };
 }
 
 function centerOf(o: PathObject): Vec2 {

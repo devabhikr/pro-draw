@@ -313,6 +313,10 @@ export interface VideoTheme {
   glitterFx?: boolean;
   /** Text shown at the end (default "Well done!"). */
   finishText?: string;
+  /** Game: before each new colour, ask "what colour?", count down, pick a wrong colour, then the right one. */
+  guess?: boolean;
+  /** Seconds to think in the guessing game (default 3). */
+  guessWait?: number;
 }
 
 /** The story said in one step (one shape being drawn or coloured). */

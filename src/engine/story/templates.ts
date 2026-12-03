@@ -52,6 +52,7 @@ const T = {
     colour: (c: string) => [`Let's colour this ${c}!`, `Now ${c}! Dip, dip, dip!`, `This part is ${c}.`, `Which colour next? ${cap(c)}!`, `Pretty ${c} here!`, `Let's paint it ${c}.`],
     same: (c: string) => [`More ${c}!`, `A little more ${c}.`, `${cap(c)} again!`],
     lastColour: (c: string) => [`And the last part, ${c}! Wow, so pretty!`, `Last one, ${c}! We did it!`],
+    guess: ['What colour is this? Can you guess?', 'Hmm, which colour here? Tell me!', 'Guess the colour! Three, two, one...', 'What colour should this be?'],
   },
   hi: {
     start: (what: string) => [`नमस्ते दोस्तों! आज हम ${what} बनाएँगे!`, `चलो बच्चों, साथ में ${what} बनाते हैं!`, `क्या तुम तैयार हो? चलो ${what} बनाते हैं!`],
@@ -60,6 +61,7 @@ const T = {
     colour: (c: string) => [`चलो इसे ${c} रंग से रंगते हैं!`, `अब ${c} रंग!`, `यह हिस्सा ${c} है।`, `अगला रंग कौन सा? ${c}!`, `यहाँ सुंदर ${c} रंग!`],
     same: (c: string) => [`और ${c}!`, `थोड़ा और ${c}।`, `फिर से ${c}!`],
     lastColour: (c: string) => [`और आख़िरी हिस्सा, ${c}! वाह, कितना सुंदर!`, `आख़िरी रंग, ${c}! हो गया!`],
+    guess: ['यह कौन सा रंग होगा? बताओ!', 'सोचो, यहाँ कौन सा रंग आएगा?', 'रंग पहचानो! तीन, दो, एक...', 'इसमें कौन सा रंग भरें?'],
   },
 };
 
@@ -94,7 +96,7 @@ export function templateLines(steps: StoryStep[], name: string, lang: Lang): Map
   colours.forEach((s, i) => {
     const c = colourName(s.colour ?? '', lang);
     const first = i === 0 && !draws.length;
-    let line = i === colours.length - 1 && colours.length > 1 ? pick(t.lastColour(c), i) : c === prev ? pick(t.same(c), i) : pick(t.colour(c), i);
+    let line = s.guess ? pick(t.guess, i) : i === colours.length - 1 && colours.length > 1 ? pick(t.lastColour(c), i) : c === prev ? pick(t.same(c), i) : pick(t.colour(c), i);
     if (first) line = `${pick(t.start(pictureWord(name, lang)), 0)} ${line}`;
     out.set(s.id, line);
     prev = c;

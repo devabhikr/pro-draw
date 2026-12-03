@@ -46,6 +46,12 @@ const TOOLS: [VideoTheme['brush'], string][] = [
   ['pencil', 'Colour pencil'],
   ['marker', 'Marker'],
 ];
+const WAITS: [string, string][] = [
+  ['2', '2 s'],
+  ['3', '3 s'],
+  ['5', '5 s'],
+  ['8', '8 s'],
+];
 
 /** A small picture of a theme: board, a sample drawing, the colour box and the frame. */
 function themeThumb(theme: VideoTheme, opts: { box?: boolean; tool?: VideoTheme['brush'] } = {}): string {
@@ -172,6 +178,18 @@ export function ThemeDialog() {
             <FinishText value={theme.finishText ?? 'Well done!'} />
           </div>
         )}
+      </Section>
+      <Section title="Game">
+        <label className="check" data-testid="game-guess">
+          <input type="checkbox" checked={!!theme.guess} onChange={(e) => cmd.setTheme({ guess: e.target.checked })} /> Guess the colour: before each new colour it asks &quot;What colour?&quot;, counts down, picks a wrong colour (Oops!), then the right one (Yes!)
+        </label>
+        {theme.guess && (
+          <div className="theme-row">
+            <span className="muted small">Time to think</span>
+            <Choice testid="game-wait" items={WAITS} value={String(theme.guessWait ?? 3)} onPick={(w) => cmd.setTheme({ guessWait: Number(w) })} />
+          </div>
+        )}
+        {theme.guess && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get asking lines like &quot;What colour is this?&quot;.</p>}
       </Section>
       {animLayers.length === 0 && <p className="muted small">Tip: the colour box and hand show when your picture has a draw &amp; colour animation (Steps tool or Trace).</p>}
     </Dialog>
