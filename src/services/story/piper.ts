@@ -10,6 +10,8 @@
  */
 
 /** Helper programs (loaded from a public CDN the first time, then kept). */
+import { pcSpeak } from './pcVoice';
+
 const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 const PHONEMIZE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
 /** The free Piper voices. */
@@ -23,7 +25,7 @@ export interface VoiceInfo {
   id: string;
   lang: 'en' | 'hi';
   name: string;
-  engine: 'kokoro' | 'piper';
+  engine: 'kokoro' | 'piper' | 'pc';
   /** Piper: path of the model on the voice host. Kokoro: the voice's style file. */
   path: string;
   /** Kokoro: the accent the text is read with (en-us, en-gb, hi). */
@@ -41,9 +43,12 @@ const k = (who: string, name: string): VoiceInfo => {
   return { id: `kokoro-${who}`, lang, name, engine: 'kokoro', path: `${KOKORO_HOST}voices/${who}.bin`, accent: lang === 'hi' ? 'hi' : who[0] === 'b' ? 'en-gb' : 'en-us', mb: 92 };
 };
 
+const pc = (lang: 'en' | 'hi'): VoiceInfo => ({ id: `pc-${lang}`, lang, name: 'PC voice (Chatterbox) · most human, can copy your voice', engine: 'pc', path: '', mb: 0 });
+
 /** The first voice of each language is the default. */
 export const VOICES: VoiceInfo[] = [
   k('af_heart', 'Heart (woman, US) · most natural'),
+  pc('en'),
   k('af_bella', 'Bella (woman, US) · lively'),
   k('bf_emma', 'Emma (woman, UK)'),
   k('am_michael', 'Michael (man, US)'),
@@ -53,6 +58,7 @@ export const VOICES: VoiceInfo[] = [
   v('en_US-ryan-medium', 'Ryan (man, US)'),
   v('en_GB-alba-medium', 'Alba (woman, UK)'),
   k('hf_alpha', 'Alpha (woman) · natural'),
+  pc('hi'),
   k('hf_beta', 'Beta (woman) · natural'),
   k('hm_omega', 'Omega (man) · natural'),
   v('hi_IN-priyamvada-medium', 'Priyamvada (woman)'),
@@ -122,6 +128,7 @@ const blobUrl = async (url: string, type: string, onProgress?: Progress) => URL.
 export async function voiceDownloaded(id: string): Promise<boolean> {
   const info = voiceInfo(id);
   const cache = await openCache();
+  if (info?.engine === 'pc') return true;
   if (!info || !cache) return false;
   const urls = info.engine === 'kokoro' ? [KOKORO_MODEL, info.path] : [VOICE_HOST + info.path, VOICE_HOST + info.path + '.json'];
   urls.push(ORT + 'ort-wasm-simd-threaded.wasm', PHONEMIZE + 'piper_phonemize.data');
@@ -355,7 +362,9 @@ async function sayOne(rt: Runtime, voice: Voice, info: VoiceInfo, text: string):
 }
 
 /** Says the text with the voice, one sentence at a time with pauses. Gives a WAV sound. */
-export async function speak(id: string, text: string, onProgress?: Progress): Promise<Blob> {
+export async function speak(id: string, text: string, onProgress?: Progress, pcOpts?: { ref?: string; expressive?: number }): Promise<Blob> {
+  const pcInfo = voiceInfo(id);
+  if (pcInfo?.engine === 'pc') return pcSpeak(text, pcInfo.lang, pcOpts?.ref, pcOpts?.expressive);
   await prepareVoice(id, onProgress);
   const rt = await loadRuntime();
   const voice = await loadVoice(rt, id);

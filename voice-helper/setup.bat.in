@@ -1,0 +1,84 @@
+@echo off
+setlocal
+title ProDraw PC voice - setup
+set "HOME_DIR=%LOCALAPPDATA%\ProDrawVoice"
+echo.
+echo   ProDraw PC voice - setup
+echo   ------------------------
+echo   This installs a free voice maker called Chatterbox on this PC.
+echo   It needs internet and about 8 GB of free space. It can take 15 to 40 minutes.
+echo   Leave this window open until it says DONE.
+echo.
+pause
+
+if not exist "%HOME_DIR%" mkdir "%HOME_DIR%"
+
+rem ---- 1. Python 3.11 ----
+set "PY="
+if exist "%LOCALAPPDATA%\Programs\Python\Python311\python.exe" set "PY=%LOCALAPPDATA%\Programs\Python\Python311\python.exe"
+if not defined PY (
+  py -3.11 -c "print(1)" >nul 2>&1 && set "PY=py -3.11"
+)
+if not defined PY (
+  echo [1/4] Installing Python 3.11 ...
+  winget install -e --id Python.Python.3.11 --scope user --accept-package-agreements --accept-source-agreements
+  if exist "%LOCALAPPDATA%\Programs\Python\Python311\python.exe" set "PY=%LOCALAPPDATA%\Programs\Python\Python311\python.exe"
+)
+if not defined PY (
+  echo.
+  echo   Could not install Python by itself.
+  echo   Please install Python 3.11 from https://www.python.org/downloads/release/python-3119/
+  echo   then run this setup again.
+  pause
+  exit /b 1
+)
+echo [1/4] Python is ready.
+
+rem ---- 2. Its own little Python space ----
+if not exist "%HOME_DIR%\venv\Scripts\python.exe" (
+  if "%PY%"=="py -3.11" (py -3.11 -m venv "%HOME_DIR%\venv") else ("%PY%" -m venv "%HOME_DIR%\venv")
+)
+set "VPY=%HOME_DIR%\venv\Scripts\python.exe"
+if not exist "%VPY%" (
+  echo   Could not make the Python space. Please send a photo of this window.
+  pause
+  exit /b 1
+)
+echo [2/4] Python space is ready.
+
+rem ---- 3. Chatterbox, CPU version ----
+echo [3/4] Installing Chatterbox. This is the long part ...
+"%VPY%" -m pip install --upgrade pip
+"%VPY%" -m pip install torch==2.6.0 torchaudio==2.6.0
+"%VPY%" -m pip install chatterbox-tts==0.1.7
+"%VPY%" -c "import chatterbox.mtl_tts" >nul 2>&1
+if errorlevel 1 (
+  echo.
+  echo   Chatterbox did not install. Please send a photo of this window.
+  pause
+  exit /b 1
+)
+
+rem ---- 4. The voice helper and its Start button ----
+powershell -NoProfile -Command "$t=[IO.File]::ReadAllText('%~f0'); $m='#'+'##PRODRAW-PYTHON###'; $i=$t.IndexOf($m); [IO.File]::WriteAllText('%HOME_DIR%\prodraw_voice.py', $t.Substring($i+$m.Length).TrimStart())"
+(
+  echo @echo off
+  echo title ProDraw PC voice - keep this window open
+  echo set PYTHONUTF8=1
+  echo "%VPY%" "%HOME_DIR%\prodraw_voice.py" %%*
+  echo pause
+) > "%HOME_DIR%\Start ProDraw Voice.bat"
+for /f "usebackq delims=" %%d in (`powershell -NoProfile -Command "[Environment]::GetFolderPath('Desktop')"`) do set "DESK=%%d"
+if defined DESK copy /y "%HOME_DIR%\Start ProDraw Voice.bat" "%DESK%\Start ProDraw Voice.bat" >nul
+echo [4/4] Voice helper is ready.
+echo.
+echo   DONE!
+echo   A "Start ProDraw Voice" button is now on your Desktop.
+echo   It starts now. The first start downloads the voice model, about 3 GB, once.
+echo   Then in ProDraw: Story voice, Voice: "PC voice", Make voices.
+echo.
+start "ProDraw PC voice" "%HOME_DIR%\Start ProDraw Voice.bat"
+pause
+exit /b 0
+
+###PRODRAW-PYTHON###

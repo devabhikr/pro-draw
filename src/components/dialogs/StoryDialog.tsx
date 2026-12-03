@@ -11,6 +11,7 @@ import { storyOf, storySteps, voiceReady, type StoryStep } from '@/engine/story/
 import { loadSource, VoiceRecorder } from '@/services/audio/audioSources';
 import { previewSound } from '@/services/audio/audioPlayer';
 import { voiceDownloaded, voiceInfo, voicesFor } from '@/services/story/piper';
+import { PC_SETUP_FILE, PC_STYLES, pcHealth, type PcHealth } from '@/services/story/pcVoice';
 import { pause, play, seek } from '@/engine/animation/playback';
 import * as story from '@/app/storyCommands';
 import { Select, Slider } from '../common/Fields';
@@ -139,6 +140,121 @@ function StepRow({ n, step, line, s, listen, rec, setRec }: { n: number; step: S
   );
 }
 
+/** PC voice: is the helper running, your voice clip, and how lively. */
+function PcVoicePanel({ s, listen }: { s: StorySettings; listen: ReturnType<typeof useListen> }) {
+  const [health, setHealth] = useState<PcHealth | null>(null);
+  const [rec, setRec] = useState<VoiceRecorder | null>(null);
+  const [secs, setSecs] = useState(0);
+  const check = () => {
+    setHealth(null);
+    pcHealth().then(setHealth);
+  };
+  useEffect(check, []);
+  useEffect(() => () => rec?.cancel(), [rec]);
+  useEffect(() => {
+    if (!rec) return;
+    const t0 = Date.now();
+    const t = setInterval(() => setSecs(Math.floor((Date.now() - t0) / 1000)), 250);
+    return () => clearInterval(t);
+  }, [rec]);
+  const use = async (clip: { src: string } | null) => {
+    try {
+      await story.setPcRef(clip);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const record = async () => {
+    if (rec) {
+      const r = rec;
+      setRec(null);
+      try {
+        await use(await r.stop());
+      } catch (e) {
+        toast((e as Error).message, 'error');
+      }
+      return;
+    }
+    const r = new VoiceRecorder();
+    try {
+      await r.start();
+      setSecs(0);
+      setRec(r);
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    }
+  };
+  const ref = s.pc?.ref;
+  return (
+    <div className="pc-voice" data-testid="pc-voice">
+      <div className="row wrap">
+        <span className={`small ${health?.ok ? 'ok' : 'muted'}`} data-testid="pc-status">
+          {health === null ? 'Looking for the PC voice…' : health.ok ? `PC voice is ready (${(health.device ?? 'cpu').toUpperCase()}).` : 'PC voice is not running.'}
+        </span>
+        <button type="button" className="btn small" onClick={check}>
+          Check again
+        </button>
+        <a className="btn small" href={PC_SETUP_FILE} download data-testid="pc-setup">
+          Get the PC voice (Windows setup)
+        </a>
+      </div>
+      {health && !health.ok && (
+        <p className="note">
+          One time: download the setup, double-click it, and wait until it says DONE (about 30 minutes). Then each time: double-click <b>Start ProDraw Voice</b> on your Desktop and keep its window open. If the browser asks to reach apps on this device, click Allow.
+        </p>
+      )}
+      <div className="row wrap">
+        <span className="small">My voice clip (about 10 seconds):</span>
+        {VoiceRecorder.supported() && (
+          <button type="button" className={`btn small ${rec ? 'recording' : ''}`} onClick={record} data-testid="pc-record">
+            <Icon name={rec ? 'stop' : 'mic'} size={12} /> {rec ? `Stop (${secs} s)` : ref ? 'Record again' : 'Record'}
+          </button>
+        )}
+        <label className="btn small">
+          Use a sound file
+          <input
+            type="file"
+            accept="audio/*"
+            hidden
+            data-testid="pc-file"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              try {
+                const src = await new Promise<string>((res, rej) => {
+                  const fr = new FileReader();
+                  fr.onload = () => res(String(fr.result));
+                  fr.onerror = () => rej(new Error('Could not read the file.'));
+                  fr.readAsDataURL(f);
+                });
+                await use({ src });
+              } catch (err) {
+                toast((err as Error).message, 'error');
+              }
+            }}
+          />
+        </label>
+        {ref ? (
+          <>
+            <button type="button" className="icon-btn" onClick={() => listen.toggle('pc-ref', ref.src, 1)} aria-label="Listen to my clip" title="Listen to my clip">
+              <Icon name={listen.playing === 'pc-ref' ? 'stop' : 'play'} size={12} />
+            </button>
+            <span className="small ok" data-testid="pc-ref">{sec(ref.length)} clip</span>
+            <button type="button" className="icon-btn" onClick={() => use(null)} aria-label="Remove my clip" title="Use the built-in voice instead">
+              <Icon name="trash" size={12} />
+            </button>
+          </>
+        ) : (
+          <span className="small muted">No clip: it uses its own built-in voice.</span>
+        )}
+      </div>
+      {rec && <p className="note">Read something happy, like a story for kids, in a quiet room. Stop after about 10 seconds.</p>}
+      <Select label="Style" value={String(s.pc?.expressive ?? 0.5)} options={PC_STYLES.map((x) => ({ value: String(x.value), label: x.label }))} onChange={(v) => story.setPcExpressive(Number(v))} />
+    </div>
+  );
+}
+
 /** Changes the volume once, when you let go (one undo step). */
 function VolumeSlider({ value }: { value: number }) {
   const [v, setV] = useState(value);
@@ -220,6 +336,7 @@ export function StoryDialog() {
             />
             <Select label="Voice" value={s.voice} options={voicesFor(s.lang).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => story.setStoryVoice(v)} />
           </div>
+          {info?.engine === 'pc' && <PcVoicePanel s={s} listen={listen} />}
           <div className="row wrap">
             <button type="button" className="btn" onClick={story.fillStoryLines} data-testid="story-fill">
               <Icon name="plus" size={13} /> Fill fun lines
@@ -236,7 +353,8 @@ export function StoryDialog() {
             </div>
           ) : (
             have === false &&
-            need > 0 && (
+            need > 0 &&
+            info?.engine !== 'pc' && (
               <p className="note">The first time, the voice is downloaded once (about {info?.mb ?? 60} MB, free). After that it works without internet.</p>
             )
           )}

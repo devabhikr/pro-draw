@@ -1950,6 +1950,19 @@ kbd {
 }
 
 /* ---------------------------------------------------------------- story voice */
+.pc-voice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+.pc-voice .ok {
+  color: #4cc38a;
+  font-weight: 600;
+}
 .story-list {
   display: flex;
   flex-direction: column;

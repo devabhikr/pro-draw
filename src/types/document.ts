@@ -357,6 +357,8 @@ export interface StorySettings {
   volume: number;
   /** By shape id. */
   lines: Record<Id, StoryLine>;
+  /** PC voice (Chatterbox on your computer): your voice clip to copy, and how lively it sounds. */
+  pc?: { ref?: { src: string; length: number }; expressive?: number };
 }
 
 export interface ProjectDocument {
