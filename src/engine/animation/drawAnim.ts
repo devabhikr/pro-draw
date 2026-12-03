@@ -18,7 +18,8 @@ import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
-import { DIP_AT, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
+import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
+import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
@@ -184,6 +185,8 @@ export interface DrawItem {
   fillEnd: number;
   /** Guessing game: seconds at the start of the pick for "what colour?" and the wrong try. */
   guess?: number;
+  /** Learn colours: seconds the tool holds a new colour up while its name shows (after the dip). */
+  hold?: number;
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -292,8 +295,20 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       });
   }
   const gl = guessed.size ? guessLen(doc) : 0;
-  const pickOf = (id: Id) => (guessed.has(id) ? pick + gl : pick);
-  const guessOf = (id: Id) => (guessed.has(id) ? { guess: gl } : {});
+  // Learn colours: the first time each colour is picked, the tool holds it up while its name shows.
+  const learned = new Set<Id>();
+  if (a.palette && pick > 0 && learnOn(doc)) {
+    const seen: string[] = [];
+    for (const id of ids) {
+      if (fillDuration(doc.objects[id], a, bg) <= 0) continue;
+      const c = fillColor(doc.objects[id]).toLowerCase();
+      if (seen.some((x) => sameColour(x, c, 28))) continue;
+      seen.push(c);
+      learned.add(id);
+    }
+  }
+  const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0);
+  const guessOf = (id: Id) => ({ ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}) });
   if (a.sequence === 'shape-by-shape') {
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
@@ -319,7 +334,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
         prevFilled = it.objectId;
       }
       const pk = fd > 0 ? pk0 : 0;
-      if (pk > 0 && guessed.has(it.objectId)) it.guess = gl;
+      if (pk > 0) Object.assign(it, guessOf(it.objectId));
       it.pickStart = t;
       it.fillStart = t + pk;
       it.fillEnd = t + pk + fd;
@@ -955,7 +970,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         let wiggle = 0;
         let splash = '';
         if (themeOf(doc).pickFx && cur && curColor && cur.fillStart > pickFrom) {
-          const fx = pickFx(t - (pickFrom + (cur.fillStart - pickFrom) * DIP_AT));
+          const fx = pickFx(t - dipTime(cur));
           const well = pal.pos.get(curColor);
           if (fx && well) {
             wiggle = fx.wiggle;
@@ -968,7 +983,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const k = t - cur.pickStart;
           const wait = guessWait(doc);
           const u = toolSize;
-          const rightDip = pickFrom + (cur.fillStart - pickFrom) * DIP_AT;
+          const rightDip = dipTime(cur);
           if (t < rightDip) {
             const m = fromTransform(o.transform);
             const lw = ((u * 0.2) / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(2);
@@ -981,9 +996,14 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           if (wrong) game += wrongMarkup(wrong, u, k - wait - WRONG_LEN * WRONG_DIP, WRONG_LEN * (1 - WRONG_DIP) + 0.15);
           game += rightMarkup(pal.pos.get(curColor)!, u, t - rightDip, cur.fillStart - rightDip + 0.5);
         }
+        // Learn colours: the new colour's name pops up while the tool holds it.
+        const hold = cur?.hold ?? 0;
+        const holdBase = cur ? cur.fillStart - pickFrom - hold : 0;
+        const holdAt = pickFrom + holdBase * 0.6;
+        if (cur && hold && curColor) game += nameMarkup(doc, pal.pos.get(curColor)!, toolSize, t - holdAt, hold + 0.4, fillColor(doc.objects[cur.objectId]));
         // While the child guesses, the colour box must not show the answer.
         let shown = curColor;
-        if (cur && g && t < pickFrom + (cur.fillStart - pickFrom) * DIP_AT) shown = wrong && t >= cur.pickStart + guessWait(doc) + WRONG_LEN * WRONG_DIP ? wrongKey(pal.pos, wrong) : null;
+        if (cur && g && t < dipTime(cur)) shown = wrong && t >= cur.pickStart + guessWait(doc) + WRONG_LEN * WRONG_DIP ? wrongKey(pal.pos, wrong) : null;
         paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(shown, wiggle)}${splash}</g>`;
         if (cur && t < cur.fillStart && cur.fillStart > cur.pickStart) {
           // Travel: previous brush position → palette well (dip) → start of this shape's brush path.
@@ -1026,7 +1046,17 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               return { x: w.x, y: w.y - pal.r * 1.4 };
             })() : prevEnd;
             if (g && wrong) paint = wrongKey(pal.pos, wrong);
-            const f = (t - pickFrom) / (cur.fillStart - pickFrom);
+            // A held colour: time stops at the end of the dip while the name shows.
+            let u2 = t - pickFrom;
+            let held = -1;
+            if (hold) {
+              if (t >= holdAt + hold) u2 -= hold;
+              else if (t >= holdAt) {
+                held = (t - holdAt) / hold;
+                u2 = holdAt - pickFrom;
+              }
+            }
+            const f = u2 / (cur.fillStart - pickFrom - hold);
             if (f < 0.45) p = lerp(from, dipAt, ease(f / 0.45));
             else if (f < 0.6) {
               // Dip into the paint: a small press down and up.
@@ -1035,6 +1065,12 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               if (k > 0.5) paint = curColor;
             } else {
               p = lerp(dipAt, to, ease((f - 0.6) / 0.4));
+              paint = curColor;
+            }
+            if (held >= 0) {
+              // Show the colour: lift the tool up and give it a little wave.
+              const lift = Math.sin(held * Math.PI);
+              p = { x: dipAt.x + Math.sin(held * Math.PI * 4) * pal.r * 0.4 * lift, y: dipAt.y - pal.r * 1.5 * lift };
               paint = curColor;
             }
           }

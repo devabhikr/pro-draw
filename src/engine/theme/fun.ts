@@ -8,6 +8,8 @@
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, type DrawItem } from '../animation/drawAnim';
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
+import { learnOn, recapLen, recapMarkup, RECAP_PER } from './learn';
+import { colorOfPaint } from '@/stores/toolStore';
 import { layerShown } from '../document/groups';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
@@ -35,13 +37,17 @@ function rng(seed: number) {
 export function finishStart(doc: ProjectDocument): number | null {
   if (!themeOf(doc).finishFx) return null;
   const total = drawAnimTotal(doc);
-  return total > 0 ? total + FINISH_DELAY : null;
+  if (total <= 0) return null;
+  // After the "we learned colours" recap, when there is one.
+  const r = recapOf(doc);
+  return total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0);
 }
 
-/** When the end show is over (0 when there is none). */
+/** When the end show (and the colours recap) is over (0 when there is none). */
 export const finishEnd = (doc: ProjectDocument) => {
   const s = finishStart(doc);
-  return s === null ? 0 : s + FINISH_LEN;
+  const r = recapOf(doc);
+  return Math.max(s === null ? 0 : s + FINISH_LEN, r ? r.start + recapLen(r.colours.length) : 0);
 };
 
 /** Moment the brush dips into a colour, as a fraction of the pick time (matches drawAnim). */
@@ -62,8 +68,36 @@ export function pickTimes(doc: ProjectDocument): number[] {
 /** When the tool dips into the right colour (after the guessing game's part, if any). */
 export const dipTime = (it: DrawItem) => {
   const from = it.pickStart + (it.guess ?? 0);
-  return from + (it.fillStart - from) * DIP_AT;
+  return from + (it.fillStart - from - (it.hold ?? 0)) * DIP_AT;
 };
+
+/** Learn colours: when the tool starts holding up a new colour (its name shows then). */
+export const holdTime = (it: DrawItem) => {
+  const from = it.pickStart + (it.guess ?? 0);
+  return from + (it.fillStart - from - (it.hold ?? 0)) * 0.6;
+};
+
+/** Learn colours: the new colours in the order they are first picked, with when their names show. */
+export function learnedColours(doc: ProjectDocument): { colour: string; at: number }[] {
+  if (!learnOn(doc)) return [];
+  const out: { colour: string; at: number }[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !l.drawAnim.palette || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) {
+      const o = doc.objects[it.objectId];
+      if (it.hold && o) out.push({ colour: colorOfPaint(o.fill, '#888888').toLowerCase(), at: holdTime(it) });
+    }
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** Learn colours: when the end recap starts and its colours (null when there is none). */
+export function recapOf(doc: ProjectDocument): { start: number; colours: string[] } | null {
+  const cs = learnedColours(doc);
+  const total = drawAnimTotal(doc);
+  return cs.length && total > 0 ? { start: total + FINISH_DELAY, colours: cs.map((c) => c.colour) } : null;
+}
 
 /** Guessing game sounds: a tick for each count-down number, a buzz on the wrong colour, a happy chime on the right one. */
 export function guessSoundTimes(doc: ProjectDocument): { tick: number[]; wrong: number[]; right: number[] } {
@@ -123,6 +157,11 @@ export function finishScale(doc: ProjectDocument, t: number): number {
 
 /** Confetti, popping stars and the big text, drawn over everything at time t. */
 export function finishMarkup(doc: ProjectDocument, t: number): string {
+  const r = recapOf(doc);
+  return (r ? recapMarkup(doc, r.colours, t - r.start) : '') + finishShowMarkup(doc, t);
+}
+
+function finishShowMarkup(doc: ProjectDocument, t: number): string {
   const s = finishStart(doc);
   if (s === null || t < s) return '';
   const e = t - s;
@@ -205,6 +244,9 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   g.tick.forEach((t, i) => out.push(clip(`game-tick-${i}`, 'sfx:tick', t, 0.2, 0.5)));
   g.wrong.forEach((t, i) => out.push(clip(`game-wrong-${i}`, 'sfx:wrong', t, 0.7, 0.55)));
   g.right.forEach((t, i) => out.push(clip(`game-right-${i}`, 'sfx:yes', t, 1, 0.6)));
+  learnedColours(doc).forEach((c, i) => out.push(clip(`learn-ding-${i}`, 'sfx:ding', c.at, 1.5, 0.45)));
+  const r = recapOf(doc);
+  r?.colours.forEach((_, i) => out.push(clip(`learn-pop-${i}`, 'sfx:pop', r.start + 0.4 + i * RECAP_PER, 0.25, 0.6)));
   const s = finishStart(doc);
   if (s !== null) out.push(clip('fun-tada', 'sfx:tada', s, 1.8, 0.6), clip('fun-clap', 'sfx:clap', s + 0.5, 2.4, 0.6));
   return out;

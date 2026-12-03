@@ -179,7 +179,7 @@ export function ThemeDialog() {
           </div>
         )}
       </Section>
-      <Section title="Game">
+      <Section title="Games and learning">
         <label className="check" data-testid="game-guess">
           <input type="checkbox" checked={!!theme.guess} onChange={(e) => cmd.setTheme({ guess: e.target.checked })} /> Guess the colour: before each new colour it asks &quot;What colour?&quot;, counts down, picks a wrong colour (Oops!), then the right one (Yes!)
         </label>
@@ -189,7 +189,10 @@ export function ThemeDialog() {
             <Choice testid="game-wait" items={WAITS} value={String(theme.guessWait ?? 3)} onPick={(w) => cmd.setTheme({ guessWait: Number(w) })} />
           </div>
         )}
-        {theme.guess && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get asking lines like &quot;What colour is this?&quot;.</p>}
+        <label className="check" data-testid="game-learn">
+          <input type="checkbox" checked={!!theme.learn} onChange={(e) => cmd.setTheme({ learn: e.target.checked })} /> Learn colours: each new colour&apos;s name pops up big (with a ding), and at the end all colours show again with their names
+        </label>
+        {(theme.guess || theme.learn) && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get lines like &quot;What colour is this?&quot; or &quot;This is red!&quot;. Colour names use the Story language.</p>}
       </Section>
       {animLayers.length === 0 && <p className="muted small">Tip: the colour box and hand show when your picture has a draw &amp; colour animation (Steps tool or Trace).</p>}
     </Dialog>
