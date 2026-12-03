@@ -7,6 +7,7 @@ import type { Rect } from '../bezier/cubic';
 import { peekSurface } from '../raster/surfaces';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '../animation/drawAnim';
 import { syncAnimated } from '../animation/keyframes';
+import { finishMarkup } from '../theme/fun';
 import { boardColour, chalkObject, isChalk, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
@@ -200,6 +201,8 @@ export interface SvgOptions {
   /** Video theme: draw the board behind (default: when not transparent) and the frame on top (before the pens and hands). */
   themeBack?: boolean;
   themeFront?: boolean;
+  /** Fun end show (confetti, stars, text) over everything, when `time` is set (default true). */
+  fun?: boolean;
 }
 
 export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
@@ -236,6 +239,7 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   if (opts.themeFront ?? !transparent) parts.push(themeFrontMarkup(doc));
   // Pens, brushes and hands go above every layer.
   if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, om, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
+  if (opts.time !== undefined && (opts.fun ?? true)) parts.push(finishMarkup(doc, opts.time));
   parts.push('</svg>');
   return parts.join('');
 }

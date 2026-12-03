@@ -6,6 +6,7 @@
  * ends up in the video.
  */
 import type { AudioClip, AudioSettings, ProjectDocument } from '@/types/document';
+import { funClips } from '../theme/fun';
 
 /** How much quieter music gets while a voice plays (when ducking is on). */
 export const DUCK_LEVEL = 0.3;
@@ -18,7 +19,7 @@ export const clipEnd = (c: AudioClip) => c.start + Math.max(0, c.duration);
 
 /** Clips that make sound inside a video of length `videoEnd`. */
 export const audibleClips = (doc: ProjectDocument, videoEnd = doc.timeline.duration) =>
-  audioSettings(doc).clips.filter((c) => !c.muted && c.volume > 0 && c.duration > 0 && c.start < videoEnd && c.length - c.trimStart > 0.001);
+  [...audioSettings(doc).clips, ...funClips(doc)].filter((c) => !c.muted && c.volume > 0 && c.duration > 0 && c.start < videoEnd && c.length - c.trimStart > 0.001);
 
 export interface Segment {
   /** Timeline time the piece starts. */

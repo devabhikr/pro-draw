@@ -3,7 +3,7 @@
  * (and where it sits) and what colours the shapes in. Each choice shows a small
  * picture of how it looks; the canvas and the exported video change with it.
  */
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { VideoTheme } from '@/types/document';
 import { useDocument } from '@/stores/hooks';
 import { colourBoxFor, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
@@ -80,6 +80,26 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** The end text: saved when you leave the box or press Enter (one undo step). */
+function FinishText({ value }: { value: string }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const save = () => text !== value && cmd.setTheme({ finishText: text.slice(0, 40) });
+  return (
+    <input
+      type="text"
+      className="theme-text"
+      data-testid="fun-text"
+      value={text}
+      maxLength={40}
+      placeholder="Well done!"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && save()}
+    />
+  );
+}
+
 export function ThemeDialog() {
   const doc = useDocument((s) => s.doc);
   const theme = themeOf(doc);
@@ -134,6 +154,20 @@ export function ThemeDialog() {
           <label className="check small">
             <input type="checkbox" checked={hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Cartoon hand holds the pen and the colouring tool
           </label>
+        )}
+      </Section>
+      <Section title="Fun">
+        <label className="check" data-testid="fun-pick">
+          <input type="checkbox" checked={!!theme.pickFx} onChange={(e) => cmd.setTheme({ pickFx: e.target.checked })} /> When a colour is picked: it wiggles, paint splashes, pop sound
+        </label>
+        <label className="check" data-testid="fun-finish">
+          <input type="checkbox" checked={!!theme.finishFx} onChange={(e) => cmd.setTheme({ finishFx: e.target.checked })} /> At the end: picture bounces, confetti, stars, ta-da and clapping
+        </label>
+        {theme.finishFx && (
+          <div className="theme-row">
+            <span className="muted small">End text</span>
+            <FinishText value={theme.finishText ?? 'Well done!'} />
+          </div>
         )}
       </Section>
       {animLayers.length === 0 && <p className="muted small">Tip: the colour box and hand show when your picture has a draw &amp; colour animation (Steps tool or Trace).</p>}

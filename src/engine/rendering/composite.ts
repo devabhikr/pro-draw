@@ -9,6 +9,7 @@ import { documentToSvg } from './paint';
 import { peekSurface } from '../raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '../animation/reveal';
 import { boardColour, themeSvg } from '../theme/theme';
+import { finishScale } from '../theme/fun';
 
 export interface CompositeOptions {
   scale?: number;
@@ -82,13 +83,22 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
   let batch: string[] = [];
   const flush = async () => {
     if (!batch.length) return;
-    const withFront = !!front && batch.includes(lastVector!);
-    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time, themeBack: false, themeFront: withFront });
+    const last = batch.includes(lastVector!);
+    const withFront = !!front && last;
+    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time, themeBack: false, themeFront: withFront, fun: last });
     if (withFront) front = '';
     batch = [];
     ctx.drawImage(await svgImage(svg, !opts.noCache), 0, 0, W, H);
   };
 
+  // Fun end show: the picture bounces (around the page centre).
+  const bounce = opts.time !== undefined ? finishScale(doc, opts.time) : 1;
+  ctx.save();
+  if (bounce !== 1) {
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(bounce, bounce);
+    ctx.translate(-W / 2, -H / 2);
+  }
   for (const lid of drawn) {
     const l = doc.layers[lid];
     if (l.type === 'vector') {
@@ -113,6 +123,7 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
     ctx.restore();
   }
   await flush();
+  ctx.restore();
   if (front) ctx.drawImage(await svgImage(front), 0, 0, W, H);
   return canvas;
 }

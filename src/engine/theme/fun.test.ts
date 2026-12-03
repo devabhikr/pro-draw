@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import type { ProjectDocument } from '@/types/document';
+import { createDocument, createPathObject } from '@/services/projectService';
+import { addObject, updateLayer } from '../document/mutations';
+import { buildShape } from '../paths/primitives';
+import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawSchedule } from '../animation/drawAnim';
+import { audibleClips } from '../audio/audioMix';
+import { DIP_AT, finishMarkup, finishScale, finishStart, FINISH_LEN, funClips, pickFx, pickTimes } from './fun';
+import { DEFAULT_THEME } from './theme';
+
+const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
+
+function doc(fun: { pickFx?: boolean; finishFx?: boolean; finishText?: string }): ProjectDocument {
+  let d = createDocument();
+  const lid = d.layerOrder[0];
+  for (const x of [100, 400]) d = addObject(d, createPathObject(buildShape('rectangle', 100, 100, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, style, 'Sq', false, { x, y: 300 }));
+  d = updateLayer(d, lid, { drawAnim: { ...DEFAULT_DRAW_ANIM, palette: true, pickDuration: 1 } });
+  return { ...d, theme: { ...DEFAULT_THEME, ...fun }, timeline: { ...d.timeline, duration: 60 } };
+}
+
+describe('fun animations', () => {
+  it('are off unless turned on', () => {
+    const d = doc({});
+    expect(finishStart(d)).toBeNull();
+    expect(pickTimes(d)).toEqual([]);
+    expect(funClips(d)).toEqual([]);
+    expect(finishMarkup(d, 100)).toBe('');
+  });
+
+  it('pops once per colour pick, at the dip', () => {
+    const d = doc({ pickFx: true });
+    const l = d.layers[d.layerOrder[0]] as never;
+    const items = drawSchedule(d, l).items;
+    const times = pickTimes(d);
+    expect(times).toHaveLength(2);
+    expect(times[0]).toBeCloseTo(items[0].pickStart + (items[0].fillStart - items[0].pickStart) * DIP_AT, 5);
+    expect(audibleClips(d).filter((c) => c.src === 'sfx:pop')).toHaveLength(2);
+    expect(pickFx(0.1)!.wiggle).not.toBe(0);
+    expect(pickFx(2)).toBeNull();
+  });
+
+  it('shows the end show after the picture is done, with ta-da and clapping', () => {
+    const d = doc({ finishFx: true, finishText: 'Super <3' });
+    const s = finishStart(d)!;
+    expect(s).toBeGreaterThan(drawAnimTotal(d));
+    expect(finishMarkup(d, s - 0.1)).toBe('');
+    const m = finishMarkup(d, s + 1.5);
+    expect(m).toContain('fun-finish');
+    expect(m).toContain('&lt;');
+    expect(finishScale(d, s + 0.2)).not.toBe(1);
+    expect(finishScale(d, s + FINISH_LEN)).toBe(1);
+    expect(funClips(d).map((c) => c.src)).toEqual(['sfx:tada', 'sfx:clap']);
+  });
+});
