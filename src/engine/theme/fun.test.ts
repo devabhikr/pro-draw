@@ -5,7 +5,7 @@ import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawSchedule } from '../animation/drawAnim';
 import { audibleClips } from '../audio/audioMix';
-import { DIP_AT, finishMarkup, finishScale, finishStart, FINISH_LEN, funClips, pickFx, pickTimes } from './fun';
+import { DIP_AT, finishMarkup, finishScale, finishStart, FINISH_LEN, funClips, glitterFx, glitterTimes, pickFx, pickTimes } from './fun';
 import { DEFAULT_THEME } from './theme';
 
 const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
@@ -50,5 +50,35 @@ describe('fun animations', () => {
     expect(finishScale(d, s + 0.2)).not.toBe(1);
     expect(finishScale(d, s + FINISH_LEN)).toBe(1);
     expect(funClips(d).map((c) => c.src)).toEqual(['sfx:tada', 'sfx:clap']);
+  });
+});
+
+describe('glitter', () => {
+  const glitterDoc = (off?: boolean) => {
+    const d = doc({});
+    const id = d.layers[d.layerOrder[0]].objectIds[0];
+    const o = d.objects[id];
+    return { d: { ...d, theme: { ...d.theme!, glitterFx: off ? false : undefined }, objects: { ...d.objects, [id]: { ...o, fill: { kind: 'texture' as const, texture: 'glitter' as const, color: '#ff66cc', scale: 1, strength: 1 } } } }, id };
+  };
+
+  it('sparkles, shines once and pops stars after the shape is coloured', () => {
+    const { d, id } = glitterDoc();
+    const done = glitterTimes(d);
+    expect(done).toHaveLength(1);
+    expect(audibleClips(d).filter((c) => c.src === 'sfx:sparkle')).toHaveLength(1);
+    const o = d.objects[id];
+    expect(glitterFx(o, done[0], done[0] - 0.1)).toEqual({ inside: '', outside: '' });
+    const early = glitterFx(o, done[0], done[0] + 0.3);
+    expect(early.inside).toContain('clip-path');
+    expect(early.inside).toContain('linearGradient');
+    expect(early.outside).toContain('glitter-pop');
+    const later = glitterFx(o, done[0], done[0] + 5);
+    expect(later.inside).not.toContain('linearGradient');
+    expect(later.outside).toBe('');
+  });
+
+  it('can be turned off', () => {
+    const { d } = glitterDoc(true);
+    expect(glitterTimes(d)).toEqual([]);
   });
 });
