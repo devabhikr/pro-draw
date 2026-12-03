@@ -309,6 +309,8 @@ export interface VideoTheme {
   pickFx?: boolean;
   /** Fun at the end: the picture bounces, confetti and stars, big text and clapping. */
   finishFx?: boolean;
+  /** Glitter shapes twinkle, shine and pop stars when coloured (on unless false). */
+  glitterFx?: boolean;
   /** Text shown at the end (default "Well done!"). */
   finishText?: string;
 }

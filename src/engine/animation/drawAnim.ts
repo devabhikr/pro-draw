@@ -17,7 +17,7 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
-import { DIP_AT, pickFx, splashMarkup } from '../theme/fun';
+import { DIP_AT, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
@@ -802,6 +802,8 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   };
   const toolSize = Math.max(40, doc.canvas.width / 22);
   const colourTool = themeOf(doc).brush;
+  const glitter = glitterOn(doc);
+  let glitterPops = '';
   for (const id of layer.objectIds) {
     const o = doc.objects[id];
     const item = byId.get(id);
@@ -824,7 +826,15 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         parts.push(`<mask id="${mid}" maskUnits="userSpaceOnUse">${white || maskRect}${cut}</mask>`);
         return `<g mask="url(#${mid})">${body}</g>`;
       };
-      if (fill >= 1) parts.push(masked(objectMarkup(fillOnly), '', 'cut'));
+      if (fill >= 1) {
+        parts.push(masked(objectMarkup(fillOnly), '', 'cut'));
+        // Glitter shapes twinkle, shine once and pop stars.
+        if (glitter && isGlitter(o)) {
+          const fx = glitterFx(o, item.fillEnd, t);
+          if (fx.inside) parts.push(masked(fx.inside, '', 'glcut'));
+          glitterPops += fx.outside;
+        }
+      }
       else if (a.fillStyle === 'fade') parts.push(masked(objectMarkup({ ...fillOnly, opacity: o.opacity * fill }), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleFor(o);
@@ -943,7 +953,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       }
     }
   }
-  return { body: parts.join(''), tool: paletteMarkup + tool };
+  return { body: parts.join('') + glitterPops, tool: paletteMarkup + tool };
 }
 
 function centerOf(o: PathObject): Vec2 {

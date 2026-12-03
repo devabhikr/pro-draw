@@ -5,9 +5,12 @@
  *   jumps in, with a ta-da and clapping.
  * Everything is worked out from the time, so play, scrub and video export match.
  */
-import type { AudioClip, ProjectDocument, Vec2 } from '@/types/document';
-import { drawAnimTotal, drawSchedule, hasDrawAnim } from '../animation/drawAnim';
+import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
+import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings } from '../animation/drawAnim';
 import { layerShown } from '../document/groups';
+import { fromTransform, toSvgMatrix } from '../math/matrix';
+import { toSvgPathData } from '../paths/pathOps';
+import { worldBounds } from '../selection/geometry';
 import { KID_COLOURS, STAR, themeOf } from './theme';
 
 /** Seconds the end show lasts. */
@@ -173,7 +176,123 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
     auto: true,
   });
   const out = pickTimes(doc).map((t, i) => clip(`fun-pop-${i}`, 'sfx:pop', t, 0.25, 0.55));
+  glitterTimes(doc).forEach((t, i) => out.push(clip(`fun-sparkle-${i}`, 'sfx:sparkle', t, 1.2, 0.45)));
   const s = finishStart(doc);
   if (s !== null) out.push(clip('fun-tada', 'sfx:tada', s, 1.8, 0.6), clip('fun-clap', 'sfx:clap', s + 0.5, 2.4, 0.6));
   return out;
+}
+
+// ---------------------------------------------------------------- glitter
+
+/** Shapes coloured with the Glitter finish. */
+export const isGlitter = (o: PathObject | undefined) => !!o && o.fill.kind === 'texture' && o.fill.texture === 'glitter';
+
+/** Glitter shapes twinkle, shine and pop stars (on unless turned off in the theme). */
+export const glitterOn = (doc: Pick<ProjectDocument, 'theme'>) => doc.theme?.glitterFx !== false;
+
+/** Times glitter shapes finish colouring (for the sparkle sound). */
+export function glitterTimes(doc: ProjectDocument): number[] {
+  if (!glitterOn(doc)) return [];
+  const out: number[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) if (isGlitter(doc.objects[it.objectId]) && doc.objects[it.objectId].visible) out.push(it.fillEnd);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+const spotCache = new WeakMap<PathObject, { x: number; y: number; period: number; phase: number; size: number }[]>();
+
+/** Where the sparkles of a glitter shape sit: random spots inside the shape (same every frame). */
+function sparkleSpots(o: PathObject) {
+  const hit = spotCache.get(o);
+  if (hit) return hit;
+  const b = worldBounds(o);
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  const rings = objectRings(o).map((r) => r.pts);
+  let seed = 0;
+  for (let i = 0; i < o.id.length; i++) seed = Math.imul(seed ^ o.id.charCodeAt(i), 16777619) >>> 0;
+  const rand = rng(seed || 1);
+  const cand: Vec2[] = [];
+  for (let i = 0; i < 240; i++) {
+    const p = { x: b.minX + rand() * w, y: b.minY + rand() * h };
+    if (insideRings(rings, p)) cand.push(p);
+  }
+  // About one sparkle per 9000 px² of the real shape area.
+  const area = (w * h * cand.length) / 240;
+  const n = Math.min(cand.length, Math.max(3, Math.min(16, Math.round(area / 9000))));
+  const step = cand.length / Math.max(1, n);
+  const spots = Array.from({ length: n }, (_, i) => {
+    const p = cand[Math.floor(i * step)];
+    const period = 1.1 + rand() * 1.2;
+    return { x: p.x, y: p.y, period, phase: rand() * period, size: 0.6 + rand() * 0.6 };
+  });
+  spotCache.set(o, spots);
+  return spots;
+}
+
+const SHINE_LEN = 0.9;
+const POP_LEN = 0.8;
+
+const sparkle = (x: number, y: number, r: number) => {
+  const w = r * 0.2;
+  return (
+    `<circle cx="${n2(x)}" cy="${n2(y)}" r="${n2(r * 0.45)}" fill="#ffffff" opacity="0.35"/>` +
+    `<path d="M${n2(x)} ${n2(y - r)}L${n2(x + w)} ${n2(y - w)}L${n2(x + r)} ${n2(y)}L${n2(x + w)} ${n2(y + w)}L${n2(x)} ${n2(y + r)}L${n2(x - w)} ${n2(y + w)}L${n2(x - r)} ${n2(y)}L${n2(x - w)} ${n2(y - w)}Z" fill="#ffffff"/>`
+  );
+};
+
+/**
+ * Glitter fun for one shape at time t, after it is coloured at `doneAt`:
+ * `inside` (clipped to the shape): twinkling sparkles and a shine that sweeps across once;
+ * `outside`: stars that pop out of the shape once.
+ */
+export function glitterFx(o: PathObject, doneAt: number, t: number): { inside: string; outside: string } {
+  const since = t - doneAt;
+  if (since < 0) return { inside: '', outside: '' };
+  const b = worldBounds(o);
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  const size = Math.sqrt(w * h);
+  if (!(size > 4)) return { inside: '', outside: '' };
+  const cid = `glit-${o.id.replace(/[^\w-]/g, '')}`;
+  let inside = '';
+  // Twinkles: each sparkle grows and shrinks on its own beat, forever.
+  const r0 = Math.max(4, Math.min(22, size * 0.06));
+  for (const sp of sparkleSpots(o)) {
+    const k = Math.sin((((since + sp.phase) % sp.period) / sp.period) * Math.PI) ** 3;
+    if (k > 0.05) inside += sparkle(sp.x, sp.y, r0 * sp.size * k);
+  }
+  // Shine: a soft white band sweeps across once.
+  if (since < SHINE_LEN) {
+    const f = since / SHINE_LEN;
+    const band = size * 0.35;
+    const x = b.minX - band * 2 + (w + band * 4) * f;
+    const cy = (b.minY + b.maxY) / 2;
+    inside +=
+      `<linearGradient id="${cid}-g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.5" stop-color="#fff" stop-opacity="0.75"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>` +
+      `<rect x="${n2(x - band / 2)}" y="${n2(cy - h)}" width="${n2(band)}" height="${n2(h * 2)}" fill="url(#${cid}-g)" transform="rotate(20 ${n2(x)} ${n2(cy)})"/>`;
+  }
+  if (inside) {
+    const clip = `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><path d="${toSvgPathData(o.geometry)}" transform="${toSvgMatrix(fromTransform(o.transform))}" fill-rule="${o.fillRule}"/></clipPath>`;
+    inside = `${clip}<g class="glitter-fx" clip-path="url(#${cid})" pointer-events="none">${inside}</g>`;
+  }
+  // Star pop: stars fly out from the middle and fade.
+  let outside = '';
+  if (since < POP_LEN) {
+    const f = since / POP_LEN;
+    const cx = (b.minX + b.maxX) / 2;
+    const cy = (b.minY + b.maxY) / 2;
+    const rr = Math.max(8, Math.min(30, size * 0.09));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.4;
+      const d = (size * 0.35 + rr) * (1 - (1 - f) ** 2);
+      const k = Math.sin(Math.PI * Math.min(1, f * 1.2));
+      outside += STAR(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rr * k, i * 15, i % 2 ? '#ffffff' : '#ffe14d');
+    }
+    outside = `<g class="glitter-pop" pointer-events="none" opacity="${(1 - f * f).toFixed(3)}">${outside}</g>`;
+  }
+  return { inside, outside };
 }
