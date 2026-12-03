@@ -305,6 +305,12 @@ export interface VideoTheme {
   boxPlace: 'bottom' | 'left' | 'right';
   /** What colours the shapes in. */
   brush: 'brush' | 'crayon' | 'pencil' | 'marker';
+  /** Fun when a colour is picked: it wiggles, paint splashes, a pop sound. */
+  pickFx?: boolean;
+  /** Fun at the end: the picture bounces, confetti and stars, big text and clapping. */
+  finishFx?: boolean;
+  /** Text shown at the end (default "Well done!"). */
+  finishText?: string;
 }
 
 export interface ProjectDocument {

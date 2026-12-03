@@ -17,6 +17,7 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
+import { DIP_AT, pickFx, splashMarkup } from '../theme/fun';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
@@ -704,7 +705,7 @@ interface PaletteLayout {
   colors: string[];
   pos: Map<string, Vec2>;
   r: number;
-  markup: (active: string | null) => string;
+  markup: (active: string | null, wiggle?: number) => string;
 }
 
 /** On-screen colour palette: one paint well per colour used, in the order they are first painted. */
@@ -733,7 +734,7 @@ function paletteFor(doc: ProjectDocument, items: DrawItem[]): PaletteLayout {
   const box = colourBoxFor(doc, colors);
   const pos = new Map<string, Vec2>();
   for (const [c, to] of alias) pos.set(c, box.pos.get(to)!);
-  const markup = (active: string | null) => box.markup(active ? (alias.get(active) ?? null) : null);
+  const markup = (active: string | null, wiggle = 0) => box.markup(active ? (alias.get(active) ?? null) : null, wiggle);
   return { colors, pos, r: box.r, markup };
 }
 
@@ -904,7 +905,18 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const pal = paletteFor(doc, items);
         const cur = colouring.find((i) => t >= i.pickStart && t < i.fillEnd);
         const curColor = cur ? fillColor(doc.objects[cur.objectId]).toLowerCase() : null;
-        paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(curColor)}</g>`;
+        // Fun: the picked colour wiggles and splashes when the tool dips into it.
+        let wiggle = 0;
+        let splash = '';
+        if (themeOf(doc).pickFx && cur && curColor && cur.fillStart > cur.pickStart) {
+          const fx = pickFx(t - (cur.pickStart + (cur.fillStart - cur.pickStart) * DIP_AT));
+          const well = pal.pos.get(curColor);
+          if (fx && well) {
+            wiggle = fx.wiggle;
+            splash = splashMarkup(well, pal.r, fillColor(doc.objects[cur.objectId]), fx.splash, colouring.indexOf(cur));
+          }
+        }
+        paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(curColor, wiggle)}${splash}</g>`;
         if (cur && t < cur.fillStart && cur.fillStart > cur.pickStart) {
           // Travel: previous brush position → palette well (dip) → start of this shape's brush path.
           const idx = colouring.indexOf(cur);

@@ -137,7 +137,7 @@ export function themeBackMarkup(doc: Pick<ProjectDocument, 'theme' | 'canvas'>):
   }
 }
 
-const STAR = (cx: number, cy: number, r: number, rot: number, fill: string) => {
+export const STAR = (cx: number, cy: number, r: number, rot: number, fill: string) => {
   const pts: string[] = [];
   for (let i = 0; i < 10; i++) {
     const a = ((rot + i * 36 - 90) * Math.PI) / 180;
@@ -147,7 +147,7 @@ const STAR = (cx: number, cy: number, r: number, rot: number, fill: string) => {
   return `<polygon points="${pts.join(' ')}" fill="${fill}"/>`;
 };
 
-const KID_COLOURS = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ff924c'];
+export const KID_COLOURS = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4', '#6a4c93', '#ff924c'];
 
 /** Frame drawn over the edges of the picture (the chalkboard and easel bring their own wood). */
 export function themeFrontMarkup(doc: Pick<ProjectDocument, 'theme' | 'canvas'>): string {
@@ -235,7 +235,8 @@ export interface ColourBox {
   pos: Map<string, Vec2>;
   /** Size unit of the box. */
   r: number;
-  markup: (active: string | null) => string;
+  /** `wiggle`: degrees the picked colour is turned (it wiggles when picked). */
+  markup: (active: string | null, wiggle?: number) => string;
 }
 
 /** Crayon along +x with its tip at 0,0 (14 wide, 90 long). */
@@ -301,13 +302,16 @@ export function colourBoxFor(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, col
   const pos = new Map<string, Vec2>();
   for (const [c, p] of local) pos.set(c, toDoc(p));
   const sw = (k: number) => (r * k).toFixed(2);
-  const markup = (active: string | null) => {
+  const markup = (active: string | null, wiggle = 0) => {
     let body = '';
+    const wig = (on: boolean, x: number, y: number, el: string) => (on && wiggle ? `<g transform="rotate(${wiggle.toFixed(2)} ${n2(x)} ${n2(y)})">${el}</g>` : el);
     if (t.colourBox === 'dishes') {
       body += `<rect x="0" y="${n2(-trayH)}" width="${n2(trayW)}" height="${n2(trayH)}" rx="${n2(r * 0.9)}" fill="#ffffff" stroke="#d6d8e0" stroke-width="${sw(0.12)}"/>`;
       colors.forEach((c, i) => {
         const on = active === c;
-        body += `<circle cx="${n2(slotX(i))}" cy="${n2(-trayH / 2)}" r="${n2(on ? r * 1.12 : r)}" fill="${c}" stroke="${on ? '#1d1d24' : '#00000026'}" stroke-width="${sw(on ? 0.14 : 0.08)}"/>`;
+        // A dish of paint: a wiggle squashes it a little.
+        const sq = on && wiggle ? 1 + wiggle / 90 : 1;
+        body += `<ellipse cx="${n2(slotX(i))}" cy="${n2(-trayH / 2)}" rx="${n2((on ? r * 1.12 : r) * sq)}" ry="${n2((on ? r * 1.12 : r) / sq)}" fill="${c}" stroke="${on ? '#1d1d24' : '#00000026'}" stroke-width="${sw(on ? 0.14 : 0.08)}"/>`;
       });
     } else if (t.colourBox === 'palette') {
       const h = trayH * 1.25;
@@ -320,9 +324,13 @@ export function colourBoxFor(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, col
         const x = slotX(i);
         const y = -trayH / 2;
         const k = on ? 1.1 : 0.92;
-        body +=
+        body += wig(
+          on,
+          x,
+          y,
           `<path d="M${n2(x - r * k)} ${n2(y)} C${n2(x - r * k)} ${n2(y - r * 1.1 * k)} ${n2(x + r * 0.9 * k)} ${n2(y - r * 1.05 * k)} ${n2(x + r * k)} ${n2(y - r * 0.1)} C${n2(x + r * 1.05 * k)} ${n2(y + r * 0.8 * k)} ${n2(x - r * 0.7 * k)} ${n2(y + r * 1.0 * k)} ${n2(x - r * k)} ${n2(y)}Z" fill="${c}" stroke="${on ? '#1d1d24' : '#00000030'}" stroke-width="${sw(on ? 0.13 : 0.07)}"/>` +
-          `<ellipse cx="${n2(x - r * 0.3)}" cy="${n2(y - r * 0.35)}" rx="${n2(r * 0.28)}" ry="${n2(r * 0.16)}" fill="#ffffff" opacity="0.45"/>`;
+            `<ellipse cx="${n2(x - r * 0.3)}" cy="${n2(y - r * 0.35)}" rx="${n2(r * 0.28)}" ry="${n2(r * 0.16)}" fill="#ffffff" opacity="0.45"/>`,
+        );
       });
     } else {
       // Crayons or pencils standing in a box, tips up (towards the picture).
@@ -333,7 +341,8 @@ export function colourBoxFor(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, col
       colors.forEach((c) => {
         const lift = active === c ? r * 1.0 : 0;
         const p = local.get(c)!;
-        body += `<g transform="translate(${n2(p.x)} ${n2(p.y - lift)}) rotate(90) scale(${s.toFixed(4)})">${crayon ? CRAYON_BODY(c) : COLOUR_PENCIL_BODY(c)}</g>`;
+        const turn = active === c && wiggle ? ` rotate(${wiggle.toFixed(2)} ${n2(r * 2.5)} 0)` : '';
+        body += `<g transform="translate(${n2(p.x)} ${n2(p.y - lift)}) rotate(90)${turn} scale(${s.toFixed(4)})">${crayon ? CRAYON_BODY(c) : COLOUR_PENCIL_BODY(c)}</g>`;
       });
       body += '</g>';
       const boxFill = crayon ? '#2f9e5a' : '#2f6fd0';

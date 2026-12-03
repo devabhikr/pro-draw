@@ -4,7 +4,7 @@
  * each object is a memoized component subscribed only to its own entity —
  * editing one shape re-renders only that shape.
  */
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, type ReactNode } from 'react';
 import type { Paint } from '@/types/document';
 import { useAnimation, useDocument, useTool } from '@/stores/hooks';
 import { getSurface } from '@/engine/raster/surfaces';
@@ -12,6 +12,7 @@ import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
 import { gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/rendering/paint';
+import { finishMarkup, finishScale } from '@/engine/theme/fun';
 import { inkColour, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
@@ -182,7 +183,7 @@ function DrawToolsOverlay({ width, height }: { width: number; height: number }) 
   const time = useAnimation((s) => s.time);
   const animating = useAnimation((s) => s.playing || s.time > 0);
   if (!animating) return null;
-  const markup = drawToolsMarkup(doc, time, markupFor(doc), (l) => layerShown(doc, l));
+  const markup = drawToolsMarkup(doc, time, markupFor(doc), (l) => layerShown(doc, l)) + finishMarkup(doc, time);
   if (!markup) return null;
   return <svg className="layer-svg" data-draw-tools="" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" overflow="visible" style={{ pointerEvents: 'none' }} dangerouslySetInnerHTML={{ __html: markup }} />;
 }
@@ -229,6 +230,14 @@ const ThemeView = memo(function ThemeView({ part }: { part: 'back' | 'front' }) 
   );
 });
 
+/** The picture bounces when it is finished (fun end show). */
+function Bounce({ children }: { children: ReactNode }) {
+  const doc = useDocument((s) => s.doc);
+  const time = useAnimation((s) => s.time);
+  const scale = finishScale(doc, time);
+  return <div style={{ position: 'absolute', inset: 0, transform: scale !== 1 ? `scale(${scale.toFixed(4)})` : undefined, transformOrigin: '50% 50%' }}>{children}</div>;
+}
+
 export function SceneView() {
   const order = useDocument((s) => s.doc.layerOrder);
   const width = useDocument((s) => s.doc.canvas.width);
@@ -236,11 +245,13 @@ export function SceneView() {
   return (
     <>
       <ThemeView part="back" />
-      {order.map((id) => (
-        <LayerView key={id} id={id} width={width} height={height} />
-      ))}
-      <ThemeView part="front" />
-      <DrawToolsOverlay width={width} height={height} />
+      <Bounce>
+        {order.map((id) => (
+          <LayerView key={id} id={id} width={width} height={height} />
+        ))}
+        <ThemeView part="front" />
+        <DrawToolsOverlay width={width} height={height} />
+      </Bounce>
     </>
   );
 }

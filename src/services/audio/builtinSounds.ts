@@ -174,6 +174,29 @@ export const BUILTIN_SOUNDS: BuiltinSound[] = [
     },
   },
   {
+    id: 'sfx:clap',
+    name: 'Clapping',
+    kind: 'effect',
+    length: 2.4,
+    make: (sr) => {
+      // Many hands: short bright noise bursts, a crowd of claps that fades out.
+      const n = Math.round(2.4 * sr);
+      const L = new Float32Array(n);
+      const R = new Float32Array(n);
+      const r = rng(77);
+      for (const out of [L, R]) {
+        for (let k = 0; k < 46; k++) {
+          const at = Math.abs(r()) * 2.1;
+          const burst = noise(Math.round(0.06 * sr), sr, 100 + k + (out === R ? 500 : 0), 700, () => 4200);
+          const i0 = Math.round(at * sr);
+          const amp = (0.5 + 0.5 * Math.abs(r())) * (1 - at / 2.4);
+          for (let i = 0; i < burst.length && i0 + i < n; i++) out[i0 + i] += burst[i] * amp * Math.exp((-i / sr) * 55);
+        }
+      }
+      return [normalize(L, 0.6), normalize(R, 0.6)];
+    },
+  },
+  {
     id: 'sfx:tune-happy',
     name: 'Happy tune',
     kind: 'music',
