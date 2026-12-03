@@ -351,7 +351,7 @@ export interface StoryLine {
 export interface StorySettings {
   on: boolean;
   lang: 'en' | 'hi';
-  /** Piper voice id, e.g. en_US-amy-medium. */
+  /** Voice id, e.g. kokoro-af_heart or en_US-amy-medium (Piper). */
   voice: string;
   /** 0..2 */
   volume: number;

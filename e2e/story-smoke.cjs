@@ -4,8 +4,10 @@
  * Hindi, own text, and that the voice is in the exported video.
  *
  * The real voice files come from the internet the first time. Here they are
- * served from the npm packages (onnxruntime-web, piper-wasm) and a tiny fake
- * voice model (fixtures/fake-piper.onnx) that makes a tone per sound.
+ * served from the npm packages (onnxruntime-web, piper-wasm, kokoro-js voices),
+ * the real Kokoro model (the same model from its GitHub release), and a tiny
+ * fake Piper model (fixtures/fake-piper.onnx) that makes a tone per sound.
+ * Set VOICE_SAMPLES=dir to keep the made voices as WAV files.
  */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -17,20 +19,43 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
 
 function packages() {
   const dir = path.join(os.tmpdir(), 'prodraw-piper-pkgs');
-  const want = { ort: 'onnxruntime-web-1.31.1.tgz', pw: 'diffusionstudio-piper-wasm-1.0.0.tgz' };
-  if (!fs.existsSync(path.join(dir, 'pw/package/build/piper_phonemize.wasm'))) {
+  const want = { ort: 'onnxruntime-web-1.31.1.tgz', pw: 'diffusionstudio-piper-wasm-1.0.0.tgz', ko: 'kokoro-js-1.2.1.tgz' };
+  if (!fs.existsSync(path.join(dir, 'ko/package/voices/af_heart.bin'))) {
     fs.mkdirSync(dir, { recursive: true });
-    execFileSync('npm', ['pack', 'onnxruntime-web@1.31.1', '@diffusionstudio/piper-wasm@1.0.0', '--pack-destination', dir], { stdio: 'ignore' });
+    execFileSync('npm', ['pack', 'onnxruntime-web@1.31.1', '@diffusionstudio/piper-wasm@1.0.0', 'kokoro-js@1.2.1', '--pack-destination', dir], { stdio: 'ignore' });
     for (const [k, f] of Object.entries(want)) {
       fs.mkdirSync(path.join(dir, k), { recursive: true });
       execFileSync('tar', ['xzf', path.join(dir, f), '-C', path.join(dir, k)]);
     }
   }
-  return { ort: path.join(dir, 'ort/package/dist'), pw: path.join(dir, 'pw/package/build') };
+  const model = path.join(dir, 'kokoro-v1.0.int8.onnx');
+  if (!fs.existsSync(model)) execFileSync('curl', ['-sfL', '-o', model, 'https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx']);
+  return { ort: path.join(dir, 'ort/package/dist'), pw: path.join(dir, 'pw/package/build'), voices: path.join(dir, 'ko/package/voices'), model };
+}
+
+/** Checks the made voices sound like speech, and keeps them as WAV files when asked. */
+async function keep(page, tag) {
+  const lines = await page.evaluate(() => Object.values(window.prodraw.documentStore.getState().doc.story.lines).filter((l) => l.audio).map((l) => ({ text: l.text, src: l.audio.src, length: l.audio.length })));
+  const words = lines.reduce((n, l) => n + l.text.split(/\s+/).length, 0);
+  const secs = lines.reduce((n, l) => n + l.length, 0);
+  console.log(tag, 'voices', lines.length, 'seconds per word', (secs / words).toFixed(2));
+  assert.ok(secs / words > 0.25 && secs / words < 1.2, 'speech-like length');
+  const dir = process.env.VOICE_SAMPLES;
+  if (!dir) return;
+  fs.mkdirSync(dir, { recursive: true });
+  lines.slice(0, 6).forEach((l, i) => fs.writeFileSync(path.join(dir, `${tag}-${i + 1}.wav`), Buffer.from(l.src.split(',')[1], 'base64')));
+  fs.writeFileSync(path.join(dir, `${tag}.txt`), lines.slice(0, 6).map((l, i) => `${i + 1}. ${l.text}`).join('\n'));
 }
 
 (async () => {
   const pk = packages();
+  // The big model is too big to pass through the test's network hook, so it comes from a small local server.
+  const server = require('node:http').createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': fs.statSync(pk.model).size, 'access-control-allow-origin': '*' });
+    fs.createReadStream(pk.model).pipe(res);
+  });
+  await new Promise((r) => server.listen(0, r));
+  const big = `http://localhost:${server.address().port}/model.onnx`;
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
   let online = true;
@@ -40,10 +65,13 @@ function packages() {
     const url = route.request().url();
     if (!online) return route.abort('internetdisconnected');
     hits.push(url);
+    if (process.env.DEBUG_VOICE) console.log('GET', url);
     const name = url.split('/').pop();
     let file;
     if (url.includes('onnxruntime-web')) file = path.join(pk.ort, name);
     else if (url.includes('piper-wasm')) file = path.join(pk.pw, name);
+    else if (url.includes('Kokoro-82M') && url.endsWith('.onnx')) return route.fulfill({ status: 302, headers: { location: big, 'access-control-allow-origin': '*' } });
+    else if (url.includes('Kokoro-82M') && url.endsWith('.bin')) file = path.join(pk.voices, name);
     else if (url.endsWith('.onnx')) file = path.join(__dirname, 'fixtures/fake-piper.onnx');
     else if (url.endsWith('.onnx.json')) {
       const hi = url.includes('/hi_IN-');
@@ -55,6 +83,8 @@ function packages() {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('crash', () => console.log('PAGE CRASHED'));
+  if (process.env.DEBUG_VOICE) page.on('console', (m) => console.log('console', m.type(), m.text().slice(0, 300)));
   page.on('console', (m) => m.type() === 'error' && !/internetdisconnected|Failed to load resource/i.test(m.text()) && errors.push(m.text()));
   await page.goto(BASE);
   await page.waitForSelector('.workspace');
@@ -91,8 +121,9 @@ function packages() {
 
   // Make voices (downloads the first time).
   await page.click('[data-testid=story-make]');
-  await page.waitForSelector('[data-testid=story-make]:has-text("All voices made")', { timeout: 60000 });
+  await page.waitForSelector('[data-testid=story-make]:has-text("All voices made")', { timeout: 400000 });
   const first = hits.length;
+  await keep(page, 'english');
   const s1 = await page.evaluate(() => {
     const d = window.prodraw.documentStore.getState().doc;
     const lines = Object.values(d.story.lines).filter((l) => l.audio);
@@ -156,9 +187,14 @@ function packages() {
   console.log('hindi', hiText.slice(0, 3));
   assert.ok(hiText.some((t) => /[ऀ-ॿ]/.test(t)), 'Hindi lines');
   await page.click('[data-testid=story-make]');
-  await page.waitForSelector('[data-testid=story-make]:has-text("All voices made")', { timeout: 60000 });
+  await page.waitForSelector('[data-testid=story-make]:has-text("All voices made")', { timeout: 400000 });
   const voice = await page.evaluate(() => window.prodraw.documentStore.getState().doc.story.voice);
-  assert.ok(voice.startsWith('hi_IN'));
+  assert.equal(voice, 'kokoro-hf_alpha', 'natural Hindi voice by default');
+  await keep(page, 'hindi');
+  // An older, smaller Piper voice still works.
+  await page.selectOption('label:has-text("Voice") select', 'hi_IN-priyamvada-medium');
+  await page.click('[data-testid=story-make]');
+  await page.waitForSelector('[data-testid=story-make]:has-text("All voices made")', { timeout: 60000 });
   await page.screenshot({ path: 'e2e/story-voices.png' });
   await page.click('.modal footer .btn.primary');
 
@@ -190,6 +226,7 @@ function packages() {
   assert.deepEqual(errors, []);
   console.log('STORY OK');
   await browser.close();
+  server.close();
 })().catch((e) => {
   console.error(e);
   process.exit(1);

@@ -10,7 +10,7 @@ import { drawSchedule, hasDrawAnim } from '../animation/drawAnim';
 import { layerShown } from '../document/groups';
 import type { ShapeKind } from '../theme/shapes';
 
-export const DEFAULT_STORY: StorySettings = { on: true, lang: 'en', voice: 'en_US-amy-medium', volume: 1, lines: {} };
+export const DEFAULT_STORY: StorySettings = { on: true, lang: 'en', voice: 'kokoro-af_heart', volume: 1, lines: {} };
 
 export const storyOf = (doc: Pick<ProjectDocument, 'story'>): StorySettings => ({ ...DEFAULT_STORY, ...doc.story, lines: doc.story?.lines ?? {} });
 
