@@ -327,6 +327,8 @@ export interface VideoTheme {
   pictureName?: string;
   /** Shapes: each new clear shape (circle, square, triangle…) glows and its name pops up, and a card at the end. */
   shapes?: boolean;
+  /** Wrong-colour fun: a few big parts are coloured a silly colour first, then "Oops!", wiped and coloured right. */
+  silly?: boolean;
 }
 
 /** The story said in one step (one shape being drawn or coloured). */

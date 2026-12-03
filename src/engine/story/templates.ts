@@ -63,6 +63,7 @@ const T = {
     lastColour: (c: string) => [`And the last part, ${c}! Wow, so pretty!`, `Last one, ${c}! We did it!`],
     countFirst: (c: string, n: string) => [`Let's count the ${c} parts! ${n}!`, `How many ${c} parts? Let's count! ${n}!`],
     countLast: (c: string, n: string, w: string) => [`${n}! There are ${w} ${c} parts!`, `${n}! We counted ${w}!`],
+    silly: (w: string, c: string) => [`Hmm, ${w}? Oops, that is silly! It should be ${c}!`, `${cap(w)}? No, no, no! Let's make it ${c}!`, `Oh no, ${w} is wrong! The right colour is ${c}!`],
     shape: (n: string) => [`Look, ${n}!`, `This shape is ${n}!`, `Can you see ${n}?`],
     whatDraw: ['What am I drawing? Can you guess?', 'Look carefully! What will this be?', 'Hmm, what is this going to be?'],
     reveal: (what: string) => [`It's ${what}! Did you guess it?`, `Yes! It's ${what}! Well done if you guessed it!`],
@@ -78,6 +79,7 @@ const T = {
     lastColour: (c: string) => [`और आख़िरी हिस्सा, ${c}! वाह, कितना सुंदर!`, `आख़िरी रंग, ${c}! हो गया!`],
     countFirst: (c: string, n: string) => [`चलो ${c} हिस्से गिनते हैं! ${n}!`, `कितने ${c} हिस्से हैं? गिनो! ${n}!`],
     countLast: (c: string, n: string, w: string) => [`${n}! कुल ${w} ${c} हिस्से!`, `${n}! हमने ${w} गिने!`],
+    silly: (w: string, c: string) => [`अरे, ${w}? यह तो गलत है! इसे ${c} होना चाहिए!`, `${w}? नहीं, नहीं! चलो इसे ${c} करते हैं!`],
     shape: (n: string) => [`देखो, ${n}!`, `यह आकार ${n} है!`, `क्या तुम्हें ${n} दिख रहा है?`],
     whatDraw: ['मैं क्या बना रहा हूँ? बताओ!', 'ध्यान से देखो! यह क्या बनेगा?', 'सोचो, यह क्या बनने वाला है?'],
     reveal: (what: string) => [`यह ${what} है! क्या तुमने सही बताया?`, `हाँ! यह ${what} है! शाबाश!`],
@@ -140,6 +142,7 @@ export function templateLines(steps: StoryStep[], name: string, lang: Lang, opts
             : `${num(s.count)}!`
         : s.learn ? pick(t.learn(c), i) : i === colours.length - 1 && colours.length > 1 ? pick(t.lastColour(c), i) : c === prev ? pick(t.same(c), i) : pick(t.colour(c), i);
     if (first) line = `${pick(t.start(pictureWord(name, lang)), 0)} ${line}`;
+    if (s.silly && !s.guess) line = pick(t.silly(colourName(s.silly, lang), c), i);
     if (s.shape) line = `${shapeLine(s, i)} ${line}`;
     out.set(s.id, line);
     prev = c;

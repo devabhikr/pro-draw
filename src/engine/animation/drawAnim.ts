@@ -20,6 +20,7 @@ import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
 import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
+import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPhase } from '../theme/silly';
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
@@ -196,6 +197,9 @@ export interface DrawItem {
   /** Shapes: this part is the first of its shape, named at `shapeAt`. */
   shape?: ShapeKind;
   shapeAt?: number;
+  /** Wrong-colour fun: seconds of silly colouring before the real pick, and the silly colour. */
+  silly?: number;
+  sillyColour?: string;
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -304,6 +308,29 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       });
   }
   const gl = guessed.size ? guessLen(doc) : 0;
+  // Wrong-colour fun: the biggest few parts (not asked about) get a silly colour first.
+  const silly = new Map<Id, { len: number; colour: string }>();
+  if (a.palette && pick > 0 && sillyOn(doc)) {
+    const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg) > 0);
+    const colours: string[] = [];
+    for (const id of coloured) {
+      const c = fillColor(doc.objects[id]).toLowerCase();
+      if (!colours.some((x) => sameColour(x, c, 28))) colours.push(c);
+    }
+    if (colours.length >= 2) {
+      const size = (id: Id) => {
+        const b = worldBounds(doc.objects[id]);
+        return (b.maxX - b.minX) * (b.maxY - b.minY);
+      };
+      const big = coloured.filter((id) => !guessed.has(id)).sort((x, y) => size(y) - size(x)).slice(0, SILLY_MAX);
+      big.forEach((id, n) => {
+        const right = fillColor(doc.objects[id]).toLowerCase();
+        const others = colours.filter((c) => !sameColour(c, right, 60));
+        if (!others.length) return;
+        silly.set(id, { len: sillyLen(fillDuration(doc.objects[id], a, bg)), colour: others[(n * 3 + 1) % others.length] });
+      });
+    }
+  }
   // Learn colours: the first time each colour is picked, the tool holds it up while its name shows.
   const learned = new Set<Id>();
   if (a.palette && pick > 0 && learnOn(doc)) {
@@ -351,8 +378,11 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const shapeIds = shapesOn(doc) ? shapePlan(doc) : null;
   const named = (id: Id) => shapeIds?.get(id);
   const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
-  const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0);
-  const guessOf = (id: Id) => ({ ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}) });
+  const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0) + (silly.get(id)?.len ?? 0);
+  const guessOf = (id: Id) => {
+    const sl = silly.get(id);
+    return { ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}), ...(sl ? { silly: sl.len, sillyColour: sl.colour } : {}) };
+  };
   if (a.sequence === 'shape-by-shape') {
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
@@ -996,6 +1026,28 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     const matrix = toSvgMatrix(fromTransform(o.transform));
     // Colour in. Shapes above this one that are not coloured yet are cut out of
     // its paint, so colour never spills onto another shape (like a colouring book).
+    // Wrong-colour fun: the silly paint before the real colour.
+    if (item.silly && item.sillyColour && fill <= 0) {
+      const from = item.pickStart + (item.guess ?? 0);
+      if (t >= from && t < from + item.silly) {
+        const ph = sillyPhase(t - from, item.fillEnd - item.fillStart);
+        const fillOnly: PathObject = { ...o, fill: { kind: 'solid', color: item.sillyColour }, stroke: { ...o.stroke, paint: { kind: 'none' } } };
+        // Parts above it that are not coloured yet are cut out, like the real colour.
+        const cut = occludersOf(o, t)
+          .map((u) => `<path d="${toSvgPathData(u.geometry)}" transform="${toSvgMatrix(fromTransform(u.transform))}" fill="#000" fill-rule="${u.fillRule}"/>`)
+          .join('');
+        const fb = worldBounds(o);
+        const whole = `<rect x="${(fb.minX - 10).toFixed(1)}" y="${(fb.minY - 10).toFixed(1)}" width="${(fb.maxX - fb.minX + 20).toFixed(1)}" height="${(fb.maxY - fb.minY + 20).toFixed(1)}" fill="#fff"/>`;
+        const sid = `silly-${esc(o.id)}`;
+        if (ph.phase === 'paint' && a.fillStyle === 'brush') {
+          const sc = scribbleFor(o);
+          parts.push(`<mask id="${sid}" maskUnits="userSpaceOnUse"><path d="${paintedPath(sc, ph.f)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>${cut}</mask><g mask="url(#${sid})">${objectMarkup(fillOnly)}</g>`);
+        } else if (ph.phase !== 'go') {
+          const op = ph.phase === 'paint' ? ph.f : ph.phase === 'wipe' ? 1 - ph.f : 1;
+          parts.push(`<mask id="${sid}" maskUnits="userSpaceOnUse">${whole}${cut}</mask><g mask="url(#${sid})">${objectMarkup({ ...fillOnly, opacity: o.opacity * op })}</g>`);
+        }
+      }
+    }
     if (fill > 0) {
       const fillOnly: PathObject = { ...o, stroke: { ...o.stroke, paint: { kind: 'none' } } };
       const occluders = occludersOf(o, t);
@@ -1101,7 +1153,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const curColor = cur ? fillColor(doc.objects[cur.objectId]).toLowerCase() : null;
         // Guessing game: the first part of the pick asks "what colour?" and tries a wrong colour.
         const g = cur?.guess ?? 0;
-        const pickFrom = cur ? cur.pickStart + g : 0;
+        const sl = cur?.silly ?? 0;
+        const sillyFrom = cur ? cur.pickStart + g : 0;
+        const pickFrom = sillyFrom + sl;
         const wrong = g && curColor ? wrongColour(pal.pos, curColor, colouring.indexOf(cur!), pal.r) : null;
         // Fun: the picked colour wiggles and splashes when the tool dips into it.
         let wiggle = 0;
@@ -1133,6 +1187,13 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           if (wrong) game += wrongMarkup(wrong, u, k - wait - WRONG_LEN * WRONG_DIP, WRONG_LEN * (1 - WRONG_DIP) + 0.15);
           game += rightMarkup(pal.pos.get(curColor)!, u, t - rightDip, cur.fillStart - rightDip + 0.5);
         }
+        if (cur && sl) {
+          const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
+          if (t >= sillyFrom && (ph.phase === 'oops' || ph.phase === 'wipe') && t < pickFrom + 0.2) {
+            const k = t - sillyFrom - (sl - SILLY_OOPS - SILLY_WIPE);
+            game += wrongMarkup(centerOf(doc.objects[cur.objectId]), toolSize, k, SILLY_OOPS + SILLY_WIPE);
+          }
+        }
         // Learn colours: the new colour's name pops up while the tool holds it.
         const hold = cur?.hold ?? 0;
         const holdBase = cur ? cur.fillStart - pickFrom - hold : 0;
@@ -1141,6 +1202,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         // While the child guesses, the colour box must not show the answer.
         let shown = curColor;
         if (cur && g && t < dipTime(cur)) shown = wrong && t >= cur.pickStart + guessWait(doc) + WRONG_LEN * WRONG_DIP ? wrongKey(pal.pos, wrong) : null;
+        if (cur && sl && cur.sillyColour && t >= sillyFrom && t < pickFrom) shown = t - sillyFrom > SILLY_GO * 0.62 ? cur.sillyColour : null;
         paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(shown, wiggle)}${splash}</g>`;
         if (cur && t < cur.fillStart && cur.fillStart > cur.pickStart) {
           // Travel: previous brush position → palette well (dip) → start of this shape's brush path.
@@ -1153,7 +1215,33 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const prevPaint = prev ? fillColor(doc.objects[prev.objectId]) : null;
           let p: Vec2;
           let paint: string | null = prevPaint;
-          if (g && t < pickFrom) {
+          const sillyWell = sl && cur.sillyColour ? pal.pos.get(cur.sillyColour) : undefined;
+          const curEnd = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), 1) : centerOf(doc.objects[cur.objectId]);
+          if (sl && t >= sillyFrom && t < pickFrom && sillyWell) {
+            // Wrong-colour fun: dip into a silly colour, paint the part with it, "Oops!", wipe it away.
+            const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
+            const sDip = { x: sillyWell.x, y: sillyWell.y - pal.r * 0.2 };
+            const start = g ? { x: (wrong ?? hoverPoint(doc, pal.pos, pal.r)).x, y: (wrong ?? hoverPoint(doc, pal.pos, pal.r)).y - pal.r * 1.4 } : prevEnd;
+            if (ph.phase === 'go') {
+              if (ph.f < 0.55) p = lerp(start, sDip, ease(ph.f / 0.55));
+              else if (ph.f < 0.7) {
+                const q = (ph.f - 0.55) / 0.15;
+                p = { x: sDip.x, y: sDip.y + Math.sin(q * Math.PI) * pal.r * 0.5 };
+                if (q > 0.5) paint = cur.sillyColour!;
+              } else {
+                p = lerp(sDip, to, ease((ph.f - 0.7) / 0.3));
+                paint = cur.sillyColour!;
+              }
+            } else if (ph.phase === 'paint') {
+              p = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), ph.f) : centerOf(doc.objects[cur.objectId]);
+              paint = cur.sillyColour!;
+            } else {
+              // Shake "no, no!" above the part.
+              const shake = ph.phase === 'oops' ? Math.sin(ph.f * Math.PI * 6) * pal.r * 0.8 : 0;
+              p = { x: curEnd.x + shake, y: curEnd.y - pal.r * 1.2 };
+              paint = cur.sillyColour!;
+            }
+          } else if (g && t < sillyFrom) {
             // Thinking: the tool waits above the colour box, then tries a wrong colour and shakes "no".
             const wait = guessWait(doc);
             const k = t - cur.pickStart;
@@ -1178,11 +1266,12 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               }
             }
           } else {
-            const from = g ? (() => {
+            const from = sl ? { x: curEnd.x, y: curEnd.y - pal.r * 1.2 } : g ? (() => {
               const w = wrong ?? hoverPoint(doc, pal.pos, pal.r);
               return { x: w.x, y: w.y - pal.r * 1.4 };
             })() : prevEnd;
             if (g && wrong) paint = wrongKey(pal.pos, wrong);
+            if (sl) paint = cur.sillyColour ?? paint;
             // A held colour: time stops at the end of the dip while the name shows.
             let u2 = t - pickFrom;
             let held = -1;
