@@ -192,7 +192,10 @@ export function ThemeDialog() {
         <label className="check" data-testid="game-learn">
           <input type="checkbox" checked={!!theme.learn} onChange={(e) => cmd.setTheme({ learn: e.target.checked })} /> Learn colours: each new colour&apos;s name pops up big (with a ding), and at the end all colours show again with their names
         </label>
-        {(theme.guess || theme.learn) && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get lines like &quot;What colour is this?&quot; or &quot;This is red!&quot;. Colour names use the Story language.</p>}
+        <label className="check" data-testid="game-count">
+          <input type="checkbox" checked={!!theme.count} onChange={(e) => cmd.setTheme({ count: e.target.checked })} /> Counting: parts of the same colour get numbers 1, 2, 3… as they are coloured, and a &quot;Let&apos;s count!&quot; card at the end
+        </label>
+        {(theme.guess || theme.learn || theme.count) && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get lines like &quot;What colour is this?&quot; or &quot;This is red!&quot;. Colour names use the Story language.</p>}
       </Section>
       {animLayers.length === 0 && <p className="muted small">Tip: the colour box and hand show when your picture has a draw &amp; colour animation (Steps tool or Trace).</p>}
     </Dialog>

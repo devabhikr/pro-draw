@@ -19,6 +19,7 @@ import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
 import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
+import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -187,6 +188,9 @@ export interface DrawItem {
   guess?: number;
   /** Learn colours: seconds the tool holds a new colour up while its name shows (after the dip). */
   hold?: number;
+  /** Counting: this shape's number among shapes of its colour, and how many there are. */
+  count?: number;
+  countOf?: number;
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -307,6 +311,24 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       learned.add(id);
     }
   }
+  // Counting: shapes of a colour that has 2 or more shapes are numbered in colouring order.
+  const counts = new Map<Id, { n: number; of: number }>();
+  if (countOn(doc)) {
+    const groups: { c: string; ids: Id[] }[] = [];
+    for (const id of ids) {
+      if (fillDuration(doc.objects[id], a, bg) <= 0) continue;
+      const c = fillColor(doc.objects[id]).toLowerCase();
+      const g = groups.find((x) => sameColour(x.c, c, 28));
+      if (g) g.ids.push(id);
+      else groups.push({ c, ids: [id] });
+    }
+    for (const g of groups) if (g.ids.length >= 2 && g.ids.length <= COUNT_MAX) g.ids.forEach((id, i) => counts.set(id, { n: i + 1, of: g.ids.length }));
+  }
+  const countOf = (id: Id) => {
+    const c = counts.get(id);
+    return c ? { count: c.n, countOf: c.of } : {};
+  };
+  const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
   const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0);
   const guessOf = (id: Id) => ({ ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}) });
   if (a.sequence === 'shape-by-shape') {
@@ -315,8 +337,8 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const dd = drawTime(id);
       const pk = fillDuration(doc.objects[id], a, bg) > 0 ? pickOf(id) : 0;
       const fd = fillTime(id, pk, dd > 0);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd, ...(pk > 0 ? guessOf(id) : {}) });
-      t += dd + pk + fd + gap;
+      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}) });
+      t += dd + pk + fd + gap + (fd > 0 ? countPause(id) : 0);
     });
   } else {
     ids.forEach((id, i) => {
@@ -335,10 +357,11 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       }
       const pk = fd > 0 ? pk0 : 0;
       if (pk > 0) Object.assign(it, guessOf(it.objectId));
+      if (fd > 0) Object.assign(it, countOf(it.objectId));
       it.pickStart = t;
       it.fillStart = t + pk;
       it.fillEnd = t + pk + fd;
-      if (fd > 0) t += pk + fd + gap;
+      if (fd > 0) t += pk + fd + gap + countPause(it.objectId);
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
@@ -1080,7 +1103,25 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       }
     }
   }
-  return { body: parts.join('') + glitterPops, tool: paletteMarkup + tool };
+  // Counting: numbers pop on shapes as they are coloured, and stay until their colour is done.
+  let badges = '';
+  const counted = items.filter((i) => i.count);
+  if (counted.length) {
+    const lastOf = new Map<string, number>();
+    const key = (i: DrawItem) => fillColor(doc.objects[i.objectId]).toLowerCase();
+    for (const i of counted) {
+      const k = [...lastOf.keys()].find((c) => sameColour(c, key(i), 28)) ?? key(i);
+      lastOf.set(k, Math.max(lastOf.get(k) ?? 0, i.fillEnd));
+    }
+    for (const i of counted) {
+      if (t < i.fillEnd) continue;
+      const o = doc.objects[i.objectId];
+      const end = [...lastOf].find(([c]) => sameColour(c, key(i), 28))?.[1] ?? i.fillEnd;
+      const b = worldBounds(o);
+      badges += badgeMarkup(centerOf(o), toolSize, i.count!, fillColor(o), t - i.fillEnd, end - i.fillEnd + COUNT_STAY, Math.min(b.maxX - b.minX, b.maxY - b.minY));
+    }
+  }
+  return { body: parts.join('') + glitterPops, tool: paletteMarkup + badges + tool };
 }
 
 /** A wrong colour to try in the guessing game: another well of the colour box (always the same for a step). */

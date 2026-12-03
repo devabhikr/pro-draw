@@ -6,8 +6,9 @@
  * Everything is worked out from the time, so play, scrub and video export match.
  */
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
-import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, type DrawItem } from '../animation/drawAnim';
+import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, sameColour, type DrawItem } from '../animation/drawAnim';
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
+import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
 import { learnOn, recapLen, recapMarkup, RECAP_PER } from './learn';
 import { colorOfPaint } from '@/stores/toolStore';
 import { layerShown } from '../document/groups';
@@ -38,17 +39,53 @@ export function finishStart(doc: ProjectDocument): number | null {
   if (!themeOf(doc).finishFx) return null;
   const total = drawAnimTotal(doc);
   if (total <= 0) return null;
-  // After the "we learned colours" recap, when there is one.
-  const r = recapOf(doc);
-  return total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0);
+  // After the "we learned colours" and "let's count" cards, when there are some.
+  return total + FINISH_DELAY + cardsLen(doc);
 }
 
-/** When the end show (and the colours recap) is over (0 when there is none). */
+/** Seconds of end cards (learned colours, then counting). */
+function cardsLen(doc: ProjectDocument): number {
+  const r = recapOf(doc);
+  const c = countRecapOf(doc);
+  return (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0);
+}
+
+/** When the end show and the end cards are over (0 when there are none). */
 export const finishEnd = (doc: ProjectDocument) => {
   const s = finishStart(doc);
-  const r = recapOf(doc);
-  return Math.max(s === null ? 0 : s + FINISH_LEN, r ? r.start + recapLen(r.colours.length) : 0);
+  const total = drawAnimTotal(doc);
+  const cards = cardsLen(doc);
+  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0);
 };
+
+/** Counting: each counted colour with how many shapes, in the order they are first coloured. */
+export function countGroups(doc: ProjectDocument): { colour: string; n: number; at: number[] }[] {
+  if (!countOn(doc)) return [];
+  const out: { colour: string; n: number; at: number[]; first: number }[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) {
+      const o = doc.objects[it.objectId];
+      if (!it.count || !o) continue;
+      const c = colorOfPaint(o.fill, '#888888').toLowerCase();
+      let g = out.find((x) => sameColour(x.colour, c, 28));
+      if (!g) out.push((g = { colour: c, n: it.countOf!, at: [], first: it.fillEnd }));
+      g.at.push(it.fillEnd);
+      g.first = Math.min(g.first, it.fillEnd);
+    }
+  }
+  return out.sort((a, b) => a.first - b.first).map(({ colour, n, at }) => ({ colour, n, at: at.sort((x, y) => x - y) }));
+}
+
+/** Counting: when the "let's count" card starts (after the learned colours card). */
+export function countRecapOf(doc: ProjectDocument): { start: number; groups: { colour: string; n: number }[] } | null {
+  const gs = countGroups(doc);
+  const total = drawAnimTotal(doc);
+  if (!gs.length || total <= 0) return null;
+  const r = recapOf(doc);
+  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0), groups: gs };
+}
 
 /** Moment the brush dips into a colour, as a fraction of the pick time (matches drawAnim). */
 export const DIP_AT = 0.52;
@@ -158,7 +195,8 @@ export function finishScale(doc: ProjectDocument, t: number): number {
 /** Confetti, popping stars and the big text, drawn over everything at time t. */
 export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
-  return (r ? recapMarkup(doc, r.colours, t - r.start) : '') + finishShowMarkup(doc, t);
+  const c = countRecapOf(doc);
+  return (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + finishShowMarkup(doc, t);
 }
 
 function finishShowMarkup(doc: ProjectDocument, t: number): string {
@@ -247,6 +285,9 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   learnedColours(doc).forEach((c, i) => out.push(clip(`learn-ding-${i}`, 'sfx:ding', c.at, 1.5, 0.45)));
   const r = recapOf(doc);
   r?.colours.forEach((_, i) => out.push(clip(`learn-pop-${i}`, 'sfx:pop', r.start + 0.4 + i * RECAP_PER, 0.25, 0.6)));
+  countGroups(doc).forEach((g, gi) => g.at.forEach((t, i) => out.push(clip(`count-${gi}-${i}`, 'sfx:pop', t, 0.25, 0.6))));
+  const cr = countRecapOf(doc);
+  cr?.groups.forEach((_, i) => out.push(clip(`count-card-${i}`, 'sfx:ding', cr.start + 0.4 + i * COUNT_RECAP_PER, 1.5, 0.4)));
   const s = finishStart(doc);
   if (s !== null) out.push(clip('fun-tada', 'sfx:tada', s, 1.8, 0.6), clip('fun-clap', 'sfx:clap', s + 0.5, 2.4, 0.6));
   return out;

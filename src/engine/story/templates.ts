@@ -5,6 +5,7 @@
  */
 import type { StorySettings } from '@/types/document';
 import type { StoryStep } from './story';
+import { numberWord } from '../theme/count';
 
 type Lang = StorySettings['lang'];
 
@@ -59,6 +60,8 @@ const T = {
     colour: (c: string) => [`Let's colour this ${c}!`, `Now ${c}! Dip, dip, dip!`, `This part is ${c}.`, `Which colour next? ${cap(c)}!`, `Pretty ${c} here!`, `Let's paint it ${c}.`],
     same: (c: string) => [`More ${c}!`, `A little more ${c}.`, `${cap(c)} again!`],
     lastColour: (c: string) => [`And the last part, ${c}! Wow, so pretty!`, `Last one, ${c}! We did it!`],
+    countFirst: (c: string, n: string) => [`Let's count the ${c} parts! ${n}!`, `How many ${c} parts? Let's count! ${n}!`],
+    countLast: (c: string, n: string, w: string) => [`${n}! There are ${w} ${c} parts!`, `${n}! We counted ${w}!`],
     learn: (c: string) => [`This is ${c}! Can you say ${c}?`, `Look, ${c}! This colour is ${c}.`, `${cap(c)}! Say it with me: ${c}!`, `Here is ${c}. ${cap(c)}!`],
     guess: ['What colour is this? Can you guess?', 'Hmm, which colour here? Tell me!', 'Guess the colour! Three, two, one...', 'What colour should this be?'],
   },
@@ -69,6 +72,8 @@ const T = {
     colour: (c: string) => [`चलो इसे ${c} रंग से रंगते हैं!`, `अब ${c} रंग!`, `यह हिस्सा ${c} है।`, `अगला रंग कौन सा? ${c}!`, `यहाँ सुंदर ${c} रंग!`],
     same: (c: string) => [`और ${c}!`, `थोड़ा और ${c}।`, `फिर से ${c}!`],
     lastColour: (c: string) => [`और आख़िरी हिस्सा, ${c}! वाह, कितना सुंदर!`, `आख़िरी रंग, ${c}! हो गया!`],
+    countFirst: (c: string, n: string) => [`चलो ${c} हिस्से गिनते हैं! ${n}!`, `कितने ${c} हिस्से हैं? गिनो! ${n}!`],
+    countLast: (c: string, n: string, w: string) => [`${n}! कुल ${w} ${c} हिस्से!`, `${n}! हमने ${w} गिने!`],
     learn: (c: string) => [`यह ${c} रंग है! बोलो, ${c}!`, `देखो, ${c}! यह रंग ${c} है।`, `${c}! मेरे साथ बोलो: ${c}!`],
     guess: ['यह कौन सा रंग होगा? बताओ!', 'सोचो, यहाँ कौन सा रंग आएगा?', 'रंग पहचानो! तीन, दो, एक...', 'इसमें कौन सा रंग भरें?'],
   },
@@ -105,7 +110,16 @@ export function templateLines(steps: StoryStep[], name: string, lang: Lang): Map
   colours.forEach((s, i) => {
     const c = colourName(s.colour ?? '', lang);
     const first = i === 0 && !draws.length;
-    let line = s.guess ? pick(t.guess, i) : s.learn ? pick(t.learn(c), i) : i === colours.length - 1 && colours.length > 1 ? pick(t.lastColour(c), i) : c === prev ? pick(t.same(c), i) : pick(t.colour(c), i);
+    const num = (n: number) => cap(numberWord(n, lang));
+    let line = s.guess
+      ? pick(t.guess, i)
+      : s.count
+        ? s.count === 1
+          ? pick(t.countFirst(c, num(1)), i)
+          : s.count === s.countOf
+            ? pick(t.countLast(c, num(s.count), numberWord(s.count, lang)), i)
+            : `${num(s.count)}!`
+        : s.learn ? pick(t.learn(c), i) : i === colours.length - 1 && colours.length > 1 ? pick(t.lastColour(c), i) : c === prev ? pick(t.same(c), i) : pick(t.colour(c), i);
     if (first) line = `${pick(t.start(pictureWord(name, lang)), 0)} ${line}`;
     out.set(s.id, line);
     prev = c;

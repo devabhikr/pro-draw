@@ -319,6 +319,8 @@ export interface VideoTheme {
   guessWait?: number;
   /** Learn colours: each new colour's name pops up big, and a recap of all colours at the end. */
   learn?: boolean;
+  /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */
+  count?: boolean;
 }
 
 /** The story said in one step (one shape being drawn or coloured). */
