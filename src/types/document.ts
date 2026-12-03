@@ -347,6 +347,34 @@ export interface StorySettings {
   lines: Record<Id, StoryLine>;
 }
 
+/** The story said in one step (one shape being drawn or coloured). */
+export interface StoryLine {
+  text: string;
+  /** The voice for this step: made from the text, or the person's own recording. */
+  audio?: {
+    /** Data URL of the sound (WAV or the recording). */
+    src: string;
+    length: number;
+    from: 'voice' | 'mic';
+    /** What a made voice was made from (voice id + text), to know when it is out of date. */
+    key?: string;
+  };
+  /** Written or changed by the person (ready-made lines never replace it). */
+  own?: boolean;
+}
+
+/** Story voice-over: one line per step, said while that step is drawn or coloured. */
+export interface StorySettings {
+  on: boolean;
+  lang: 'en' | 'hi';
+  /** Piper voice id, e.g. en_US-amy-medium. */
+  voice: string;
+  /** 0..2 */
+  volume: number;
+  /** By shape id. */
+  lines: Record<Id, StoryLine>;
+}
+
 export interface ProjectDocument {
   format: 'prodraw';
   version: 1;
