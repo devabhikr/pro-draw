@@ -62,7 +62,7 @@ export function recapMarkup(doc: ProjectDocument, colours: string[], k: number):
   const lang = learnLang(doc);
   const show = popScale(k, 0.35) * (1 - clamp01((k - len + 0.4) / 0.4));
   const per = Math.min(u * 0.2, (W * 0.86) / colours.length);
-  const cardW = per * colours.length + u * 0.08;
+  const cardW = Math.max(u * 0.8, per * colours.length + u * 0.08);
   const cardH = u * 0.42;
   const title = lang === 'hi' ? 'हमने रंग सीखे!' : 'We learned colours!';
   let s = `<g class="learn-recap" pointer-events="none" transform="translate(${n1(W / 2)} ${n1(H / 2)}) scale(${show.toFixed(3)})">`;
@@ -72,7 +72,7 @@ export function recapMarkup(doc: ProjectDocument, colours: string[], k: number):
     const kk = k - 0.4 - i * RECAP_PER;
     if (kk < 0) return;
     const pop = popScale(kk) * (1 + 0.05 * Math.sin(kk * 7));
-    const x = -cardW / 2 + u * 0.04 + per * (i + 0.5);
+    const x = per * (i + 0.5) - (per * colours.length) / 2;
     const r = Math.min(per * 0.34, u * 0.06);
     const nm = learnName(doc, c);
     s += `<g transform="translate(${n1(x)} ${n1(cardH * 0.02)}) scale(${pop.toFixed(3)})"><circle r="${n1(r)}" fill="${c}" stroke="#3a3a4a" stroke-width="${n1(u * 0.004)}"/>`;

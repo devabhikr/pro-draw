@@ -319,6 +319,16 @@ export interface VideoTheme {
   guessWait?: number;
   /** Learn colours: each new colour's name pops up big, and a recap of all colours at the end. */
   learn?: boolean;
+  /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */
+  count?: boolean;
+  /** Guess the picture: the drawing stops part way to ask "what is it?", then shows the answer. */
+  guessPicture?: boolean;
+  /** The answer for "guess the picture" (default: the project name). */
+  pictureName?: string;
+  /** Shapes: each new clear shape (circle, square, triangle…) glows and its name pops up, and a card at the end. */
+  shapes?: boolean;
+  /** Wrong-colour fun: a few big parts are coloured a silly colour first, then "Oops!", wiped and coloured right. */
+  silly?: boolean;
 }
 
 /** The story said in one step (one shape being drawn or coloured). */
@@ -341,12 +351,14 @@ export interface StoryLine {
 export interface StorySettings {
   on: boolean;
   lang: 'en' | 'hi';
-  /** Piper voice id, e.g. en_US-amy-medium. */
+  /** Voice id, e.g. kokoro-af_heart or en_US-amy-medium (Piper). */
   voice: string;
   /** 0..2 */
   volume: number;
   /** By shape id. */
   lines: Record<Id, StoryLine>;
+  /** PC voice (Chatterbox on your computer): your voice clip to copy, and how lively it sounds. */
+  pc?: { ref?: { src: string; length: number }; expressive?: number };
 }
 
 export interface ProjectDocument {

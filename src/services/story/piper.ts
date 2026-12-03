@@ -1,37 +1,66 @@
 /**
- * Free voice maker that runs inside the browser (Piper text to speech).
- * The first time, the voice and its helper files are downloaded (about 60 MB)
- * and kept in the browser's storage. After that it works offline.
- * No account, no key, no credits.
+ * Free voice maker that runs inside the browser. Two kinds of voices:
+ *  - Kokoro: very natural voices (English and Hindi), about 90 MB once.
+ *  - Piper: smaller, older voices, about 60 MB once.
+ * The first time, the voice and its helper files are downloaded and kept in
+ * the browser's storage. After that it works offline. No account, no key, no credits.
+ *
+ * To sound natural, the text is said one sentence at a time, a little slower
+ * for kids, with a real pause between sentences (a longer one after "...").
  */
 
 /** Helper programs (loaded from a public CDN the first time, then kept). */
+import { pcSpeak } from './pcVoice';
+
 const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 const PHONEMIZE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
 /** The free Piper voices. */
 const VOICE_HOST = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/';
+/** The free Kokoro voices (Apache 2.0). */
+const KOKORO_HOST = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/';
+const KOKORO_MODEL = KOKORO_HOST + 'onnx/model_quantized.onnx';
 const CACHE = 'prodraw-voices-v1';
 
 export interface VoiceInfo {
   id: string;
   lang: 'en' | 'hi';
   name: string;
-  /** Path of the model on the voice host. */
+  engine: 'kokoro' | 'piper' | 'pc';
+  /** Piper: path of the model on the voice host. Kokoro: the voice's style file. */
   path: string;
+  /** Kokoro: the accent the text is read with (en-us, en-gb, hi). */
+  accent?: string;
   mb: number;
 }
 
 const v = (id: string, name: string, mb = 63): VoiceInfo => {
   const [loc, who, q] = id.split('-');
   const lang = loc.slice(0, 2) as 'en' | 'hi';
-  return { id, lang, name, path: `${lang}/${loc}/${who}/${q}/${id}.onnx`, mb };
+  return { id, lang, name: `${name} · small, older`, engine: 'piper', path: `${lang}/${loc}/${who}/${q}/${id}.onnx`, mb };
+};
+const k = (who: string, name: string): VoiceInfo => {
+  const lang = who[0] === 'h' ? 'hi' : 'en';
+  return { id: `kokoro-${who}`, lang, name, engine: 'kokoro', path: `${KOKORO_HOST}voices/${who}.bin`, accent: lang === 'hi' ? 'hi' : who[0] === 'b' ? 'en-gb' : 'en-us', mb: 92 };
 };
 
+const pc = (lang: 'en' | 'hi'): VoiceInfo => ({ id: `pc-${lang}`, lang, name: 'PC voice (Chatterbox) · most human, can copy your voice', engine: 'pc', path: '', mb: 0 });
+
+/** The first voice of each language is the default. */
 export const VOICES: VoiceInfo[] = [
+  k('af_heart', 'Heart (woman, US) · most natural'),
+  pc('en'),
+  k('af_bella', 'Bella (woman, US) · lively'),
+  k('bf_emma', 'Emma (woman, UK)'),
+  k('am_michael', 'Michael (man, US)'),
+  k('am_puck', 'Puck (man, US) · playful'),
   v('en_US-amy-medium', 'Amy (woman, US)'),
   v('en_US-lessac-medium', 'Lessac (woman, US)'),
   v('en_US-ryan-medium', 'Ryan (man, US)'),
   v('en_GB-alba-medium', 'Alba (woman, UK)'),
+  k('hf_alpha', 'Alpha (woman) · natural'),
+  pc('hi'),
+  k('hf_beta', 'Beta (woman) · natural'),
+  k('hm_omega', 'Omega (man) · natural'),
   v('hi_IN-priyamvada-medium', 'Priyamvada (woman)'),
   v('hi_IN-pratham-medium', 'Pratham (man)'),
   v('hi_IN-rohan-medium', 'Rohan (man)'),
@@ -99,8 +128,10 @@ const blobUrl = async (url: string, type: string, onProgress?: Progress) => URL.
 export async function voiceDownloaded(id: string): Promise<boolean> {
   const info = voiceInfo(id);
   const cache = await openCache();
+  if (info?.engine === 'pc') return true;
   if (!info || !cache) return false;
-  const urls = [VOICE_HOST + info.path, VOICE_HOST + info.path + '.json', ORT + 'ort-wasm-simd-threaded.wasm', PHONEMIZE + 'piper_phonemize.data'];
+  const urls = info.engine === 'kokoro' ? [KOKORO_MODEL, info.path] : [VOICE_HOST + info.path, VOICE_HOST + info.path + '.json'];
+  urls.push(ORT + 'ort-wasm-simd-threaded.wasm', PHONEMIZE + 'piper_phonemize.data');
   for (const u of urls) if (!(await cache.match(u))) return false;
   return true;
 }
@@ -137,8 +168,12 @@ function loadRuntime(onProgress?: Progress): Promise<Runtime> {
 interface Voice {
   session: any;
   config: { audio: { sample_rate: number }; espeak: { voice: string }; inference: { noise_scale: number; length_scale: number; noise_w: number }; num_speakers?: number };
+  /** Kokoro: one style per sentence length (510 rows of 256). */
+  style?: Float32Array;
 }
 const voices = new Map<string, Promise<Voice>>();
+/** The Kokoro model is shared by all its voices. */
+let kokoroSession: Promise<any> | null = null;
 
 function loadVoice(rt: Runtime, id: string, onProgress?: Progress): Promise<Voice> {
   let p = voices.get(id);
@@ -146,6 +181,13 @@ function loadVoice(rt: Runtime, id: string, onProgress?: Progress): Promise<Voic
     const info = voiceInfo(id);
     if (!info) return Promise.reject(new Error(`Unknown voice "${id}".`));
     p = (async () => {
+      if (info.engine === 'kokoro') {
+        const style = new Float32Array(await getBytes(info.path));
+        kokoroSession ??= getBytes(KOKORO_MODEL, onProgress).then((m) => rt.ort.InferenceSession.create(new Uint8Array(m)));
+        kokoroSession.catch(() => (kokoroSession = null));
+        const session = await kokoroSession;
+        return { session, style, config: { audio: { sample_rate: 24000 }, espeak: { voice: info.accent! }, inference: { noise_scale: 0, length_scale: 1, noise_w: 0 } } };
+      }
       const config = JSON.parse(new TextDecoder().decode(await getBytes(VOICE_HOST + info.path + '.json')));
       const model = await getBytes(VOICE_HOST + info.path, onProgress);
       const session = await rt.ort.InferenceSession.create(new Uint8Array(model));
@@ -157,13 +199,13 @@ function loadVoice(rt: Runtime, id: string, onProgress?: Progress): Promise<Voic
   return p;
 }
 
-/** Text to the sounds Piper reads (one small program run per line). */
-function phonemeIds(rt: Runtime, lang: string, text: string): Promise<number[]> {
+/** Text to the sounds the voice reads (one small program run per line). */
+function phonemize(rt: Runtime, lang: string, text: string): Promise<{ phoneme_ids: number[]; phonemes: string[] }> {
   return new Promise((resolve, reject) => {
     rt.createPhonemize({
       print: (data: string) => {
         try {
-          resolve(JSON.parse(data).phoneme_ids);
+          resolve(JSON.parse(data));
         } catch (e) {
           reject(e);
         }
@@ -216,21 +258,122 @@ export async function prepareVoice(id: string, onProgress?: Progress): Promise<v
   onProgress?.(size, size);
 }
 
-/** Says the text with the voice. Gives a WAV sound. */
-export async function speak(id: string, text: string, onProgress?: Progress): Promise<Blob> {
-  await prepareVoice(id, onProgress);
-  const rt = await loadRuntime();
-  const { session, config } = await loadVoice(rt, id);
-  const ids = await phonemeIds(rt, config.espeak.voice, text.trim());
+/** Kokoro's sound letters (IPA) and their numbers. */
+const KOKORO_VOCAB: Record<string, number> = Object.fromEntries(
+  [...";:,.!?"].map((c, i) => [c, i + 1]).concat([
+    ['—', 9], ['…', 10], ['"', 11], ['(', 12], [')', 13], ['“', 14], ['”', 15], [' ', 16], ['̃', 17], ['ʣ', 18], ['ʥ', 19], ['ʦ', 20], ['ʨ', 21], ['ᵝ', 22], ['ꭧ', 23],
+    ['A', 24], ['I', 25], ['O', 31], ['Q', 33], ['S', 35], ['T', 36], ['W', 39], ['Y', 41], ['ᵊ', 42],
+    ...[...'abcdefghijklmnopqrstuvwxyz'].map((c, i) => [c, 43 + i] as [string, number]).filter(([c]) => c !== 'g'),
+    ['ɑ', 69], ['ɐ', 70], ['ɒ', 71], ['æ', 72], ['β', 75], ['ɔ', 76], ['ɕ', 77], ['ç', 78], ['ɖ', 80], ['ð', 81], ['ʤ', 82], ['ə', 83], ['ɚ', 85], ['ɛ', 86], ['ɜ', 87], ['ɟ', 90], ['ɡ', 92],
+    ['ɥ', 99], ['ɨ', 101], ['ɪ', 102], ['ʝ', 103], ['ɯ', 110], ['ɰ', 111], ['ŋ', 112], ['ɳ', 113], ['ɲ', 114], ['ɴ', 115], ['ø', 116], ['ɸ', 118], ['θ', 119], ['œ', 120],
+    ['ɹ', 123], ['ɾ', 125], ['ɻ', 126], ['ʁ', 128], ['ɽ', 129], ['ʂ', 130], ['ʃ', 131], ['ʈ', 132], ['ʧ', 133], ['ʊ', 135], ['ʋ', 136], ['ʌ', 138], ['ɣ', 139], ['ɤ', 140],
+    ['χ', 142], ['ʎ', 143], ['ʒ', 147], ['ʔ', 148], ['ˈ', 156], ['ˌ', 157], ['ː', 158], ['ʰ', 162], ['ʲ', 164], ['↓', 169], ['→', 171], ['↗', 172], ['↘', 173], ['ᵻ', 177],
+  ] as [string, number][]),
+);
+
+/** Kokoro's numbers for the sound letters (unknown ones are left out, at most 510). */
+export function kokoroTokens(phonemes: string): number[] {
+  const out: number[] = [];
+  for (const c of phonemes) {
+    const id = KOKORO_VOCAB[c];
+    if (id !== undefined) out.push(id);
+  }
+  return out.slice(0, 510);
+}
+
+/** Speaking speed: a little slow, so kids can follow. */
+export const KID_SPEED = 0.9;
+/** Pause after a sentence, and after "..." (seconds). */
+export const SENTENCE_GAP = 0.35;
+export const DOTS_GAP = 0.6;
+
+/** The text in sentences, each with the pause after it. */
+export function sentences(text: string): { text: string; gap: number }[] {
+  const out: { text: string; gap: number }[] = [];
+  const parts = text.replace(/\s+/g, ' ').trim().match(/[^.!?।…]+(?:\.{2,}|…|[.!?।]+)?["'”’)]*|[.!?।…]+/g) ?? [];
+  for (const p of parts) {
+    const t = p.trim();
+    if (!/[\p{L}\p{N}]/u.test(t)) {
+      if (out.length && /\.{2,}|…/.test(t)) out[out.length - 1].gap = DOTS_GAP;
+      continue;
+    }
+    // Hindi full stop: the voices read "।" as nothing, so make it a "."
+    out.push({ text: t.replace(/।/g, '.'), gap: /(\.{2,}|…)["'”’)]*$/.test(t) ? DOTS_GAP : SENTENCE_GAP });
+  }
+  return out;
+}
+
+/** Cuts the quiet bits at the start and end of a sound. */
+export function trimQuiet(pcm: Float32Array, rate: number): Float32Array {
+  let peak = 0;
+  for (const x of pcm) peak = Math.max(peak, Math.abs(x));
+  if (!peak) return pcm.subarray(0, 0);
+  const lim = peak * 0.02;
+  let a = 0;
+  let b = pcm.length - 1;
+  while (a < b && Math.abs(pcm[a]) < lim) a++;
+  while (b > a && Math.abs(pcm[b]) < lim) b--;
+  // Keep a tiny bit around the words so they don't start or end sharply.
+  const keep = Math.round(rate * 0.04);
+  return pcm.subarray(Math.max(0, a - keep), Math.min(pcm.length, b + 1 + keep));
+}
+
+/** Sentences joined with their pauses, with soft edges. */
+export function joinSentences(parts: { pcm: Float32Array; gap: number }[], rate: number): Float32Array {
+  const lead = Math.round(rate * 0.05);
+  const tail = Math.round(rate * 0.12);
+  const fade = Math.round(rate * 0.01);
+  let n = lead + tail;
+  parts.forEach((p, i) => (n += p.pcm.length + (i < parts.length - 1 ? Math.round(rate * p.gap) : 0)));
+  const out = new Float32Array(n);
+  let at = lead;
+  parts.forEach((p, i) => {
+    const len = p.pcm.length;
+    for (let j = 0; j < len; j++) out[at + j] = p.pcm[j] * Math.min(1, j / fade, (len - 1 - j) / fade);
+    at += len + (i < parts.length - 1 ? Math.round(rate * p.gap) : 0);
+  });
+  return out;
+}
+
+/** Says one sentence. */
+async function sayOne(rt: Runtime, voice: Voice, info: VoiceInfo, text: string): Promise<Float32Array> {
+  const { session, config } = voice;
   const ort = rt.ort;
   const big = (a: number[]) => BigInt64Array.from(a.map((n) => BigInt(n)));
-  const feeds: Record<string, unknown> = {
-    input: new ort.Tensor('int64', big(ids), [1, ids.length]),
-    input_lengths: new ort.Tensor('int64', big([ids.length])),
-    scales: new ort.Tensor('float32', Float32Array.from([config.inference.noise_scale, config.inference.length_scale, config.inference.noise_w])),
-  };
-  if ((config.num_speakers ?? 1) > 1) feeds.sid = new ort.Tensor('int64', big([0]));
+  const ph = await phonemize(rt, config.espeak.voice, text);
+  const feeds: Record<string, unknown> = {};
+  if (info.engine === 'kokoro') {
+    const tokens = kokoroTokens(ph.phonemes.join(''));
+    if (!tokens.length) return new Float32Array(0);
+    const row = Math.min(tokens.length, 510) - 1;
+    const ids = [0, ...tokens, 0];
+    feeds[session.inputNames.includes('tokens') ? 'tokens' : 'input_ids'] = new ort.Tensor('int64', big(ids), [1, ids.length]);
+    feeds.style = new ort.Tensor('float32', voice.style!.slice(row * 256, row * 256 + 256), [1, 256]);
+    feeds.speed = new ort.Tensor('float32', Float32Array.from([KID_SPEED]), [1]);
+  } else {
+    const ids = ph.phoneme_ids;
+    feeds.input = new ort.Tensor('int64', big(ids), [1, ids.length]);
+    feeds.input_lengths = new ort.Tensor('int64', big([ids.length]));
+    feeds.scales = new ort.Tensor('float32', Float32Array.from([config.inference.noise_scale, config.inference.length_scale / KID_SPEED, config.inference.noise_w]));
+    if ((config.num_speakers ?? 1) > 1) feeds.sid = new ort.Tensor('int64', big([0]));
+  }
   const out = await session.run(feeds);
-  const pcm = (out.output ?? out[session.outputNames[0]]).data as Float32Array;
-  return wavBlob(pcm, config.audio.sample_rate);
+  return trimQuiet(Float32Array.from(out[session.outputNames[0]].data as Float32Array), config.audio.sample_rate);
+}
+
+/** Says the text with the voice, one sentence at a time with pauses. Gives a WAV sound. */
+export async function speak(id: string, text: string, onProgress?: Progress, pcOpts?: { ref?: string; expressive?: number }): Promise<Blob> {
+  const pcInfo = voiceInfo(id);
+  if (pcInfo?.engine === 'pc') return pcSpeak(text, pcInfo.lang, pcOpts?.ref, pcOpts?.expressive);
+  await prepareVoice(id, onProgress);
+  const rt = await loadRuntime();
+  const voice = await loadVoice(rt, id);
+  const info = voiceInfo(id)!;
+  const rate = voice.config.audio.sample_rate;
+  const parts: { pcm: Float32Array; gap: number }[] = [];
+  for (const s of sentences(text)) {
+    const pcm = await sayOne(rt, voice, info, s.text);
+    if (pcm.length) parts.push({ pcm, gap: s.gap });
+  }
+  return wavBlob(joinSentences(parts, rate), rate);
 }

@@ -19,6 +19,10 @@ import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
 import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
+import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
+import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPhase } from '../theme/silly';
+import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
+import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -187,6 +191,15 @@ export interface DrawItem {
   guess?: number;
   /** Learn colours: seconds the tool holds a new colour up while its name shows (after the dip). */
   hold?: number;
+  /** Counting: this shape's number among shapes of its colour, and how many there are. */
+  count?: number;
+  countOf?: number;
+  /** Shapes: this part is the first of its shape, named at `shapeAt`. */
+  shape?: ShapeKind;
+  shapeAt?: number;
+  /** Wrong-colour fun: seconds of silly colouring before the real pick, and the silly colour. */
+  silly?: number;
+  sillyColour?: string;
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -234,7 +247,7 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   return Math.max(0, a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; bg: string; after: number; items: DrawItem[]; total: number }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number }>();
 
 /** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
 function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
@@ -250,7 +263,7 @@ export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: Dr
   return scheduleOf(doc, layer, new Set([layer.id]));
 }
 
-function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number } {
+function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number; pause?: number } {
   const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
   const bg = backgroundColour(doc);
@@ -295,6 +308,29 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       });
   }
   const gl = guessed.size ? guessLen(doc) : 0;
+  // Wrong-colour fun: the biggest few parts (not asked about) get a silly colour first.
+  const silly = new Map<Id, { len: number; colour: string }>();
+  if (a.palette && pick > 0 && sillyOn(doc)) {
+    const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg) > 0);
+    const colours: string[] = [];
+    for (const id of coloured) {
+      const c = fillColor(doc.objects[id]).toLowerCase();
+      if (!colours.some((x) => sameColour(x, c, 28))) colours.push(c);
+    }
+    if (colours.length >= 2) {
+      const size = (id: Id) => {
+        const b = worldBounds(doc.objects[id]);
+        return (b.maxX - b.minX) * (b.maxY - b.minY);
+      };
+      const big = coloured.filter((id) => !guessed.has(id)).sort((x, y) => size(y) - size(x)).slice(0, SILLY_MAX);
+      big.forEach((id, n) => {
+        const right = fillColor(doc.objects[id]).toLowerCase();
+        const others = colours.filter((c) => !sameColour(c, right, 60));
+        if (!others.length) return;
+        silly.set(id, { len: sillyLen(fillDuration(doc.objects[id], a, bg)), colour: others[(n * 3 + 1) % others.length] });
+      });
+    }
+  }
   // Learn colours: the first time each colour is picked, the tool holds it up while its name shows.
   const learned = new Set<Id>();
   if (a.palette && pick > 0 && learnOn(doc)) {
@@ -307,23 +343,76 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       learned.add(id);
     }
   }
-  const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0);
-  const guessOf = (id: Id) => ({ ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}) });
+  // Counting: shapes of a colour that has 2 or more shapes are numbered in colouring order.
+  const counts = new Map<Id, { n: number; of: number }>();
+  if (countOn(doc)) {
+    const groups: { c: string; ids: Id[] }[] = [];
+    for (const id of ids) {
+      if (fillDuration(doc.objects[id], a, bg) <= 0) continue;
+      const c = fillColor(doc.objects[id]).toLowerCase();
+      const g = groups.find((x) => sameColour(x.c, c, 28));
+      if (g) g.ids.push(id);
+      else groups.push({ c, ids: [id] });
+    }
+    for (const g of groups) if (g.ids.length >= 2 && g.ids.length <= COUNT_MAX) g.ids.forEach((id, i) => counts.set(id, { n: i + 1, of: g.ids.length }));
+  }
+  const countOf = (id: Id) => {
+    const c = counts.get(id);
+    return c ? { count: c.n, countOf: c.of } : {};
+  };
+  // Guess the picture: the drawing stops after about 60% of the lines (on the main drawing layer).
+  const gpLen = guessPictureOn(doc) && !a.colourOnly && pictureLayerId(doc) === layer.id ? picturePauseLen(doc) : 0;
+  const drawnCount = gpLen ? ids.filter((id) => drawDuration(doc.objects[id], a) > 0).length : 0;
+  const pauseAfter = drawnCount >= 2 ? Math.max(1, Math.round(drawnCount * PAUSE_AT)) : 0;
+  let drawnSoFar = 0;
+  let pause: number | undefined;
+  /** Adds the pause after the right line; call after each line's time is added. */
+  const maybePause = (dd: number) => {
+    if (!pauseAfter || dd <= 0) return;
+    drawnSoFar++;
+    if (drawnSoFar === pauseAfter) {
+      pause = t;
+      t += gpLen;
+    }
+  };
+  const shapeIds = shapesOn(doc) ? shapePlan(doc) : null;
+  const named = (id: Id) => shapeIds?.get(id);
+  const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
+  const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0) + (silly.get(id)?.len ?? 0);
+  const guessOf = (id: Id) => {
+    const sl = silly.get(id);
+    return { ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}), ...(sl ? { silly: sl.len, sillyColour: sl.colour } : {}) };
+  };
   if (a.sequence === 'shape-by-shape') {
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
       const dd = drawTime(id);
       const pk = fillDuration(doc.objects[id], a, bg) > 0 ? pickOf(id) : 0;
       const fd = fillTime(id, pk, dd > 0);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: t + dd, fillStart: t + dd + pk, fillEnd: t + dd + pk + fd, ...(pk > 0 ? guessOf(id) : {}) });
-      t += dd + pk + fd + gap;
+      // Shapes: wait after the line (or after the colour when it is not drawn) while the name shows.
+      const kind = named(id);
+      const sh = kind && (dd > 0 || fd > 0) ? SHAPE_HOLD : 0;
+      const shapeAfterDraw = dd > 0;
+      const d0 = t + dd + (shapeAfterDraw ? sh : 0);
+      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
+      t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
+      maybePause(dd);
     });
   } else {
     ids.forEach((id, i) => {
       if (!a.colourOnly && i) t += pauseBefore(ids[i - 1], id);
       const dd = drawTime(id);
       items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
-      if (!a.colourOnly) t += dd + gap;
+      if (!a.colourOnly) {
+        t += dd + gap;
+        const kind = dd > 0 ? named(id) : undefined;
+        if (kind) {
+          items[items.length - 1].shape = kind;
+          items[items.length - 1].shapeAt = t - gap;
+          t += SHAPE_HOLD;
+        }
+        maybePause(dd);
+      }
     });
     let prevFilled: Id | undefined;
     for (const it of items) {
@@ -335,16 +424,92 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       }
       const pk = fd > 0 ? pk0 : 0;
       if (pk > 0) Object.assign(it, guessOf(it.objectId));
+      if (fd > 0) Object.assign(it, countOf(it.objectId));
       it.pickStart = t;
       it.fillStart = t + pk;
       it.fillEnd = t + pk + fd;
-      if (fd > 0) t += pk + fd + gap;
+      if (fd > 0) t += pk + fd + gap + countPause(it.objectId);
+      // Colour-only layers: the shape is named when it is coloured.
+      const kind = fd > 0 && a.colourOnly ? named(it.objectId) : undefined;
+      if (kind) {
+        it.shape = kind;
+        it.shapeAt = it.fillEnd;
+        t += SHAPE_HOLD;
+      }
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total };
+  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;
+}
+
+const kindCache = new WeakMap<PathObject, ShapeKind | null>();
+/** The clear shape a part is (closed outline only), cached. */
+export function partShape(o: PathObject): ShapeKind | null {
+  let k = kindCache.get(o);
+  if (k === undefined) {
+    const r = objectRings(o)[0];
+    k = o.geometry.closed && r && r.pts.length > 2 ? shapeKind(r.pts) : null;
+    kindCache.set(o, k);
+  }
+  return k;
+}
+
+const planCache = new WeakMap<object, Map<Id, ShapeKind>>();
+/**
+ * Shapes: which parts are named, the first part of each shape. Drawn layers
+ * are looked at first (in drawing order), then colour-only layers. Tiny parts are skipped.
+ */
+export function shapePlan(doc: ProjectDocument): Map<Id, ShapeKind> {
+  const hit = planCache.get(doc.objects);
+  if (hit) return hit;
+  const out = new Map<Id, ShapeKind>();
+  const seen = new Set<ShapeKind>();
+  const min = Math.min(doc.canvas.width, doc.canvas.height) * 0.025;
+  const layers = doc.layerOrder.map((id) => doc.layers[id]).filter((l): l is Layer & { drawAnim: DrawAnimation } => hasDrawAnim(l) && layerShown(doc, l));
+  for (const l of [...layers.filter((l) => !l.drawAnim.colourOnly), ...layers.filter((l) => l.drawAnim.colourOnly)]) {
+    for (const id of drawOrder(doc, l)) {
+      const o = doc.objects[id];
+      if (!o || !o.visible) continue;
+      const b = worldBounds(o);
+      if (Math.min(b.maxX - b.minX, b.maxY - b.minY) < min) continue;
+      const k = partShape(o);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        out.set(id, k);
+      }
+    }
+  }
+  planCache.set(doc.objects, out);
+  return out;
+}
+
+/** The layer that stops for "guess the picture": the shown, drawn (not colour-only) layer with the most shapes. */
+export function pictureLayerId(doc: ProjectDocument): Id | null {
+  let best: Id | null = null;
+  let n = 0;
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || l.drawAnim.colourOnly || !layerShown(doc, l)) continue;
+    if (l.objectIds.length > n) {
+      n = l.objectIds.length;
+      best = id;
+    }
+  }
+  return best;
+}
+
+/** Guess the picture: when the first line starts and when the drawing stops to ask (null when off). */
+export function picturePause(doc: ProjectDocument): { drawFrom: number; at: number } | null {
+  if (!guessPictureOn(doc)) return null;
+  const id = pictureLayerId(doc);
+  const l = id ? doc.layers[id] : undefined;
+  if (!hasDrawAnim(l)) return null;
+  const s = scheduleOf(doc, l, new Set([l.id]));
+  if (s.pause === undefined) return null;
+  const drawn = s.items.filter((i) => i.drawEnd > i.drawStart);
+  return { drawFrom: drawn.length ? Math.min(...drawn.map((i) => i.drawStart)) : s.pause, at: s.pause };
 }
 
 /** End time of all draw animations in the document. */
@@ -861,6 +1026,28 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     const matrix = toSvgMatrix(fromTransform(o.transform));
     // Colour in. Shapes above this one that are not coloured yet are cut out of
     // its paint, so colour never spills onto another shape (like a colouring book).
+    // Wrong-colour fun: the silly paint before the real colour.
+    if (item.silly && item.sillyColour && fill <= 0) {
+      const from = item.pickStart + (item.guess ?? 0);
+      if (t >= from && t < from + item.silly) {
+        const ph = sillyPhase(t - from, item.fillEnd - item.fillStart);
+        const fillOnly: PathObject = { ...o, fill: { kind: 'solid', color: item.sillyColour }, stroke: { ...o.stroke, paint: { kind: 'none' } } };
+        // Parts above it that are not coloured yet are cut out, like the real colour.
+        const cut = occludersOf(o, t)
+          .map((u) => `<path d="${toSvgPathData(u.geometry)}" transform="${toSvgMatrix(fromTransform(u.transform))}" fill="#000" fill-rule="${u.fillRule}"/>`)
+          .join('');
+        const fb = worldBounds(o);
+        const whole = `<rect x="${(fb.minX - 10).toFixed(1)}" y="${(fb.minY - 10).toFixed(1)}" width="${(fb.maxX - fb.minX + 20).toFixed(1)}" height="${(fb.maxY - fb.minY + 20).toFixed(1)}" fill="#fff"/>`;
+        const sid = `silly-${esc(o.id)}`;
+        if (ph.phase === 'paint' && a.fillStyle === 'brush') {
+          const sc = scribbleFor(o);
+          parts.push(`<mask id="${sid}" maskUnits="userSpaceOnUse"><path d="${paintedPath(sc, ph.f)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>${cut}</mask><g mask="url(#${sid})">${objectMarkup(fillOnly)}</g>`);
+        } else if (ph.phase !== 'go') {
+          const op = ph.phase === 'paint' ? ph.f : ph.phase === 'wipe' ? 1 - ph.f : 1;
+          parts.push(`<mask id="${sid}" maskUnits="userSpaceOnUse">${whole}${cut}</mask><g mask="url(#${sid})">${objectMarkup({ ...fillOnly, opacity: o.opacity * op })}</g>`);
+        }
+      }
+    }
     if (fill > 0) {
       const fillOnly: PathObject = { ...o, stroke: { ...o.stroke, paint: { kind: 'none' } } };
       const occluders = occludersOf(o, t);
@@ -942,7 +1129,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       if (!pr.length || !nr.length) break;
       const from = pointAlong(pr[pr.length - 1], 1);
       const to = pointAlong(nr[0], 0);
-      const f = ease(clamp01((t - prev.drawEnd) / (next.drawStart - prev.drawEnd)));
+      // A long wait (like "guess the picture"): the pen rests, then moves at the end.
+      const moveFrom = next.drawStart - prev.drawEnd > 1.5 ? next.drawStart - 0.8 : prev.drawEnd;
+      const f = ease(clamp01((t - moveFrom) / (next.drawStart - moveFrom)));
       // A small lift in the middle of the move.
       const p = lerp(from, to, f);
       tool = penMarkup(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, toolSize);
@@ -964,7 +1153,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const curColor = cur ? fillColor(doc.objects[cur.objectId]).toLowerCase() : null;
         // Guessing game: the first part of the pick asks "what colour?" and tries a wrong colour.
         const g = cur?.guess ?? 0;
-        const pickFrom = cur ? cur.pickStart + g : 0;
+        const sl = cur?.silly ?? 0;
+        const sillyFrom = cur ? cur.pickStart + g : 0;
+        const pickFrom = sillyFrom + sl;
         const wrong = g && curColor ? wrongColour(pal.pos, curColor, colouring.indexOf(cur!), pal.r) : null;
         // Fun: the picked colour wiggles and splashes when the tool dips into it.
         let wiggle = 0;
@@ -996,6 +1187,13 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           if (wrong) game += wrongMarkup(wrong, u, k - wait - WRONG_LEN * WRONG_DIP, WRONG_LEN * (1 - WRONG_DIP) + 0.15);
           game += rightMarkup(pal.pos.get(curColor)!, u, t - rightDip, cur.fillStart - rightDip + 0.5);
         }
+        if (cur && sl) {
+          const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
+          if (t >= sillyFrom && (ph.phase === 'oops' || ph.phase === 'wipe') && t < pickFrom + 0.2) {
+            const k = t - sillyFrom - (sl - SILLY_OOPS - SILLY_WIPE);
+            game += wrongMarkup(centerOf(doc.objects[cur.objectId]), toolSize, k, SILLY_OOPS + SILLY_WIPE);
+          }
+        }
         // Learn colours: the new colour's name pops up while the tool holds it.
         const hold = cur?.hold ?? 0;
         const holdBase = cur ? cur.fillStart - pickFrom - hold : 0;
@@ -1004,6 +1202,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         // While the child guesses, the colour box must not show the answer.
         let shown = curColor;
         if (cur && g && t < dipTime(cur)) shown = wrong && t >= cur.pickStart + guessWait(doc) + WRONG_LEN * WRONG_DIP ? wrongKey(pal.pos, wrong) : null;
+        if (cur && sl && cur.sillyColour && t >= sillyFrom && t < pickFrom) shown = t - sillyFrom > SILLY_GO * 0.62 ? cur.sillyColour : null;
         paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(shown, wiggle)}${splash}</g>`;
         if (cur && t < cur.fillStart && cur.fillStart > cur.pickStart) {
           // Travel: previous brush position → palette well (dip) → start of this shape's brush path.
@@ -1016,7 +1215,33 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const prevPaint = prev ? fillColor(doc.objects[prev.objectId]) : null;
           let p: Vec2;
           let paint: string | null = prevPaint;
-          if (g && t < pickFrom) {
+          const sillyWell = sl && cur.sillyColour ? pal.pos.get(cur.sillyColour) : undefined;
+          const curEnd = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), 1) : centerOf(doc.objects[cur.objectId]);
+          if (sl && t >= sillyFrom && t < pickFrom && sillyWell) {
+            // Wrong-colour fun: dip into a silly colour, paint the part with it, "Oops!", wipe it away.
+            const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
+            const sDip = { x: sillyWell.x, y: sillyWell.y - pal.r * 0.2 };
+            const start = g ? { x: (wrong ?? hoverPoint(doc, pal.pos, pal.r)).x, y: (wrong ?? hoverPoint(doc, pal.pos, pal.r)).y - pal.r * 1.4 } : prevEnd;
+            if (ph.phase === 'go') {
+              if (ph.f < 0.55) p = lerp(start, sDip, ease(ph.f / 0.55));
+              else if (ph.f < 0.7) {
+                const q = (ph.f - 0.55) / 0.15;
+                p = { x: sDip.x, y: sDip.y + Math.sin(q * Math.PI) * pal.r * 0.5 };
+                if (q > 0.5) paint = cur.sillyColour!;
+              } else {
+                p = lerp(sDip, to, ease((ph.f - 0.7) / 0.3));
+                paint = cur.sillyColour!;
+              }
+            } else if (ph.phase === 'paint') {
+              p = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), ph.f) : centerOf(doc.objects[cur.objectId]);
+              paint = cur.sillyColour!;
+            } else {
+              // Shake "no, no!" above the part.
+              const shake = ph.phase === 'oops' ? Math.sin(ph.f * Math.PI * 6) * pal.r * 0.8 : 0;
+              p = { x: curEnd.x + shake, y: curEnd.y - pal.r * 1.2 };
+              paint = cur.sillyColour!;
+            }
+          } else if (g && t < sillyFrom) {
             // Thinking: the tool waits above the colour box, then tries a wrong colour and shakes "no".
             const wait = guessWait(doc);
             const k = t - cur.pickStart;
@@ -1041,11 +1266,12 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               }
             }
           } else {
-            const from = g ? (() => {
+            const from = sl ? { x: curEnd.x, y: curEnd.y - pal.r * 1.2 } : g ? (() => {
               const w = wrong ?? hoverPoint(doc, pal.pos, pal.r);
               return { x: w.x, y: w.y - pal.r * 1.4 };
             })() : prevEnd;
             if (g && wrong) paint = wrongKey(pal.pos, wrong);
+            if (sl) paint = cur.sillyColour ?? paint;
             // A held colour: time stops at the end of the dip while the name shows.
             let u2 = t - pickFrom;
             let held = -1;
@@ -1080,7 +1306,39 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       }
     }
   }
-  return { body: parts.join('') + glitterPops, tool: paletteMarkup + tool };
+  // Shapes: the part glows and its name pops up.
+  let shapeFx = '';
+  for (const i of items) {
+    if (!i.shape || i.shapeAt === undefined) continue;
+    const k = t - i.shapeAt;
+    if (k < 0 || k > SHAPE_HOLD + 0.3) continue;
+    const o = doc.objects[i.objectId];
+    const m = fromTransform(o.transform);
+    const w = ((toolSize * 0.2) / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(2);
+    const mx = toSvgMatrix(m);
+    if (k < SHAPE_HOLD) shapeFx += glowMarkup(objectRings(o).map((r) => `<path d="${r.d}" transform="${mx}" stroke-width="${w}"/>`).join(''), k);
+    const b = worldBounds(o);
+    shapeFx += shapeLabelMarkup(doc, { x: (b.minX + b.maxX) / 2, y: b.minY - toolSize * 0.6 }, toolSize, k, SHAPE_HOLD + 0.3, i.shape);
+  }
+  // Counting: numbers pop on shapes as they are coloured, and stay until their colour is done.
+  let badges = '';
+  const counted = items.filter((i) => i.count);
+  if (counted.length) {
+    const lastOf = new Map<string, number>();
+    const key = (i: DrawItem) => fillColor(doc.objects[i.objectId]).toLowerCase();
+    for (const i of counted) {
+      const k = [...lastOf.keys()].find((c) => sameColour(c, key(i), 28)) ?? key(i);
+      lastOf.set(k, Math.max(lastOf.get(k) ?? 0, i.fillEnd));
+    }
+    for (const i of counted) {
+      if (t < i.fillEnd) continue;
+      const o = doc.objects[i.objectId];
+      const end = [...lastOf].find(([c]) => sameColour(c, key(i), 28))?.[1] ?? i.fillEnd;
+      const b = worldBounds(o);
+      badges += badgeMarkup(centerOf(o), toolSize, i.count!, fillColor(o), t - i.fillEnd, end - i.fillEnd + COUNT_STAY, Math.min(b.maxX - b.minX, b.maxY - b.minY));
+    }
+  }
+  return { body: parts.join('') + glitterPops, tool: paletteMarkup + badges + shapeFx + tool };
 }
 
 /** A wrong colour to try in the guessing game: another well of the colour box (always the same for a step). */

@@ -106,6 +106,26 @@ function FinishText({ value }: { value: string }) {
   );
 }
 
+/** The answer for "guess the picture": saved when you leave the box or press Enter. */
+function PictureName({ value, placeholder }: { value: string; placeholder: string }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const save = () => text !== value && cmd.setTheme({ pictureName: text.slice(0, 40) });
+  return (
+    <input
+      type="text"
+      className="theme-text"
+      data-testid="picture-name"
+      value={text}
+      maxLength={40}
+      placeholder={placeholder}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && save()}
+    />
+  );
+}
+
 export function ThemeDialog() {
   const doc = useDocument((s) => s.doc);
   const theme = themeOf(doc);
@@ -183,7 +203,7 @@ export function ThemeDialog() {
         <label className="check" data-testid="game-guess">
           <input type="checkbox" checked={!!theme.guess} onChange={(e) => cmd.setTheme({ guess: e.target.checked })} /> Guess the colour: before each new colour it asks &quot;What colour?&quot;, counts down, picks a wrong colour (Oops!), then the right one (Yes!)
         </label>
-        {theme.guess && (
+        {(theme.guess || theme.guessPicture) && (
           <div className="theme-row">
             <span className="muted small">Time to think</span>
             <Choice testid="game-wait" items={WAITS} value={String(theme.guessWait ?? 3)} onPick={(w) => cmd.setTheme({ guessWait: Number(w) })} />
@@ -192,7 +212,25 @@ export function ThemeDialog() {
         <label className="check" data-testid="game-learn">
           <input type="checkbox" checked={!!theme.learn} onChange={(e) => cmd.setTheme({ learn: e.target.checked })} /> Learn colours: each new colour&apos;s name pops up big (with a ding), and at the end all colours show again with their names
         </label>
-        {(theme.guess || theme.learn) && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get lines like &quot;What colour is this?&quot; or &quot;This is red!&quot;. Colour names use the Story language.</p>}
+        <label className="check" data-testid="game-count">
+          <input type="checkbox" checked={!!theme.count} onChange={(e) => cmd.setTheme({ count: e.target.checked })} /> Counting: parts of the same colour get numbers 1, 2, 3… as they are coloured, and a &quot;Let&apos;s count!&quot; card at the end
+        </label>
+        <label className="check" data-testid="game-picture">
+          <input type="checkbox" checked={!!theme.guessPicture} onChange={(e) => cmd.setTheme({ guessPicture: e.target.checked })} /> Guess the picture: the drawing stops part way, asks &quot;Can you guess?&quot;, counts down, then shows the answer
+        </label>
+        {theme.guessPicture && (
+          <div className="theme-row">
+            <span className="muted small">Answer</span>
+            <PictureName value={theme.pictureName ?? ''} placeholder={/^untitled/i.test(doc.name) ? 'for example: house' : doc.name} />
+          </div>
+        )}
+        <label className="check" data-testid="game-shapes">
+          <input type="checkbox" checked={!!theme.shapes} onChange={(e) => cmd.setTheme({ shapes: e.target.checked })} /> Shapes: each new circle, square, triangle, star… glows and its name pops up, and a &quot;Shapes we drew!&quot; card at the end
+        </label>
+        <label className="check" data-testid="game-silly">
+          <input type="checkbox" checked={!!theme.silly} onChange={(e) => cmd.setTheme({ silly: e.target.checked })} /> Wrong-colour fun: a few big parts get a silly colour first, then &quot;Oops!&quot;, the paint is wiped away and the right colour goes on
+        </label>
+        {(theme.guess || theme.learn || theme.count || theme.guessPicture || theme.shapes || theme.silly) && <p className="muted small">Tip: in the Story panel, press Fill fun lines again to get lines like &quot;What colour is this?&quot; or &quot;This is red!&quot;. Colour names use the Story language.</p>}
       </Section>
       {animLayers.length === 0 && <p className="muted small">Tip: the colour box and hand show when your picture has a draw &amp; colour animation (Steps tool or Trace).</p>}
     </Dialog>

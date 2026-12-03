@@ -6,8 +6,12 @@
  * Everything is worked out from the time, so play, scrub and video export match.
  */
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
-import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, type DrawItem } from '../animation/drawAnim';
+import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, picturePause, sameColour, type DrawItem } from '../animation/drawAnim';
+import { pictureGameMarkup, pictureWait } from './picture';
+import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
+import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
+import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
 import { learnOn, recapLen, recapMarkup, RECAP_PER } from './learn';
 import { colorOfPaint } from '@/stores/toolStore';
 import { layerShown } from '../document/groups';
@@ -38,17 +42,92 @@ export function finishStart(doc: ProjectDocument): number | null {
   if (!themeOf(doc).finishFx) return null;
   const total = drawAnimTotal(doc);
   if (total <= 0) return null;
-  // After the "we learned colours" recap, when there is one.
-  const r = recapOf(doc);
-  return total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0);
+  // After the "we learned colours" and "let's count" cards, when there are some.
+  return total + FINISH_DELAY + cardsLen(doc);
 }
 
-/** When the end show (and the colours recap) is over (0 when there is none). */
+/** Seconds of end cards (learned colours, then counting). */
+function cardsLen(doc: ProjectDocument): number {
+  const r = recapOf(doc);
+  const c = countRecapOf(doc);
+  const sr = shapeRecapOf(doc);
+  return (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0) + (sr ? shapeRecapLen(sr.kinds.length) : 0);
+}
+
+/** Wrong-colour fun: when each "Oops!" and wipe happens. */
+export function sillyTimes(doc: ProjectDocument): { oops: number; wipe: number }[] {
+  if (!sillyOn(doc)) return [];
+  const out: { oops: number; wipe: number }[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) {
+      if (!it.silly) continue;
+      const end = it.pickStart + (it.guess ?? 0) + it.silly;
+      out.push({ oops: end - SILLY_OOPS - SILLY_WIPE, wipe: end - SILLY_WIPE });
+    }
+  }
+  return out.sort((a, b) => a.oops - b.oops);
+}
+
+/** Shapes: the named shapes in the order they show, with when. */
+export function namedShapes(doc: ProjectDocument): { kind: ShapeKind; at: number }[] {
+  if (!shapesOn(doc)) return [];
+  const out: { kind: ShapeKind; at: number }[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) if (it.shape && it.shapeAt !== undefined) out.push({ kind: it.shape, at: it.shapeAt });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+
+/** Shapes: when the "Shapes we drew!" card starts (after the colour and count cards). */
+export function shapeRecapOf(doc: ProjectDocument): { start: number; kinds: ShapeKind[] } | null {
+  const ns = namedShapes(doc);
+  const total = drawAnimTotal(doc);
+  if (!ns.length || total <= 0) return null;
+  const r = recapOf(doc);
+  const c = countRecapOf(doc);
+  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0), kinds: ns.map((n) => n.kind) };
+}
+
+/** When the end show and the end cards are over (0 when there are none). */
 export const finishEnd = (doc: ProjectDocument) => {
   const s = finishStart(doc);
-  const r = recapOf(doc);
-  return Math.max(s === null ? 0 : s + FINISH_LEN, r ? r.start + recapLen(r.colours.length) : 0);
+  const total = drawAnimTotal(doc);
+  const cards = cardsLen(doc);
+  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0);
 };
+
+/** Counting: each counted colour with how many shapes, in the order they are first coloured. */
+export function countGroups(doc: ProjectDocument): { colour: string; n: number; at: number[] }[] {
+  if (!countOn(doc)) return [];
+  const out: { colour: string; n: number; at: number[]; first: number }[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) {
+      const o = doc.objects[it.objectId];
+      if (!it.count || !o) continue;
+      const c = colorOfPaint(o.fill, '#888888').toLowerCase();
+      let g = out.find((x) => sameColour(x.colour, c, 28));
+      if (!g) out.push((g = { colour: c, n: it.countOf!, at: [], first: it.fillEnd }));
+      g.at.push(it.fillEnd);
+      g.first = Math.min(g.first, it.fillEnd);
+    }
+  }
+  return out.sort((a, b) => a.first - b.first).map(({ colour, n, at }) => ({ colour, n, at: at.sort((x, y) => x - y) }));
+}
+
+/** Counting: when the "let's count" card starts (after the learned colours card). */
+export function countRecapOf(doc: ProjectDocument): { start: number; groups: { colour: string; n: number }[] } | null {
+  const gs = countGroups(doc);
+  const total = drawAnimTotal(doc);
+  if (!gs.length || total <= 0) return null;
+  const r = recapOf(doc);
+  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0), groups: gs };
+}
 
 /** Moment the brush dips into a colour, as a fraction of the pick time (matches drawAnim). */
 export const DIP_AT = 0.52;
@@ -67,13 +146,13 @@ export function pickTimes(doc: ProjectDocument): number[] {
 
 /** When the tool dips into the right colour (after the guessing game's part, if any). */
 export const dipTime = (it: DrawItem) => {
-  const from = it.pickStart + (it.guess ?? 0);
+  const from = it.pickStart + (it.guess ?? 0) + (it.silly ?? 0);
   return from + (it.fillStart - from - (it.hold ?? 0)) * DIP_AT;
 };
 
 /** Learn colours: when the tool starts holding up a new colour (its name shows then). */
 export const holdTime = (it: DrawItem) => {
-  const from = it.pickStart + (it.guess ?? 0);
+  const from = it.pickStart + (it.guess ?? 0) + (it.silly ?? 0);
   return from + (it.fillStart - from - (it.hold ?? 0)) * 0.6;
 };
 
@@ -158,7 +237,14 @@ export function finishScale(doc: ProjectDocument, t: number): number {
 /** Confetti, popping stars and the big text, drawn over everything at time t. */
 export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
-  return (r ? recapMarkup(doc, r.colours, t - r.start) : '') + finishShowMarkup(doc, t);
+  const c = countRecapOf(doc);
+  const gp = picturePause(doc);
+  return (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
+}
+
+function shapeCard(doc: ProjectDocument, t: number): string {
+  const sr = shapeRecapOf(doc);
+  return sr ? shapeRecapMarkup(doc, sr.kinds, t - sr.start) : '';
 }
 
 function finishShowMarkup(doc: ProjectDocument, t: number): string {
@@ -247,6 +333,18 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   learnedColours(doc).forEach((c, i) => out.push(clip(`learn-ding-${i}`, 'sfx:ding', c.at, 1.5, 0.45)));
   const r = recapOf(doc);
   r?.colours.forEach((_, i) => out.push(clip(`learn-pop-${i}`, 'sfx:pop', r.start + 0.4 + i * RECAP_PER, 0.25, 0.6)));
+  countGroups(doc).forEach((g, gi) => g.at.forEach((t, i) => out.push(clip(`count-${gi}-${i}`, 'sfx:pop', t, 0.25, 0.6))));
+  const gp = picturePause(doc);
+  if (gp) {
+    for (let i = 0; i < pictureWait(doc); i++) out.push(clip(`picture-tick-${i}`, 'sfx:tick', gp.at + i, 0.2, 0.5));
+    out.push(clip('picture-tada', 'sfx:tada', gp.at + pictureWait(doc), 1.8, 0.6));
+  }
+  sillyTimes(doc).forEach((x, i) => out.push(clip(`silly-oops-${i}`, 'sfx:wrong', x.oops, 0.7, 0.55), clip(`silly-wipe-${i}`, 'sfx:whoosh', x.wipe, 0.8, 0.45)));
+  namedShapes(doc).forEach((n, i) => out.push(clip(`shape-ding-${i}`, 'sfx:ding', n.at, 1.5, 0.45)));
+  const sr = shapeRecapOf(doc);
+  sr?.kinds.forEach((_, i) => out.push(clip(`shape-card-${i}`, 'sfx:pop', sr.start + 0.4 + i * SHAPE_RECAP_PER, 0.25, 0.6)));
+  const cr = countRecapOf(doc);
+  cr?.groups.forEach((_, i) => out.push(clip(`count-card-${i}`, 'sfx:ding', cr.start + 0.4 + i * COUNT_RECAP_PER, 1.5, 0.4)));
   const s = finishStart(doc);
   if (s !== null) out.push(clip('fun-tada', 'sfx:tada', s, 1.8, 0.6), clip('fun-clap', 'sfx:clap', s + 0.5, 2.4, 0.6));
   return out;
