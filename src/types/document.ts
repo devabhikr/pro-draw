@@ -295,6 +295,18 @@ export interface AudioSettings {
   duck: boolean;
 }
 
+/** Look of the video: what the picture is drawn on, the frame, the colour box and the colouring tool. */
+export interface VideoTheme {
+  /** none: the page colour; the others draw a board behind the picture. */
+  board: 'none' | 'paper' | 'notebook' | 'chalkboard' | 'easel';
+  frame: 'none' | 'wood' | 'crayon' | 'stars';
+  /** What the colours are picked from (shown when a layer has "colour box" on). */
+  colourBox: 'dishes' | 'palette' | 'crayons' | 'pencils';
+  boxPlace: 'bottom' | 'left' | 'right';
+  /** What colours the shapes in. */
+  brush: 'brush' | 'crayon' | 'pencil' | 'marker';
+}
+
 export interface ProjectDocument {
   format: 'prodraw';
   version: 1;
@@ -310,4 +322,6 @@ export interface ProjectDocument {
   timeline: TimelineSettings;
   /** Music, voice and sound effects (older projects have none). */
   audio?: AudioSettings;
+  /** Video look (older projects have none: plain page, paint dishes at the bottom, brush). */
+  theme?: VideoTheme;
 }

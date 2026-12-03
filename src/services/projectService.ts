@@ -1,6 +1,7 @@
 /** Project creation, serialization, validation and entity factories. */
 import type { Layer, LayerType, Paint, PathGeometry, PathObject, ProjectDocument, StrokeStyle, Transform } from '@/types/document';
 import { uid } from '@/utils/id';
+import { DEFAULT_THEME } from '@/engine/theme/theme';
 import { geometryBounds, translateGeometry } from '@/engine/paths/pathOps';
 
 export const DEFAULT_CANVAS = { width: 1920, height: 1080, background: '#ffffff', transparent: false };
@@ -105,9 +106,11 @@ export function validateProject(data: unknown): ProjectDocument {
   }
   // Sound: keep only clips that look whole.
   const audio = d.audio && Array.isArray(d.audio.clips) ? { duck: d.audio.duck !== false, clips: d.audio.clips.filter((c) => c && typeof c.src === 'string' && c.length > 0 && c.duration > 0) } : undefined;
+  const theme = d.theme && typeof d.theme === 'object' ? { ...DEFAULT_THEME, ...d.theme } : undefined;
   return {
     ...(d as ProjectDocument),
     audio,
+    theme,
     layers,
     timeline: d.timeline ?? { duration: 10, fps: 30, tracks: [] },
   };

@@ -11,7 +11,8 @@ import { getSurface } from '@/engine/raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
-import { gradientMarkup, objectMarkup, paintRef, paintServerId } from '@/engine/rendering/paint';
+import { gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/rendering/paint';
+import { inkColour, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
 
@@ -44,9 +45,12 @@ function GradientDef({ paint, id }: { paint: Paint; id: string }) {
 
 export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
   const o = useDocument((s) => s.doc.objects[id]);
+  const theme = useDocument((s) => s.doc.theme);
   if (!o || !o.visible) return null;
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
+  // On a chalkboard, dark lines show in chalk.
+  if (o.stroke.paint.kind === 'solid') stroke.value = inkColour({ theme }, stroke.value);
   const hasGradient = o.fill.kind === 'linear' || o.fill.kind === 'radial' || o.stroke.paint.kind === 'linear' || o.stroke.paint.kind === 'radial';
   const served = (p: Paint) => p.kind === 'pattern' || p.kind === 'texture' || p.kind === 'image';
   const box = o.fill.kind === 'image' || o.stroke.paint.kind === 'image' ? geometryBounds(o.geometry) : undefined;
@@ -167,7 +171,7 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
       preserveAspectRatio="none"
       overflow="visible"
       style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
-      dangerouslySetInnerHTML={{ __html: drawLayerMarkup(doc, layer, time, objectMarkup, false) }}
+      dangerouslySetInnerHTML={{ __html: drawLayerMarkup(doc, layer, time, markupFor(doc), false) }}
     />
   );
 }
@@ -178,7 +182,7 @@ function DrawToolsOverlay({ width, height }: { width: number; height: number }) 
   const time = useAnimation((s) => s.time);
   const animating = useAnimation((s) => s.playing || s.time > 0);
   if (!animating) return null;
-  const markup = drawToolsMarkup(doc, time, objectMarkup, (l) => layerShown(doc, l));
+  const markup = drawToolsMarkup(doc, time, markupFor(doc), (l) => layerShown(doc, l));
   if (!markup) return null;
   return <svg className="layer-svg" data-draw-tools="" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" overflow="visible" style={{ pointerEvents: 'none' }} dangerouslySetInnerHTML={{ __html: markup }} />;
 }
@@ -207,15 +211,35 @@ const LayerView = memo(function LayerView({ id, width, height }: { id: string; w
   );
 });
 
+/** Video theme: the board behind the picture, or the frame over its edges. */
+const ThemeView = memo(function ThemeView({ part }: { part: 'back' | 'front' }) {
+  const theme = useDocument((s) => s.doc.theme);
+  const canvas = useDocument((s) => s.doc.canvas);
+  const markup = theme ? (part === 'back' ? themeBackMarkup({ theme, canvas }) : themeFrontMarkup({ theme, canvas })) : '';
+  if (!markup) return null;
+  return (
+    <svg
+      className="layer-svg"
+      data-theme-part={part}
+      viewBox={`0 0 ${canvas.width} ${canvas.height}`}
+      preserveAspectRatio="none"
+      style={{ pointerEvents: 'none', overflow: 'hidden' }}
+      dangerouslySetInnerHTML={{ __html: markup }}
+    />
+  );
+});
+
 export function SceneView() {
   const order = useDocument((s) => s.doc.layerOrder);
   const width = useDocument((s) => s.doc.canvas.width);
   const height = useDocument((s) => s.doc.canvas.height);
   return (
     <>
+      <ThemeView part="back" />
       {order.map((id) => (
         <LayerView key={id} id={id} width={width} height={height} />
       ))}
+      <ThemeView part="front" />
       <DrawToolsOverlay width={width} height={height} />
     </>
   );

@@ -8,6 +8,7 @@ import type { ProjectDocument } from '@/types/document';
 import { documentToSvg } from './paint';
 import { peekSurface } from '../raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '../animation/reveal';
+import { boardColour, themeSvg } from '../theme/theme';
 
 export interface CompositeOptions {
   scale?: number;
@@ -60,23 +61,36 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  if (!opts.transparent && !doc.canvas.transparent) {
-    ctx.fillStyle = doc.canvas.background;
+  const board = boardColour(doc);
+  if (!opts.transparent && (board || !doc.canvas.transparent)) {
+    ctx.fillStyle = board ?? doc.canvas.background;
     ctx.fillRect(0, 0, W, H);
   }
+  // Video theme: the board behind the picture, the frame on top (under the pens and hands).
+  const themed = !opts.transparent && !opts.exclude;
+  const back = themed ? themeSvg(doc, 'back', W, H) : '';
+  if (back) ctx.drawImage(await svgImage(back), 0, 0, W, H);
+  let front = themed ? themeSvg(doc, 'front', W, H) : '';
+
+  const drawn = doc.layerOrder.filter((lid) => {
+    const l = doc.layers[lid];
+    return l && !l.guide && layerShown(doc, l) && !opts.exclude?.has(lid);
+  });
+  const lastVector = [...drawn].reverse().find((lid) => doc.layers[lid].type === 'vector');
 
   // Batch consecutive vector layers into one SVG render.
   let batch: string[] = [];
   const flush = async () => {
     if (!batch.length) return;
-    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time });
+    const withFront = !!front && batch.includes(lastVector!);
+    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time, themeBack: false, themeFront: withFront });
+    if (withFront) front = '';
     batch = [];
     ctx.drawImage(await svgImage(svg, !opts.noCache), 0, 0, W, H);
   };
 
-  for (const lid of doc.layerOrder) {
+  for (const lid of drawn) {
     const l = doc.layers[lid];
-    if (!l || l.guide || !layerShown(doc, l) || opts.exclude?.has(lid)) continue;
     if (l.type === 'vector') {
       batch.push(lid);
       continue;
@@ -99,5 +113,6 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
     ctx.restore();
   }
   await flush();
+  if (front) ctx.drawImage(await svgImage(front), 0, 0, W, H);
   return canvas;
 }

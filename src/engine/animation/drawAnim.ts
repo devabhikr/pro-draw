@@ -17,6 +17,7 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
+import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
   order: [],
@@ -188,7 +189,7 @@ export function drawDuration(o: PathObject, a: DrawAnimation): number {
 }
 
 /** Colour the video shows behind the picture (white when the canvas is transparent). */
-export const backgroundColour = (doc: ProjectDocument) => (doc.canvas.transparent ? '#ffffff' : doc.canvas.background);
+export const backgroundColour = (doc: ProjectDocument) => boardColour(doc) ?? (doc.canvas.transparent ? '#ffffff' : doc.canvas.background);
 
 const hexRgb = (c: string): [number, number, number] | null => {
   let h = c.trim().replace(/^#/, '');
@@ -379,8 +380,17 @@ export function penMarkup(a: Pick<DrawAnimation, 'pen' | 'hand'>, p: Vec2, size:
   return placed(p, -25, (size / 100) * 1.7, body + HAND);
 }
 
-/** The paint brush at the painting point, in the layer's style. */
-export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: number, paint: string | null, tipWidth?: number): string {
+/** What colours the shapes in (from the video theme). */
+export type ColourTool = 'brush' | 'crayon' | 'pencil' | 'marker';
+
+/** The paint brush (or crayon, pencil, marker) at the painting point, in the layer's style. */
+export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: number, paint: string | null, tipWidth?: number, style: ColourTool = 'brush'): string {
+  if (style !== 'brush') {
+    const c = paint ?? '#c9c9c9';
+    const body = style === 'crayon' ? CRAYON_BODY(c) : style === 'pencil' ? COLOUR_PENCIL_BODY(c) : COLOUR_MARKER_BODY(c);
+    if (!a.hand) return placed(p, -40, (size / 100) * (style === 'crayon' ? 1.2 : 1), body);
+    return placed(p, -25, (size / 100) * 1.7, `<g transform="scale(${style === 'crayon' ? 1.5 : 1.3})">${body}</g>` + HAND);
+  }
   if (!a.hand) return BRUSH(p, size, paint);
   const s = (size / 100) * 1.7;
   // The bristles are as wide as the paint they leave, so colour shows only where the brush has been.
@@ -720,28 +730,11 @@ function paletteFor(doc: ProjectDocument, items: DrawItem[]): PaletteLayout {
       alias.set(c, c);
     }
   }
-  const { width: W, height: H } = doc.canvas;
-  const n = Math.max(1, colors.length);
-  const r = Math.max(10, Math.min(W / (n * 3.2), H / 22, 34));
-  const gapX = r * 2.6;
-  const trayW = n * gapX + r * 0.8;
-  const trayH = r * 3;
-  const x0 = (W - trayW) / 2;
-  const y0 = H - trayH - r * 0.6;
+  const box = colourBoxFor(doc, colors);
   const pos = new Map<string, Vec2>();
-  colors.forEach((c, i) => pos.set(c, { x: x0 + r * 0.4 + gapX * (i + 0.5), y: y0 + trayH / 2 }));
-  for (const [c, to] of alias) pos.set(c, pos.get(to)!);
-  const markup = (active: string | null) =>
-    `<g class="palette" pointer-events="none"><rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${trayW.toFixed(1)}" height="${trayH.toFixed(1)}" rx="${(r * 0.9).toFixed(1)}" fill="#ffffff" stroke="#d6d8e0" stroke-width="${(r * 0.12).toFixed(2)}"/>` +
-    colors
-      .map((c) => {
-        const p = pos.get(c)!;
-        const on = !!active && alias.get(active) === c;
-        return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(on ? r * 1.12 : r).toFixed(1)}" fill="${c}" stroke="${on ? '#1d1d24' : '#00000026'}" stroke-width="${(r * (on ? 0.14 : 0.08)).toFixed(2)}"/>`;
-      })
-      .join('') +
-    '</g>';
-  return { colors, pos, r, markup };
+  for (const [c, to] of alias) pos.set(c, box.pos.get(to)!);
+  const markup = (active: string | null) => box.markup(active ? (alias.get(active) ?? null) : null);
+  return { colors, pos, r: box.r, markup };
 }
 
 const lerp = (a: Vec2, b: Vec2, f: number) => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
@@ -807,6 +800,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     return out;
   };
   const toolSize = Math.max(40, doc.canvas.width / 22);
+  const colourTool = themeOf(doc).brush;
   for (const id of layer.objectIds) {
     const o = doc.objects[id];
     const item = byId.get(id);
@@ -838,7 +832,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         // sub-path, so the fill strokes showed colour far ahead of the brush.)
         const stroke = `<path d="${paintedPath(sc, fill)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
         parts.push(masked(objectMarkup(fillOnly), stroke, 'paint'));
-        tool = brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width);
+        tool = brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width, colourTool);
       } else {
         const b = geometryBounds(o.geometry);
         const pad = 2;
@@ -850,7 +844,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       }
     }
     // The outline: fully drawn, or partially along its length while drawing.
-    const lineColor = ownStroke ? null : a.lineColor;
+    const lineColor = ownStroke ? null : inkColour(doc, a.lineColor);
     // Synthetic lines keep a constant width however the shape is scaled.
     const m = fromTransform(o.transform);
     const lw = (a.lineWidth / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(3);
@@ -867,7 +861,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     const total = rings.reduce((n, r) => n + r.length, 0) || 1;
     let remaining = draw * total;
     const strokeAttrs = ownStroke
-      ? `stroke="${o.stroke.paint.kind === 'solid' ? o.stroke.paint.color : '#000'}" stroke-width="${o.stroke.width}" stroke-linecap="round" stroke-linejoin="${o.stroke.join}"`
+      ? `stroke="${o.stroke.paint.kind === 'solid' ? inkColour(doc, o.stroke.paint.color) : '#000'}" stroke-width="${o.stroke.width}" stroke-linecap="round" stroke-linejoin="${o.stroke.join}"`
       : `stroke="${lineColor}" stroke-width="${lw}" stroke-linecap="round" stroke-linejoin="round"`;
     for (const r of rings) {
       if (remaining <= 0) break;
@@ -898,7 +892,8 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     }
   }
 
-  // Palette and the brush going to pick each colour.
+  // Palette and the brush going to pick each colour (drawn with the tools, above the frame).
+  let paletteMarkup = '';
   if (a.palette) {
     const colouring = items.filter((i) => i.fillEnd > i.fillStart).sort((x, y) => x.pickStart - y.pickStart);
     if (colouring.length) {
@@ -909,7 +904,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const pal = paletteFor(doc, items);
         const cur = colouring.find((i) => t >= i.pickStart && t < i.fillEnd);
         const curColor = cur ? fillColor(doc.objects[cur.objectId]).toLowerCase() : null;
-        parts.push(`<g opacity="${appear.toFixed(3)}">${pal.markup(curColor)}</g>`);
+        paletteMarkup = `<g opacity="${appear.toFixed(3)}">${pal.markup(curColor)}</g>`;
         if (cur && t < cur.fillStart && cur.fillStart > cur.pickStart) {
           // Travel: previous brush position → palette well (dip) → start of this shape's brush path.
           const idx = colouring.indexOf(cur);
@@ -931,12 +926,12 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
             p = lerp(dipAt, to, ease((f - 0.6) / 0.4));
             paint = curColor;
           }
-          tool = brushMarkup(a, p, toolSize, paint);
+          tool = brushMarkup(a, p, toolSize, paint, undefined, colourTool);
         }
       }
     }
   }
-  return { body: parts.join(''), tool };
+  return { body: parts.join(''), tool: paletteMarkup + tool };
 }
 
 function centerOf(o: PathObject): Vec2 {
