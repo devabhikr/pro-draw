@@ -329,6 +329,17 @@ export interface VideoTheme {
   shapes?: boolean;
   /** Wrong-colour fun: a few big parts are coloured a silly colour first, then "Oops!", wiped and coloured right. */
   silly?: boolean;
+  /** Real brush (p5.brush): hand-made looking lines and colours in the animation and video. Off unless switched on. */
+  realBrush?: RealBrushSettings;
+}
+
+/** Real brush look for the draw & colour animation (a separate option; the normal pen and brush stay the default). */
+export interface RealBrushSettings {
+  on: boolean;
+  /** What draws the lines ('off': the normal pen line). */
+  lines: 'off' | 'pencil' | 'charcoal' | 'marker' | 'pen';
+  /** How shapes are coloured ('off': the normal flat colour). */
+  colours: 'off' | 'watercolour' | 'pencil';
 }
 
 /** The story said in one step (one shape being drawn or coloured). */

@@ -25,6 +25,7 @@ import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } fro
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
+import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
@@ -961,7 +962,7 @@ const ease = (f: number) => (f < 0.5 ? 2 * f * f : 1 - (-2 * f + 2) ** 2 / 2);
 type ObjectMarkup = (o: PathObject, extra?: string) => string;
 
 /** Last frame per layer, so the shapes and the pen/brush on top share one computation. */
-const frameCache = new WeakMap<Layer, { doc: ProjectDocument; t: number; body: string; tool: string }>();
+const frameCache = new WeakMap<Layer, { doc: ProjectDocument; t: number; art: number; body: string; tool: string }>();
 
 /**
  * Markup of a draw & colour layer at time t. `withTool` false leaves out the
@@ -984,8 +985,8 @@ export function drawToolsMarkup(doc: ProjectDocument, t: number, objectMarkup: O
 
 function layerFrame(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, t: number, objectMarkup: ObjectMarkup): { body: string; tool: string } {
   const hit = frameCache.get(layer);
-  if (hit && hit.doc === doc && hit.t === t) return hit;
-  const res = { doc, t, ...layerFrameUncached(doc, layer, t, objectMarkup) };
+  if (hit && hit.doc === doc && hit.t === t && hit.art === artVersion()) return hit;
+  const res = { doc, t, art: artVersion(), ...layerFrameUncached(doc, layer, t, objectMarkup) };
   frameCache.set(layer, res);
   return res;
 }
@@ -1050,6 +1051,10 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     }
     if (fill > 0) {
       const fillOnly: PathObject = { ...o, stroke: { ...o.stroke, paint: { kind: 'none' } } };
+      // Real brush: the painted colour picture of this shape, when it is ready.
+      const ck = colourKey(doc, o);
+      const fillBody = (opacity = o.opacity, extra = '') =>
+        (ck && artImage(ck, `${opacity < 1 ? ` opacity="${opacity.toFixed(3)}"` : ''}${extra ? ` ${extra}` : ''}`)) || objectMarkup(opacity === o.opacity ? fillOnly : { ...fillOnly, opacity }, extra || undefined);
       const occluders = occludersOf(o, t);
       const cut = occluders.map((u) => `<path d="${toSvgPathData(u.geometry)}" transform="${toSvgMatrix(fromTransform(u.transform))}" fill="#000" fill-rule="${u.fillRule}"/>`).join('');
       const fb = worldBounds(o);
@@ -1061,7 +1066,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         return `<g mask="url(#${mid})">${body}</g>`;
       };
       if (fill >= 1) {
-        parts.push(masked(objectMarkup(fillOnly), '', 'cut'));
+        parts.push(masked(fillBody(), '', 'cut'));
         // Glitter shapes twinkle, shine once and pop stars.
         if (glitter && isGlitter(o)) {
           const fx = glitterFx(o, item.fillEnd, t);
@@ -1069,14 +1074,14 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           glitterPops += fx.outside;
         }
       }
-      else if (a.fillStyle === 'fade') parts.push(masked(objectMarkup({ ...fillOnly, opacity: o.opacity * fill }), '', 'cut'));
+      else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleFor(o);
         // Only the part of the brush path already travelled, ending exactly at the brush tip.
         // (A dash on the whole path went wrong: browsers restart the dash at each
         // sub-path, so the fill strokes showed colour far ahead of the brush.)
         const stroke = `<path d="${paintedPath(sc, fill)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
-        parts.push(masked(objectMarkup(fillOnly), stroke, 'paint'));
+        parts.push(masked(fillBody(), stroke, 'paint'));
         tool = brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width, colourTool);
       } else {
         const b = geometryBounds(o.geometry);
@@ -1084,7 +1089,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const cid = `wipe-${esc(o.id)}`;
         parts.push(
           `<clipPath id="${cid}" clipPathUnits="userSpaceOnUse"><rect x="${(b.minX - pad).toFixed(2)}" y="${(b.minY - pad).toFixed(2)}" width="${((b.maxX - b.minX + 2 * pad) * fill).toFixed(2)}" height="${(b.maxY - b.minY + 2 * pad).toFixed(2)}"/></clipPath>`,
-          masked(objectMarkup(fillOnly, `clip-path="url(#${cid})"`), '', 'cut'),
+          masked(fillBody(o.opacity, `clip-path="url(#${cid})"`), '', 'cut'),
         );
       }
     }
@@ -1095,6 +1100,31 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     const lw = (a.lineWidth / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(3);
     const keep = !a.colourOnly && (ownStroke || a.keepLines || fill < 1);
     if (!keep) continue;
+    // Real brush: the painted line picture of this shape, shown along the line as it is drawn.
+    const lk = a.colourOnly ? null : lineKey(doc, a, o);
+    const lineArt = lk ? artImage(lk, o.opacity < 1 ? ` opacity="${o.opacity.toFixed(3)}"` : '') : null;
+    if (lineArt) {
+      if (draw >= 1) {
+        parts.push(lineArt);
+        continue;
+      }
+      const rings = objectRings(o);
+      const total = rings.reduce((n, r) => n + r.length, 0) || 1;
+      let remaining = draw * total;
+      // The mask is a wide line along the part drawn so far (wide enough for the brush's rough edge).
+      const wide = (Math.max(Number(lw), ownStroke ? o.stroke.width : 0) * 3 + 6 / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1)).toFixed(2);
+      let reveal = '';
+      for (const r of rings) {
+        if (remaining <= 0) break;
+        const f = Math.min(1, remaining / (r.length || 1));
+        remaining -= r.length;
+        reveal += `<path d="${r.d}" transform="${matrix}" fill="none" stroke="#fff" stroke-width="${wide}" stroke-linecap="butt" stroke-linejoin="round" pathLength="1" stroke-dasharray="${f.toFixed(5)} 2"/>`;
+        if (f < 1 && a.pencil) tool = penMarkup(a, pointAlong(r, f), toolSize);
+      }
+      const mid = `rbl-${esc(o.id)}`;
+      parts.push(`<mask id="${mid}" maskUnits="userSpaceOnUse">${reveal}</mask><g mask="url(#${mid})">${lineArt}</g>`);
+      continue;
+    }
     if (draw >= 1) {
       if (ownStroke) parts.push(objectMarkup({ ...o, fill: { kind: 'none' } }));
       else
