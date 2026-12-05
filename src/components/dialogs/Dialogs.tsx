@@ -17,6 +17,7 @@ import { AiDialog } from './AiDialog';
 import { AudioDialog } from './AudioDialog';
 import { ThemeDialog } from './ThemeDialog';
 import { StoryDialog } from './StoryDialog';
+import { RealBrushDialog } from './RealBrushDialog';
 import { audibleClips } from '@/engine/audio/audioMix';
 import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
 
@@ -570,6 +571,8 @@ export function Dialogs() {
       return <ThemeDialog />;
     case 'story':
       return <StoryDialog />;
+    case 'realbrush':
+      return <RealBrushDialog />;
     case 'shortcuts':
       return <ShortcutsDialog />;
     case 'ai':

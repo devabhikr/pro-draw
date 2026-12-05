@@ -15,6 +15,8 @@ import { gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/ren
 import { finishMarkup, finishScale } from '@/engine/theme/fun';
 import { inkColour, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { resolveArt } from '@/engine/animation/realBrushArt';
+import { useRealBrushArt } from '@/services/realBrush';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
 
 /** Shown state and opacity of a layer, including its group's. */
@@ -162,6 +164,8 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
   const time = useAnimation((s) => s.time);
   const layer = doc.layers[id];
   const look = useLook(id);
+  // Real brush pictures are painted in the background; the layer redraws when they are ready.
+  useRealBrushArt(doc);
   if (!hasDrawAnim(layer)) return null;
   return (
     <svg
@@ -172,7 +176,7 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
       preserveAspectRatio="none"
       overflow="visible"
       style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
-      dangerouslySetInnerHTML={{ __html: drawLayerMarkup(doc, layer, time, markupFor(doc), false) }}
+      dangerouslySetInnerHTML={{ __html: resolveArt(drawLayerMarkup(doc, layer, time, markupFor(doc), false), 'blob') }}
     />
   );
 }

@@ -12,6 +12,7 @@
  *  - MediaRecorder fallback for browsers without WebCodecs (WebM only, paced
  *    in real time).
  */
+import { paintRealBrush } from '../realBrush';
 import type { ProjectDocument } from '@/types/document';
 import { renderComposite } from '@/engine/rendering/composite';
 import { WebmMuxer } from './webmMuxer';
@@ -310,6 +311,9 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
   const backend = await createBackend(width, height, s.fps, s.bitrate, s.container);
   onProgress({ frame: 0, frames, phase: 'sound' });
   const sound = await makeSound(doc, frames / s.fps, backend, signal);
+  if (signal?.aborted) throw new ExportCancelled();
+  // Real brush: paint every line and colour picture before the frames (normal pen and brush if it cannot run).
+  await paintRealBrush(doc).catch((e) => console.warn('Real brush could not paint; using the normal pen and brush.', e));
   if (signal?.aborted) throw new ExportCancelled();
   await backend.start(width, height, s.fps, s.bitrate);
   if (sound.audio) backend.setAudio!(sound.audio);

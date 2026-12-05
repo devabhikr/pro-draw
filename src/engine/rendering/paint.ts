@@ -6,6 +6,7 @@ import { geometryBounds, toSvgPathData } from '../paths/pathOps';
 import type { Rect } from '../bezier/cubic';
 import { peekSurface } from '../raster/surfaces';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '../animation/drawAnim';
+import { resolveArt } from '../animation/realBrushArt';
 import { syncAnimated } from '../animation/keyframes';
 import { finishMarkup } from '../theme/fun';
 import { boardColour, chalkObject, isChalk, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
@@ -241,5 +242,6 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, om, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
   if (opts.time !== undefined && (opts.fun ?? true)) parts.push(finishMarkup(doc, opts.time));
   parts.push('</svg>');
-  return parts.join('');
+  // Real brush pictures go in as data URLs, so the SVG works on its own (export, video).
+  return resolveArt(parts.join(''), 'data');
 }
