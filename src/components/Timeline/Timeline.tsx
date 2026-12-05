@@ -309,6 +309,7 @@ export function Timeline() {
   const speed = useAnimation((s) => s.speed);
   const loop = useAnimation((s) => s.loop);
   const { duration, fps } = useDocument((s) => s.doc.timeline);
+  const realOn = useDocument((s) => !!s.doc.theme?.realBrush?.on);
   const setTimeline = (patch: Partial<{ duration: number; fps: 24 | 30 | 60 }>) => documentStore.getState().apply('Timeline settings', (d) => ({ ...d, timeline: { ...d.timeline, ...patch } }));
   return (
     <div className="timeline">
@@ -329,6 +330,9 @@ export function Timeline() {
         </button>
         <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('story')} title="Story voice: a line for each step, said by a free voice or your own" data-testid="open-story">
           <Icon name="mic" size={13} /> Story
+        </button>
+        <button type="button" className={`btn small sound-btn ${realOn ? 'active' : ''}`} onClick={() => cmd.openDialog('realbrush')} title="Real brush: hand-made pencil, charcoal, marker and watercolour look (separate from the normal pen and brush)" data-testid="open-realbrush">
+          <Icon name="brush" size={13} /> Real brush{realOn ? ' (on)' : ''}
         </button>
         <div className="tb-spacer" />
         <label className="check small">
