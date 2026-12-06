@@ -12,6 +12,7 @@ import * as cmd from '@/app/commands';
 import { IMPORT_ACCEPT } from '@/services/importService';
 import { TOOL_ORDER, TOOLS } from '@/engine/tools/registry';
 import { TraceDialog } from './TraceDialog';
+import { OutlineKeyDialog } from './OutlineKeyDialog';
 import { TextDialog } from './TextDialog';
 import { AiDialog } from './AiDialog';
 import { AudioDialog } from './AudioDialog';
@@ -116,6 +117,9 @@ function NewDialog() {
         </button>
         <button type="button" className="btn" data-testid="new-empty" onClick={() => void start()}>
           <Icon name="new" size={16} /> Start fresh with an empty page
+        </button>
+        <button type="button" className="btn" data-testid="new-outline-key" onClick={() => cmd.openOutlineKeyDialog()} title="Make a picture with an AI picture maker where every part has its own outline colour; the colours set the drawing order">
+          <Icon name="trace" size={16} /> Trace AI picture by outline colours
         </button>
         <button type="button" className="btn" data-testid="new-ai" onClick={() => cmd.openDialog('ai')} title="A free AI chat draws the picture for you; paste its answer to open it">
           <Icon name="wand" size={16} /> Draw with AI (paste from ChatGPT, Gemini…)
@@ -563,6 +567,8 @@ export function Dialogs() {
       return <SettingsDialog />;
     case 'trace':
       return <TraceDialog />;
+    case 'outlinekey':
+      return <OutlineKeyDialog />;
     case 'text':
       return <TextDialog />;
     case 'audio':

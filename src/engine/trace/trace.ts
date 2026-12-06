@@ -42,6 +42,8 @@ export interface TraceOptions {
   joinGap?: number;
   /** Line art: true (default) = one stroke along the middle of each line; false = filled shapes with an edge on both sides. */
   centerline?: boolean;
+  /** Cartoon: same-colour areas are never joined into one shape across these pixels (1 = keep apart). Used by Trace by outline colours. */
+  noMergeAt?: Uint8Array;
 }
 
 export const DEFAULT_TRACE: TraceOptions = { mode: 'cartoon', colors: 12, threshold: 90, levels: 1, invert: false, noise: 12, smoothing: 0.5, detail: 0.5, cornerAngle: 70, joinGap: 0, centerline: true };

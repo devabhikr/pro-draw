@@ -789,6 +789,32 @@ export function openTraceDialog() {
   uiStore.getState().openDialog('trace');
 }
 
+/** The pixel layer to trace: the active one, else the topmost one. */
+function pixelLayerToTrace(): Id | undefined {
+  const d = doc();
+  const active = d.layers[sel().activeLayerId];
+  const ok = (id: Id) => d.layers[id] && (d.layers[id].type === 'reference' || d.layers[id].type === 'raster') && !!peekSurface(id);
+  return active && ok(active.id) ? active.id : [...d.layerOrder].reverse().find(ok);
+}
+
+/** Opens "Trace by outline colour". Without a picture yet, the dialog offers to pick one. */
+export function openOutlineKeyDialog() {
+  const id = pixelLayerToTrace();
+  if (id && id !== sel().activeLayerId) sel().setActiveLayer(id);
+  uiStore.getState().openDialog('outlinekey');
+}
+
+/** Opens an AI picture with coloured outlines big on a new page, then "Trace by outline colour". */
+export async function outlineKeyPictureFile(file: File) {
+  const s = documentStore.getState();
+  if (s.revision !== s.savedRevision) await saveNow(true);
+  const { width, height } = doc().canvas;
+  await loadDocument(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }));
+  const id = await importImageFile(file, { big: true });
+  sel().setActiveLayer(id);
+  uiStore.getState().openDialog('outlinekey');
+}
+
 // ---------------------------------------------------------------- keyframes
 const playhead = () => animationStore.getState().time;
 
