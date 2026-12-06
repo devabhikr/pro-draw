@@ -88,3 +88,39 @@ describe('traceByOutlineColour', () => {
     expect(r.parts.map((p) => p.key)).toEqual([...new Set([...r.lineKeys, ...r.fillKeys])].sort((a, b) => a - b));
   });
 });
+
+describe('traceByOutlineColour: thick AI-style lines', () => {
+  // A red head ring with a green ear sitting on top of it (the ear's outline covers the ring),
+  // a black round eye and a short thick black whisker.
+  const img = paint(400, 400, (x, y) => {
+    const d = Math.hypot(x - 200, y - 220);
+    let c = [255, 255, 255];
+    if (d < 140) c = [255, 235, 215];
+    if (d >= 140 && d < 160) c = [250, 0, 0];
+    // The ear's base line runs along the head line and covers it.
+    const ang = (Math.atan2(y - 220, x - 200) * 180) / Math.PI;
+    if (d >= 136 && d < 164 && ang > -128 && ang < -98) c = [0, 190, 0];
+    // The rest of the ear: a green line going up from both ends of the base.
+    if (x >= 104 && x < 128 && y >= 30 && y < 100) c = [0, 190, 0];
+    if (Math.hypot(x - 230, y - 220) < 22) c = [15, 15, 15];
+    if (x >= 250 && x < 310 && y >= 280 && y < 296) c = [15, 15, 15];
+    return c;
+  });
+  const r = traceByOutlineColour(img, { ...DEFAULT_TRACE, mode: 'cartoon' });
+
+  it('closes the head line where the ear lies on top of it', () => {
+    const red = r.lines.filter((_, i) => r.lineKeys[i] === RED);
+    expect(red).toHaveLength(1);
+    expect(red[0].closed).toBe(true);
+  });
+
+  it('makes the round eye a filled shape and keeps the short whisker as a line', () => {
+    const eye = r.fills.findIndex((f, i) => r.fillKeys[i] === BLACK_KEY && f.outer.every((a) => Math.hypot(a.x - 230, a.y - 220) < 28));
+    expect(eye).toBeGreaterThanOrEqual(0);
+    const whisker = r.lines.find((l, i) => r.lineKeys[i] === BLACK_KEY && l.anchors.every((a) => a.y > 275 && a.y < 300));
+    expect(whisker).toBeTruthy();
+    const xs = whisker!.anchors.map((a) => a.x);
+    // Reaches (nearly) both ends of the stroke, not cut short.
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(35);
+  });
+});
