@@ -47,6 +47,7 @@ export function TopBar() {
         <IconButton icon="save" title="Save project (Ctrl+S)" onClick={() => cmd.saveNow()} />
         <IconButton icon="image" title="Import image (PNG, JPG, WebP, SVG) as a reference layer" onClick={() => fileInput.current?.click()} />
         <IconButton icon="trace" title="Trace image into editable shapes" onClick={cmd.openTraceDialog} />
+        <IconButton icon="outlineKey" title="Trace by outline colours: each part's outline colour sets the drawing order" onClick={cmd.openOutlineKeyDialog} />
         <input
           ref={fileInput}
           type="file"

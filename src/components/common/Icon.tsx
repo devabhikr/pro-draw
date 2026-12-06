@@ -52,6 +52,7 @@ const P: Record<string, string> = {
   speed: 'M5 17a8 8 0 1 1 14 0M12 13l4-4',
   picture: 'M4 7h11v10H4zM4 14l3-3 3 3 2-2 3 3M17 3h4v4M21 3l-5 5M17 21h4v-4',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9a1 1 0 1 0 .01 0',
+  outlineKey: 'M4 12a4 4 0 1 1 8 0 4 4 0 0 1-8 0M14 6h6v6h-6zM13 19h8M3 19h7',
   trace: 'M5 19c2-8 5-12 9-12s4 4 1 6-7 2-5-2M14 3v3M18 5l-2 2',
   keyframe: 'M12 4l6 8-6 8-6-8z',
   grid: 'M4 4h16v16H4zM4 10h16M4 16h16M10 4v16M16 4v16',

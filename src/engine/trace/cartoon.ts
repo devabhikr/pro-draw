@@ -944,7 +944,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
       queue[qt++] = q;
     }
   }
-  mergeSameColour(region, cc.values, W, H, ink, isBg, Math.max(4, Math.round(half * 3)));
+  mergeSameColour(region, cc.values, W, H, ink, isBg, Math.max(4, Math.round(half * 3)), o.noMergeAt);
   onProgress?.(0.7);
   // Bounding boxes, so every region is traced on a small crop.
   const box = new Map<number, number[]>();
@@ -990,7 +990,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
  * line (`minShared` px), not just touch at a corner. The background is never merged.
  * Rewrites `region` in place.
  */
-export function mergeSameColour(region: Int32Array, value: number[], W: number, H: number, ink: Uint8Array, isBg: (r: number) => boolean, minShared: number): void {
+export function mergeSameColour(region: Int32Array, value: number[], W: number, H: number, ink: Uint8Array, isBg: (r: number) => boolean, minShared: number, noMergeAt?: Uint8Array): void {
   const parent = new Int32Array(value.length);
   for (let i = 0; i < parent.length; i++) parent[i] = i;
   const find = (i: number): number => {
@@ -1008,7 +1008,7 @@ export function mergeSameColour(region: Int32Array, value: number[], W: number, 
     for (let x = 0; x < W; x++) {
       const p = y * W + x;
       // Only where the two areas meet on a line (they were grown into it).
-      if (!ink[p]) continue;
+      if (!ink[p] || noMergeAt?.[p]) continue;
       if (x + 1 < W) touch(region[p], region[p + 1]);
       if (y + 1 < H) touch(region[p], region[p + W]);
     }
