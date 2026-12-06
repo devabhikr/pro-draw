@@ -169,3 +169,29 @@ describe('smartOrder', () => {
     expect(smartOrder(items)).toEqual(['head', 'eyeL', 'pupilL', 'eyeR', 'mouth', 'body', 'paw']);
   });
 });
+
+describe('joinChains', () => {
+  it('keeps a short line split into tiny pieces at two-chain bends (a smile), but still cuts real spurs', async () => {
+    const { joinChains } = await import('./cartoon');
+    const W = 100;
+    const row = (y: number, x0: number, x1: number) => Array.from({ length: x1 - x0 + 1 }, (_, i) => y * W + x0 + i);
+    // Smile: three 4-px pieces joined at nodes 0 and 1 (each shared by two chains only).
+    const smile = [
+      { pts: row(10, 0, 3), a: -1, b: 0 },
+      { pts: row(10, 3, 6), a: 0, b: 1 },
+      { pts: row(10, 6, 9), a: 1, b: -1 },
+    ];
+    const kept = joinChains(smile, W, 7, 3);
+    expect(kept).toHaveLength(1);
+    expect(kept[0].pts.length).toBeGreaterThanOrEqual(9);
+    // A long line with a short spur hanging off a real junction (node 2, three chains).
+    const spurred = [
+      { pts: row(20, 0, 30), a: -1, b: 2 },
+      { pts: row(20, 30, 60), a: 2, b: -1 },
+      { pts: [21 * W + 30, 22 * W + 30, 23 * W + 30], a: 2, b: -1 },
+    ];
+    const out = joinChains(spurred, W, 7, 3);
+    expect(out).toHaveLength(1);
+    expect(out[0].pts.length).toBeGreaterThanOrEqual(60);
+  });
+});

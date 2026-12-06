@@ -379,7 +379,11 @@ export function joinChains(input: Chain[], W: number, spur: number, minLength: n
       const freeA = isFree(c.a);
       const freeB = isFree(c.b);
       if (freeA && freeB) return c.pts.length >= minLength;
-      if ((freeA || freeB) && c.pts.length < spur) return false;
+      // A spur hangs off a real junction (3+ chains). An end shared by just two
+      // chains is only a bend of one line (thinning leaves many such tiny
+      // corners), so pieces between them are not spurs.
+      const junction = (n: number) => n >= 0 && (count.get(n) ?? 0) >= 3;
+      if (((freeA && junction(c.b)) || (freeB && junction(c.a))) && c.pts.length < spur) return false;
       return true;
     });
     if (chains.length === before) break;
