@@ -149,6 +149,28 @@ describe('traceCartoon: small details', () => {
   });
 });
 
+describe('traceCartoon: parts without outlines', () => {
+  it('gives a flat yellow sun on a blue sky (no dark outline) its own line', () => {
+    const W = 120;
+    const H = 120;
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const d = Math.hypot(x + 0.5 - 60, y + 0.5 - 60);
+        const c = d < 30 ? [250, 210, 60] : [70, 150, 200];
+        data.set([...c, 255], (y * W + x) * 4);
+      }
+    const r = traceCartoon({ data, width: W, height: H }, { ...DEFAULT_TRACE, mode: 'cartoon' });
+    const ring = r.lines.find((l) => l.closed);
+    expect(ring).toBeTruthy();
+    for (const a of ring!.anchors) expect(Math.abs(Math.hypot(a.x - 60, a.y - 60) - 30)).toBeLessThan(3);
+  });
+  it('adds no extra line where the picture already has one', () => {
+    const r = traceCartoon(picture(), { ...DEFAULT_TRACE, mode: 'cartoon' });
+    expect(r.lines).toHaveLength(2);
+  });
+});
+
 describe('hasOutlines', () => {
   it('finds black outlines in a cartoon, but not in flat colour areas', () => {
     expect(hasOutlines(picture())).toBe(true);
