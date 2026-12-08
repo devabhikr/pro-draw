@@ -87,46 +87,34 @@ export function tipsFor(frames: ImageData[], first: Vec2): Vec2[] {
 }
 
 /**
- * The arm goes on past the edge of the picture: where the hand touches the bottom
- * or right edge (the wrist), that edge is pulled on outward in the arm's direction,
- * so in the video the arm reaches off the page instead of ending in a cut.
+ * The wrist fades out softly where the picture cuts the hand off (the bottom and
+ * right edges), so there is no hard cut line in the video.
  */
-export function extendArm(c: HTMLCanvasElement, tip: Vec2, dir?: Vec2): { canvas: HTMLCanvasElement; dir: Vec2 | null } {
+export function fadeWrist(c: HTMLCanvasElement): HTMLCanvasElement {
   const w = c.width;
   const h = c.height;
-  const d = c.getContext('2d')!.getImageData(0, 0, w, h).data;
+  const g = c.getContext('2d')!;
+  const img = g.getImageData(0, 0, w, h);
+  const d = img.data;
   const solid = (x: number, y: number) => d[(y * w + x) * 4 + 3] > 200;
-  let sx = 0;
-  let sy = 0;
-  let n = 0;
-  for (let x = 0; x < w; x++) if (solid(x, h - 1)) (sx += x), (sy += h - 1), n++;
-  for (let y = 0; y < h; y++) if (solid(w - 1, y)) (sx += w - 1), (sy += y), n++;
-  if (n < 4 && !dir) return { canvas: c, dir: null };
-  let v = dir;
-  if (!v) {
-    const vx = sx / n - tip.x * w;
-    const vy = sy / n - tip.y * h;
-    const l = Math.hypot(vx, vy) || 1;
-    v = { x: vx / l, y: vy / l };
-  }
-  if (v.x < 0.05 && v.y < 0.05) return { canvas: c, dir: null };
-  const ext = Math.max(w, h);
-  const out = document.createElement('canvas');
-  out.width = w + Math.round(ext * Math.max(0, v.x));
-  out.height = h + Math.round(ext * Math.max(0, v.y));
-  const g = out.getContext('2d')!;
-  // The last few pixels along the bottom and right edges.
-  const band = 3;
-  const strip = document.createElement('canvas');
-  strip.width = w;
-  strip.height = h;
-  const sg = strip.getContext('2d')!;
-  sg.drawImage(c, w - band, 0, band, h, w - band, 0, band, h);
-  sg.drawImage(c, 0, h - band, w, band, 0, h - band, w, band);
-  const big = Math.max(Math.abs(v.x), Math.abs(v.y));
-  for (let k = 1; k <= ext; k++) g.drawImage(strip, (v.x * k) / big, (v.y * k) / big);
-  g.drawImage(c, 0, 0);
-  return { canvas: out, dir: v };
+  let bottom = 0;
+  let right = 0;
+  for (let x = 0; x < w; x++) if (solid(x, h - 1)) bottom++;
+  for (let y = 0; y < h; y++) if (solid(w - 1, y)) right++;
+  if (bottom < 4 && right < 4) return c;
+  const fw = Math.max(w, h) * 0.22;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let k = 1;
+      if (bottom >= 4) k = Math.min(k, (h - 1 - y) / fw);
+      if (right >= 4) k = Math.min(k, (w - 1 - x) / fw);
+      if (k < 1) {
+        const s = Math.max(0, k);
+        d[(y * w + x) * 4 + 3] *= s * s * (3 - 2 * s);
+      }
+    }
+  g.putImageData(img, 0, 0);
+  return c;
 }
 
 /** Makes an own hand from the picked files (keeps size and speed from `old`). */
@@ -138,20 +126,12 @@ export async function loadOwnHand(files: File[], old?: OwnHand): Promise<OwnHand
   // Every frame the size of the first one.
   const W = frames[0].canvas.width;
   const H = frames[0].canvas.height;
-  let same = frames.map((f) => (f.canvas.width === W && f.canvas.height === H ? f.canvas : toCanvas(f.canvas, W, H)));
-  // Arm on past the edge (same direction for every frame, so they stay the same size).
-  const first = extendArm(same[0], guessTip(alphaOf(same[0])));
-  let grow = 1;
-  if (first.dir) {
-    same = [first.canvas, ...same.slice(1).map((c) => extendArm(c, { x: 0, y: 0 }, first.dir!).canvas)];
-    grow = same[0].height / H;
-  }
+  const same = frames.map((f) => (f.canvas.width === W && f.canvas.height === H ? f.canvas : toCanvas(f.canvas, W, H))).map(fadeWrist);
   const data = same.map(alphaOf);
   return {
     on: true,
     frames: same.map((c) => c.toDataURL('image/png')),
     aspect: same[0].width / same[0].height,
-    grow,
     tips: tipsFor(data, guessTip(data[0])),
     size: old?.size ?? 0.55,
     fps: old?.fps ?? 2,
