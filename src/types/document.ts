@@ -102,6 +102,19 @@ export interface PathObject extends BaseObject {
   fill: Paint;
   stroke: StrokeStyle;
   fillRule: 'nonzero' | 'evenodd';
+  /** Animated sticker: drawn instead of the path (the path is its box for picking and moving). */
+  sticker?: StickerData;
+}
+
+export type StickerKind = 'eyes' | 'mouth' | 'star' | 'sparkle' | 'motion';
+
+/** An animated sticker drawn in place of the shape's box (eyes, mouth, star…). */
+export interface StickerData {
+  kind: StickerKind;
+  /** Look of the sticker, e.g. eyes: round, cute, happy, one. */
+  variant: string;
+  /** When it shows in the video: when the picture is done (default), from the start, or at a time (s). */
+  appear?: 'done' | 'start' | number;
 }
 
 /** Future object kinds (text, image) extend this union. */

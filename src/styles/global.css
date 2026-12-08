@@ -2120,3 +2120,25 @@ kbd {
   gap: 6px;
   margin: 0 0 6px 26px;
 }
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+.sticker-card {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #f6f4ef;
+  color: #1d1d24;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sticker-card:hover {
+  border-color: var(--accent);
+}

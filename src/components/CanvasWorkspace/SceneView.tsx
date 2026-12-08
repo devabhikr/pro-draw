@@ -18,6 +18,19 @@ import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animatio
 import { resolveArt } from '@/engine/animation/realBrushArt';
 import { useRealBrushArt } from '@/services/realBrush';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
+import { stickerFrom, stickerMarkup } from '@/engine/theme/stickers';
+import { drawAnimTotal } from '@/engine/animation/drawAnim';
+
+/** An animated sticker: still while editing, moving (and appearing on time) while the video plays. */
+function StickerView({ id }: { id: string }) {
+  const o = useDocument((s) => s.doc.objects[id]);
+  const done = useDocument((s) => drawAnimTotal(s.doc));
+  const animating = useAnimation((s) => s.playing || s.time > 0);
+  const time = useAnimation((s) => (s.playing || s.time > 0 ? s.time : 0));
+  if (!o?.sticker) return null;
+  const markup = stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), animating ? time : undefined, stickerFrom(o.sticker, done));
+  return <g dangerouslySetInnerHTML={{ __html: markup }} />;
+}
 
 /** Shown state and opacity of a layer, including its group's. */
 function useLook(id: string) {
@@ -50,6 +63,7 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
   const o = useDocument((s) => s.doc.objects[id]);
   const theme = useDocument((s) => s.doc.theme);
   if (!o || !o.visible) return null;
+  if (o.sticker) return <StickerView id={id} />;
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
   // On a chalkboard, dark lines show in chalk.

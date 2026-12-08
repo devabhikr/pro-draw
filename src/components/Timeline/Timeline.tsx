@@ -333,6 +333,9 @@ export function Timeline() {
         <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('audio')} title="Music, voice and sound effects for the video" data-testid="open-sound">
           <Icon name="music" size={13} /> Sound
         </button>
+        <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('stickers')} title="Moving stickers: eyes that blink, mouths that talk, twinkling stars, sparkles" data-testid="open-stickers">
+          <span aria-hidden>👀</span> Stickers
+        </button>
         <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('theme')} title="Video look: board, frame, colour box and colouring tool" data-testid="open-theme">
           <Icon name="theme" size={13} /> Theme
         </button>

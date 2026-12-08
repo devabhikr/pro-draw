@@ -22,7 +22,7 @@ import {
   type ZOrderOp,
 } from '@/engine/document/mutations';
 import { closePath, convertAnchor, openPath, simplifyGeometry, smoothAnchors } from '@/engine/paths/pathOps';
-import { createDocument, createLayer, validateProject } from '@/services/projectService';
+import { createDocument, createLayer, createPathObject, validateProject } from '@/services/projectService';
 import { aiDrawingToProject, isAiDrawing, parseLooseJson, type AiImportOptions } from '@/services/aiDrawing';
 import { blockOf, contentLayerCount, deleteLayerBlock, dropLayer, duplicateLayerBlock, groupLayers, isGroup, layerLocked, layerShown, stepLayer, ungroup } from '@/engine/document/groups';
 import * as storage from '@/services/storageService';
@@ -40,6 +40,8 @@ import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
 import type { DrawAnimation, DrawOrderPreset, RevealData, VideoStyle, VideoTheme } from '@/types/document';
 import { storyOf } from '@/engine/story/story';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
+import { STICKER_BOX, stickersEnd, type StickerInfo } from '@/engine/theme/stickers';
+import { buildShape } from '@/engine/paths/primitives';
 import { themeOf } from '@/engine/theme/theme';
 import { finishEnd } from '@/engine/theme/fun';
 import { importImageFile } from '@/services/importService';
@@ -627,7 +629,7 @@ export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' 
 }
 
 /** End of every animation in the document (reveal covers and draw & colour layers). */
-export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d));
+export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d), stickersEnd(d));
 
 /** Sets the timeline duration to the end of all animations (plus a short hold on the final picture). */
 export function fitTimelineToAnimation() {
@@ -909,4 +911,44 @@ export function setColourBoxForAll(palette: boolean) {
     }
     return d;
   });
+}
+
+/**
+ * Adds an animated sticker in the middle of the page (on a "Stickers" layer on top)
+ * and picks it, so it can be moved, resized and turned right away.
+ */
+export function addSticker(info: StickerInfo, appear: 'done' | 'start' = 'done') {
+  const d0 = doc();
+  const size = Math.round(Math.min(d0.canvas.width, d0.canvas.height) * 0.16);
+  let made = '';
+  apply('Add sticker', (d) => {
+    let x = d;
+    let lid = x.layerOrder.find((id) => x.layers[id].name === 'Stickers' && x.layers[id].type === 'vector');
+    if (!lid) {
+      const l = createLayer('Stickers', 'vector');
+      x = { ...x, layers: { ...x.layers, [l.id]: l }, layerOrder: [...x.layerOrder, l.id] };
+      lid = l.id;
+    }
+    const geom = buildShape('rectangle', STICKER_BOX, STICKER_BOX, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never);
+    const o = createPathObject(geom, lid, { fill: { kind: 'solid', color: '#ffffff', opacity: 0 }, stroke: { paint: { kind: 'none' }, width: 0, cap: 'round', join: 'round', dash: null } }, info.name, false, {
+      x: d.canvas.width / 2,
+      y: d.canvas.height / 2,
+      scaleX: size / STICKER_BOX,
+      scaleY: size / STICKER_BOX,
+    });
+    made = o.id;
+    return growTimeline(addObject(x, { ...o, sticker: { kind: info.kind, variant: info.variant, appear } }));
+  });
+  if (made) {
+    const lid = doc().objects[made].layerId;
+    sel().setActiveLayer(lid);
+    sel().setObjects([made]);
+    toolStore.getState().setActive('select');
+  }
+  return made;
+}
+
+/** Changes the picked sticker(s): look or when it appears. */
+export function setSticker(patch: Partial<import('@/types/document').StickerData>) {
+  updateSelected('Sticker', (o) => (o.sticker ? { ...o, sticker: { ...o.sticker, ...patch } } : o));
 }

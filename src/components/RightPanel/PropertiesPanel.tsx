@@ -11,6 +11,7 @@ import { updateObjects } from '@/engine/document/mutations';
 import { DrawAnimLayerSection, DrawAnimObjectSection } from './DrawAnimPanel';
 import { NumberField, Section, Select, Slider, ColorField, IconButton } from '../common/Fields';
 import { PaintEditor } from './PaintEditor';
+import { STICKERS } from '@/engine/theme/stickers';
 import * as cmd from '@/app/commands';
 
 function TransformSection({ objs }: { objs: SceneObject[] }) {
@@ -214,6 +215,33 @@ function DocumentSection() {
   );
 }
 
+/** A moving sticker: its look and when it shows in the video. */
+function StickerSection({ obj }: { obj: SceneObject }) {
+  const st = obj.sticker!;
+  const looks = STICKERS.filter((s) => s.kind === st.kind);
+  const appear = st.appear === 'start' ? 'start' : typeof st.appear === 'number' ? 'time' : 'done';
+  return (
+    <Section id="sticker" title="Moving sticker">
+      <p className="note">Drag it to move it. Pull a corner to make it bigger, or the round handle to turn it.</p>
+      {looks.length > 1 && <Select label="Look" value={st.variant} options={looks.map((s) => ({ value: s.variant, label: s.name }))} onChange={(v) => cmd.setSticker({ variant: v })} />}
+      <Select
+        label="Shows"
+        value={appear}
+        options={[
+          { value: 'done', label: 'When the picture is done' },
+          { value: 'start', label: 'From the start' },
+          { value: 'time', label: 'At a time…' },
+        ]}
+        onChange={(v) => cmd.setSticker({ appear: v === 'time' ? 1 : v })}
+      />
+      {typeof st.appear === 'number' && <NumberField label="At" value={st.appear} min={0} max={3600} step={0.5} precision={1} suffix="s" onChange={(v) => cmd.setSticker({ appear: v })} />}
+      <button type="button" className="btn small" onClick={() => cmd.openDialog('stickers')}>
+        Add another sticker
+      </button>
+    </Section>
+  );
+}
+
 function DefaultStyleSection() {
   const fill = useTool((s) => s.fill);
   const stroke = useTool((s) => s.stroke);
@@ -265,10 +293,16 @@ export function PropertiesPanel() {
               <strong>{objs.length} objects</strong>
             )}
           </div>
-          {all && <TransformSection objs={objs} />}
-          <FillSection objs={objs} />
-          <StrokeSection objs={objs} />
-          <PathSection objs={objs} />
+          {single?.sticker ? (
+            <StickerSection obj={single} />
+          ) : (
+            <>
+              {all && <TransformSection objs={objs} />}
+              <FillSection objs={objs} />
+              <StrokeSection objs={objs} />
+              <PathSection objs={objs} />
+            </>
+          )}
           {single && <DrawAnimObjectSection obj={single} />}
         </>
       )}

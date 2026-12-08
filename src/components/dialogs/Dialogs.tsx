@@ -20,6 +20,7 @@ import { ThemeDialog } from './ThemeDialog';
 import { StoryDialog } from './StoryDialog';
 import { RealBrushDialog } from './RealBrushDialog';
 import { StyleDialog, StylePicker } from './StyleDialog';
+import { StickerDialog } from './StickerDialog';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
 import type { VideoStyle } from '@/types/document';
 import { audibleClips } from '@/engine/audio/audioMix';
@@ -590,6 +591,8 @@ export function Dialogs() {
       return <StoryDialog />;
     case 'style':
       return <StyleDialog />;
+    case 'stickers':
+      return <StickerDialog />;
     case 'realbrush':
       return <RealBrushDialog />;
     case 'shortcuts':
