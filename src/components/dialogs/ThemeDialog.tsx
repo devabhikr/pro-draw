@@ -11,6 +11,7 @@ import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play } from '@/engine/animation/playback';
 import * as cmd from '@/app/commands';
 import { closeDialog, Dialog } from './Dialogs';
+import { uiStore } from '@/stores/uiStore';
 
 const TW = 320;
 const TH = 180;
@@ -303,6 +304,20 @@ export function ThemeDialog() {
                   {l === 'en' ? 'English' : 'हिंदी Hindi'}
                 </button>
               ))}
+            </div>
+            <div className="theme-row">
+              <span className="muted small">Name place: {theme.namePos ? 'your own place' : 'next to the colour box'}</span>
+              <button
+                type="button"
+                className="btn small"
+                data-testid="move-name"
+                onClick={() => {
+                  closeDialog();
+                  uiStore.setState({ moveName: true });
+                }}
+              >
+                Move the name
+              </button>
             </div>
           </div>
         )}

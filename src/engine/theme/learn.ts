@@ -38,17 +38,33 @@ export const learnName = (doc: ProjectDocument, hex: string) => {
   return lang === 'en' ? cap(n) : n;
 };
 
+/** Size unit of the pop-ups (the same as the colouring tool's size). */
+export const nameUnit = (doc: Pick<ProjectDocument, 'canvas'>) => Math.max(40, doc.canvas.width / 22);
+
+/** Font size of the colour name pop-up. */
+export const nameSize = (u: number) => u * 1.15;
+
+/** Where the colour name pops up: the place the person picked (kept on the page), or next to the colour box. */
+export function nameSpot(doc: ProjectDocument, well: Vec2, u: number, name: string): Vec2 {
+  const size = nameSize(u);
+  const half = Math.min(doc.canvas.width / 2, name.length * size * 0.32 + u * 0.3);
+  const fit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+  const p = doc.theme?.namePos;
+  if (p) return { x: fit(p.x, half, doc.canvas.width - half), y: fit(p.y, size * 0.6, doc.canvas.height - size * 0.6) };
+  const x = fit(well.x, half, doc.canvas.width - half);
+  // Under the colour box when it is along the top (the name goes towards the picture).
+  const top = doc.theme?.boxPlace === 'top';
+  return { x, y: top ? Math.min(doc.canvas.height - size, well.y + u * 1.9) : Math.max(size, well.y - u * 2.7) };
+}
+
 /** The big colour name over the colour box. `k`: seconds since it shows. */
 export function nameMarkup(doc: ProjectDocument, well: Vec2, u: number, k: number, until: number, hex: string): string {
   if (k < 0 || k > until) return '';
   const name = learnName(doc, hex);
   const sc = popScale(k) * (1 - clamp01((k - until + 0.3) / 0.3));
-  const size = u * 1.15;
-  const half = (name.length * size * 0.32) + u * 0.3;
-  const x = Math.max(half, Math.min(doc.canvas.width - half, well.x));
-  // Under the colour box when it is along the top (the name goes towards the picture).
-  const top = doc.theme?.boxPlace === 'top';
-  const y = top ? Math.min(doc.canvas.height - size, well.y + u * 1.9) : Math.max(size, well.y - u * 2.7);
+  const size = nameSize(u);
+  const spot = nameSpot(doc, well, u, name);
+  const { x, y } = spot;
   const tilt = Math.sin(k * 5) * 4;
   return `<g class="learn-name" transform="translate(${n1(x)} ${n1(y)}) rotate(${tilt.toFixed(1)}) scale(${sc.toFixed(3)})" pointer-events="none"><text text-anchor="middle" dominant-baseline="central" ${FONT} font-size="${n1(size)}" fill="${hex}" stroke="${edge(hex)}" stroke-width="${n1(size * 0.13)}" stroke-linejoin="round" paint-order="stroke">${esc(name)}</text></g>`;
 }

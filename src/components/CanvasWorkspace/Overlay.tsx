@@ -278,8 +278,9 @@ function OrderNumbers({ view }: { view: Matrix }) {
   const show = useUi((s) => s.showOrderNumbers);
   const hover = useUi((s) => s.orderHover);
   const playing = useAnimation((s) => s.playing);
+  const moving = useUi((s) => s.moveName);
   const layer = doc.layers[pick?.layerId ?? activeId];
-  if (!hasDrawAnim(layer) || !(show || pick) || !layer.visible || (playing && !pick)) return null;
+  if (!hasDrawAnim(layer) || !(show || pick) || !layer.visible || (playing && !pick) || moving) return null;
   const order = drawOrder(doc, layer);
   const hovered = hover ? doc.objects[hover] : null;
   return (

@@ -2155,3 +2155,45 @@ kbd {
   border-radius: 6px;
   background: #f3f3f6;
 }
+
+/* Move the colour name pop-up (drag or tap on the picture). */
+.name-mover {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  cursor: move;
+  touch-action: none;
+}
+.name-mover-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-family: 'Comic Sans MS', 'Chalkboard SE', 'Baloo 2', 'Trebuchet MS', sans-serif;
+  font-weight: 900;
+  line-height: 1;
+  white-space: nowrap;
+  -webkit-text-stroke: 0.06em #fff;
+  paint-order: stroke fill;
+  outline: 2px dashed var(--accent);
+  outline-offset: 6px;
+  border-radius: 6px;
+  pointer-events: none;
+}
+.name-mover-bar {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100% - 20px);
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--panel, #222);
+  color: var(--text, #eee);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+  cursor: default;
+}
