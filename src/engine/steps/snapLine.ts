@@ -12,6 +12,8 @@ export interface InkMask {
   mask: Uint8Array;
   W: number;
   H: number;
+  /** Usual thickness of the picture's lines (worked out once, see lineWidthOf). */
+  lineWidth?: number;
 }
 
 /** Ink pixels: dark enough and not see-through (RGBA data in document pixels). */
@@ -40,10 +42,65 @@ const inkAt = (k: InkMask, x: number, y: number) => {
 };
 
 /**
+ * How thick the picture's lines usually are. Every ink run along a few rows and
+ * columns counts once, so a big solid part (a pupil, a dark mouth) counts no more
+ * than a line it is as tall as; a low percentile skips runs that go along a line.
+ */
+export function lineWidthOf(k: InkMask): number {
+  if (k.lineWidth) return k.lineWidth;
+  const { mask, W, H } = k;
+  const runs: number[] = [];
+  const step = Math.max(1, Math.round(Math.max(W, H) / 300));
+  /** Ink run through (x, y) going (dx, dy) both ways. */
+  const across = (x: number, y: number, dx: number, dy: number) => {
+    let n = 1;
+    for (let s = 1; ; s++) {
+      const a = x + dx * s;
+      const b = y + dy * s;
+      if (a < 0 || b < 0 || a >= W || b >= H || !mask[b * W + a]) break;
+      n++;
+    }
+    for (let s = 1; ; s++) {
+      const a = x - dx * s;
+      const b = y - dy * s;
+      if (a < 0 || b < 0 || a >= W || b >= H || !mask[b * W + a]) break;
+      n++;
+    }
+    return n;
+  };
+  const scan = (count: number, len: number, rowWise: boolean) => {
+    for (let i = 0; i < count; i += step) {
+      let run = 0;
+      for (let j = 0; j <= len; j++) {
+        const [x, y] = rowWise ? [j, i] : [i, j];
+        if (j < len && mask[y * W + x]) run++;
+        else if (run) {
+          // The thinnest way across, at the middle of the run.
+          const m = j - 1 - (run >> 1);
+          const [mx, my] = rowWise ? [m, i] : [i, m];
+          runs.push(Math.min(run, rowWise ? across(mx, my, 0, 1) : across(mx, my, 1, 0), across(mx, my, 1, 1) * Math.SQRT2, across(mx, my, 1, -1) * Math.SQRT2));
+          run = 0;
+        }
+      }
+    }
+  };
+  scan(H, W, true);
+  scan(W, H, false);
+  runs.sort((x, y) => x - y);
+  k.lineWidth = runs.length ? Math.max(1, runs[runs.length >> 1]) : 3;
+  return k.lineWidth;
+}
+
+/**
  * How far (along the normal n) the middle of the nearest ink line is from p,
  * looking up to `radius` each way. null when there is no ink that close.
+ *
+ * Where a line touches a solid black part (the eye's outline running into the
+ * pupil, the edge of a dark mouth) the ink there is much wider than a line, and
+ * its middle is deep inside the black part. Then the line is the edge of the ink
+ * that faces the hand, so the point goes half a line width in from that edge.
  */
-function inkOffset(k: InkMask, p: Vec2, n: Vec2, radius: number): number | null {
+function inkOffset(k: InkMask, p: Vec2, n: Vec2, radius: number, lw: number): number | null {
   const R = Math.ceil(radius);
   const on = (t: number) => inkAt(k, p.x + n.x * t, p.y + n.y * t);
   /** Last ink step from `from` going `dir` (the run's far edge). */
@@ -52,14 +109,23 @@ function inkOffset(k: InkMask, p: Vec2, n: Vec2, radius: number): number | null 
     while (Math.abs(t - from) < R + 40 && on(t + dir)) t += dir;
     return t;
   };
+  const wide = (a: number, b: number) => Math.abs(b - a) + 1 > lw * 1.8;
+  const half = Math.max(0, lw / 2 - 0.5);
   // Standing on the line: its middle is halfway between its two edges.
-  if (on(0)) return (edge(0, 1) + edge(0, -1)) / 2;
+  if (on(0)) {
+    const hi = edge(0, 1);
+    const lo = edge(0, -1);
+    if (!wide(lo, hi)) return (hi + lo) / 2;
+    // Inside a solid part: use the nearer edge.
+    return hi < -lo ? hi - half : lo + half;
+  }
   // Otherwise the nearest line either way.
   let best: number | null = null;
   for (const dir of [1, -1]) {
     for (let t = 1; t <= R; t++) {
       if (!on(t * dir)) continue;
-      const mid = (t * dir + edge(t * dir, dir)) / 2;
+      const far = edge(t * dir, dir);
+      const mid = wide(t * dir, far) ? t * dir + dir * half : (t * dir + far) / 2;
       if (best === null || Math.abs(mid) < Math.abs(best)) best = mid;
       break;
     }
@@ -109,6 +175,7 @@ function snapPass(raw: Vec2[], ink: InkMask, radius: number, need: number): { po
   if (pts.length < 3) return { points: raw, snapped: false };
   const n = pts.length;
   const reach = Math.max(2, Math.round(radius / spacing));
+  const lw = lineWidthOf(ink);
   const offs: (number | null)[] = [];
   const normals: Vec2[] = [];
   for (let i = 0; i < n; i++) {
@@ -117,7 +184,7 @@ function snapPass(raw: Vec2[], ink: InkMask, radius: number, need: number): { po
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const nm = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
     normals.push(nm);
-    offs.push(inkOffset(ink, pts[i], nm, radius));
+    offs.push(inkOffset(ink, pts[i], nm, radius, lw));
   }
   const found = offs.filter((o) => o !== null).length;
   if (found < n * need) return { points: raw, snapped: false };
