@@ -210,4 +210,31 @@ describe('smartOrder', () => {
     ];
     expect(smartOrder(items)).toEqual(['head', 'eyeL', 'pupilL', 'eyeR', 'mouth', 'body', 'paw']);
   });
+
+  it('draws one thing at a time, like an artist: outline, its shapes, then its lines', () => {
+    const ring = (cx: number, cy: number, r: number) => Array.from({ length: 24 }, (_, i) => ({ x: cx + r * Math.cos((i * Math.PI) / 12), y: cy + r * Math.sin((i * Math.PI) / 12) }));
+    const seg = (ax: number, ay: number, bx: number, by: number) => Array.from({ length: 6 }, (_, i) => ({ x: ax + ((bx - ax) * i) / 5, y: ay + ((by - ay) * i) / 5 }));
+    const item = (id: string, pts: { x: number; y: number }[], open: boolean) => {
+      const xs = pts.map((p) => p.x);
+      const ys = pts.map((p) => p.y);
+      const b = { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+      return { id, b, area: Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY)), open, pts };
+    };
+    const items = [
+      // A house: roof shape, walls as one open line under it, a window with a cross, a door.
+      item('roof', [...seg(100, 300, 200, 200), ...seg(200, 200, 300, 300)], false),
+      item('walls', [...seg(102, 302, 110, 420), ...seg(110, 420, 290, 420), ...seg(290, 420, 298, 302)], true),
+      item('window', [...seg(130, 320, 170, 320), ...seg(170, 320, 170, 360), ...seg(170, 360, 130, 360)], false),
+      item('cross', seg(150, 320, 150, 360), true),
+      item('door', [...seg(220, 340, 260, 340), ...seg(260, 340, 260, 420), ...seg(220, 340, 220, 420)], false),
+      // A sun: circle, rays a little apart from it, eyes and a smile inside.
+      item('sun', ring(400, 100, 40), false),
+      item('rayTop', seg(400, 48, 400, 36), true),
+      item('rayLeft', seg(348, 100, 336, 100), true),
+      item('eye', seg(390, 90, 390, 92), true),
+      item('smile', seg(385, 115, 415, 115), true),
+    ];
+    const order = smartOrder(items);
+    expect(order).toEqual(['roof', 'walls', 'window', 'cross', 'door', 'sun', 'rayTop', 'rayLeft', 'eye', 'smile']);
+  });
 });

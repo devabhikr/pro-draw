@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { useAllTools, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
-import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, FLOW_LINE, FLOW_SHAPE, hasDrawAnim, isOpenLine } from '@/engine/animation/drawAnim';
 import { play, seek } from '@/engine/animation/playback';
 import { outlinesFromStart } from '@/engine/theme/style';
 import { ColorField, IconButton, NumberField, Section, Select, Slider } from '../common/Fields';
@@ -61,6 +61,12 @@ function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { draw
           <input type="checkbox" checked={show} onChange={(e) => uiStore.setState({ showOrderNumbers: e.target.checked })} /> Numbers
         </label>
       </div>
+      {show && order.some((id) => (doc.objects[id] as SceneObject)?.fill.kind === 'none') && (
+        <div className="flow-key small" data-testid="flow-key">
+          <span><i style={{ background: FLOW_SHAPE }} /> Closed shape</span>
+          <span><i style={{ background: FLOW_LINE }} /> Line</span>
+        </div>
+      )}
       <ol className="order-list" aria-label="Drawing order" onMouseLeave={() => uiStore.setState({ orderHover: null })}>
         {order.map((id, i) => {
           const o = doc.objects[id] as SceneObject;
@@ -91,7 +97,9 @@ function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { draw
               onMouseEnter={() => uiStore.setState({ orderHover: id })}
               title="Drag to change when this shape is drawn"
             >
-              <span className="order-num">{i + 1}</span>
+              <span className="order-num" style={o.fill.kind === 'none' ? { background: isOpenLine(o) ? FLOW_LINE : FLOW_SHAPE } : undefined}>
+                {i + 1}
+              </span>
               <span className="order-swatch" style={{ background: swatchOf(o) }} />
               <span className="order-name">{o.name}</span>
               <span className="order-grip" aria-hidden>
