@@ -14,8 +14,9 @@ const SHOTS = process.env.SHOTS; // folder for phone screenshots (optional)
   await page.waitForSelector('.left-tools');
   const tools = () => page.$$eval('.left-tools .tool-btn', (b) => b.map((x) => x.getAttribute('aria-label')));
   let t = await tools();
-  for (const hidden of ['Move', 'Pencil', 'Brush', 'Eraser', 'Gradient', 'Eyedropper', 'Hand']) assert.ok(!t.some((x) => x.startsWith(hidden)), `${hidden} hidden: ${t}`);
+  for (const hidden of ['Move', 'Pencil', 'Brush', 'Eraser', 'Gradient', 'Eyedropper']) assert.ok(!t.some((x) => x.startsWith(hidden)), `${hidden} hidden: ${t}`);
   assert.ok(t.includes('Select') && t.some((x) => x.startsWith('Fill')), `Select and Fill shown: ${t}`);
+  assert.ok(t.includes('Hand'), `Hand (move the canvas) shown: ${t}`);
   assert.equal(await page.locator('.style-swatches').count(), 0, 'colour squares hidden');
   assert.equal(await page.locator('[title="Settings"]').count(), 0, 'Settings hidden');
   assert.equal(await page.locator('[title^="Keyboard shortcuts"]').count(), 0, 'Shortcuts hidden');
@@ -58,6 +59,22 @@ const SHOTS = process.env.SHOTS; // folder for phone screenshots (optional)
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth), vw, 'phone page fits');
   assert.ok(await phone.getByTestId('all-tools').isVisible(), 'switch visible on phone');
   if (SHOTS) await phone.screenshot({ path: `${SHOTS}/phone-simple.png` });
+  // Hand on phone: one finger drag moves the canvas.
+  const hand = phone.locator('.left-tools .tool-btn[aria-label="Hand"]');
+  assert.ok(await hand.isVisible(), 'Hand visible on phone');
+  await hand.tap();
+  const paper = () => phone.locator('.workspace .layer-svg').first().boundingBox();
+  const before = await paper();
+  const box = await phone.locator('.workspace').boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const cdp = await ctx.newCDPSession(phone);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  await touch('touchStart', cx, cy);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', cx + i * 10, cy + i * 8);
+  await touch('touchEnd');
+  await phone.waitForTimeout(200);
+  const after = await paper();
+  assert.ok(Math.abs(after.x - before.x - 60) < 3 && Math.abs(after.y - before.y - 48) < 3, `canvas moved by finger: ${before.x},${before.y} -> ${after.x},${after.y}`);
   await phone.getByTestId('all-tools').click();
   await phone.waitForTimeout(300);
   if (SHOTS) await phone.screenshot({ path: `${SHOTS}/phone-all-tools.png` });

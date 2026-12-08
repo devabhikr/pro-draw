@@ -355,6 +355,8 @@ export interface VideoTheme {
   learn?: boolean;
   /** Learn colours: also say each colour's name out loud (on unless false). */
   sayNames?: boolean;
+  /** Where the colour name pops up (page coordinates). Empty: next to the colour box. */
+  namePos?: Vec2;
   /** Language of the colour names, shown and said (default: the Story language, else English). */
   nameLang?: 'en' | 'hi';
   /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */

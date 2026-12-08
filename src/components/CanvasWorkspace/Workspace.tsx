@@ -16,6 +16,7 @@ import { hitTestDocument, hitTestObject } from '@/engine/selection/geometry';
 import type { ToolPointer } from '@/engine/tools/types';
 import { SceneView } from './SceneView';
 import { Overlay } from './Overlay';
+import { NameMover } from './NameMover';
 import { Rulers } from './Rulers';
 import { ContextMenu } from './ContextMenu';
 import { flushLiveEdit, pickInOrder } from '@/app/commands';
@@ -347,6 +348,7 @@ export function Workspace() {
         <Artboard />
         <GridOverlay />
         <Overlay />
+        <NameMover />
         <EmptyHint />
         <ContextMenu />
       </div>
