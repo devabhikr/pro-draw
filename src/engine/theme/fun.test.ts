@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync } from 'node:fs';
 import type { ProjectDocument } from '@/types/document';
 import { createDocument, createPathObject } from '@/services/projectService';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawSchedule } from '../animation/drawAnim';
 import { audibleClips } from '../audio/audioMix';
-import { DIP_AT, finishMarkup, finishScale, finishStart, FINISH_LEN, funClips, glitterFx, glitterTimes, pickFx, pickTimes } from './fun';
+import { CHEER_LEN, CHEER_SRC, cheerAt, DIP_AT, drawSfxTimes, finishEnd, finishMarkup, finishScale, finishStart, FINISH_LEN, funClips, glitterFx, glitterTimes, pickFx, pickTimes } from './fun';
 import { DEFAULT_THEME } from './theme';
 
 const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
@@ -80,5 +81,39 @@ describe('glitter', () => {
   it('can be turned off', () => {
     const { d } = glitterDoc(true);
     expect(glitterTimes(d)).toEqual([]);
+  });
+});
+
+const inked = (d: ProjectDocument): ProjectDocument => ({
+  ...d,
+  objects: Object.fromEntries(Object.entries(d.objects).map(([k, o]) => [k, { ...o, stroke: { ...o.stroke, paint: { kind: 'solid', color: '#000000' }, width: 4 } }])) as ProjectDocument['objects'],
+});
+
+describe('sound effects', () => {
+  it('are off unless turned on', () => {
+    expect(funClips(doc({}))).toEqual([]);
+  });
+
+  it('scratch while lines draw, pop as each part is coloured, cheer at the end', () => {
+    const d = inked(doc({ scratchSfx: true, fillPopSfx: true, cheerSfx: true } as never));
+    const l = d.layers[d.layerOrder[0]] as never;
+    const items = drawSchedule(d, l).items;
+    const clips = audibleClips(d);
+    expect(clips.filter((c) => c.src === 'sfx:pencil').length).toBeGreaterThan(0);
+    const pops = clips.filter((c) => c.src === 'sfx:bubble');
+    expect(pops).toHaveLength(2);
+    expect(pops[1].start).toBeCloseTo(items[1].fillEnd - 0.05, 5);
+    const cheer = clips.filter((c) => c.src === CHEER_SRC);
+    expect(cheer).toHaveLength(1);
+    expect(cheerAt(d)).toBeGreaterThan(drawAnimTotal(d));
+    expect(finishEnd(d)).toBeGreaterThanOrEqual(cheerAt(d)! + CHEER_LEN);
+    expect(existsSync(`public/${CHEER_SRC}`)).toBe(true);
+  });
+
+  it('does not play a second scratch when the Sound panel drawing sounds are there', () => {
+    const d = inked(doc({ scratchSfx: true } as never));
+    expect(drawSfxTimes(d).scratch.length).toBeGreaterThan(0);
+    const withOwn = { ...d, audio: { duck: true, clips: [{ id: 'x', name: 'p', kind: 'effect', src: 'sfx:pencil', length: 2, start: 0, duration: 1, trimStart: 0, volume: 1, fadeIn: 0, fadeOut: 0, loop: true, muted: false, auto: true }] } } as ProjectDocument;
+    expect(drawSfxTimes(withOwn).scratch).toEqual([]);
   });
 });

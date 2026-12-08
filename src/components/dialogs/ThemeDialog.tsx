@@ -273,6 +273,16 @@ export function ThemeDialog() {
         <label className="check" data-testid="fun-glitter">
           <input type="checkbox" checked={theme.glitterFx !== false} onChange={(e) => cmd.setTheme({ glitterFx: e.target.checked })} /> Glitter shapes twinkle, shine and pop stars (pick the Glitter finish when you colour)
         </label>
+        <span className="muted small">Sound effects</span>
+        <label className="check" data-testid="sfx-scratch">
+          <input type="checkbox" checked={!!theme.scratchSfx} onChange={(e) => cmd.setTheme({ scratchSfx: e.target.checked })} /> Pencil scratch while lines draw
+        </label>
+        <label className="check" data-testid="sfx-pop">
+          <input type="checkbox" checked={!!theme.fillPopSfx} onChange={(e) => cmd.setTheme({ fillPopSfx: e.target.checked })} /> Pop when a part is coloured
+        </label>
+        <label className="check" data-testid="sfx-cheer">
+          <input type="checkbox" checked={!!theme.cheerSfx} onChange={(e) => cmd.setTheme({ cheerSfx: e.target.checked })} /> Kids cheer &quot;Yay!&quot; at the end
+        </label>
         {theme.finishFx && (
           <div className="theme-row">
             <span className="muted small">End text</span>
