@@ -319,6 +319,10 @@ export interface VideoTheme {
   guessWait?: number;
   /** Learn colours: each new colour's name pops up big, and a recap of all colours at the end. */
   learn?: boolean;
+  /** Learn colours: also say each colour's name out loud (on unless false). */
+  sayNames?: boolean;
+  /** Language of the colour names, shown and said (default: the Story language, else English). */
+  nameLang?: 'en' | 'hi';
   /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */
   count?: boolean;
   /** Guess the picture: the drawing stops part way to ask "what is it?", then shows the answer. */

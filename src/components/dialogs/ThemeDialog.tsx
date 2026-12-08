@@ -212,6 +212,20 @@ export function ThemeDialog() {
         <label className="check" data-testid="game-learn">
           <input type="checkbox" checked={!!theme.learn} onChange={(e) => cmd.setTheme({ learn: e.target.checked })} /> Learn colours: each new colour&apos;s name pops up big (with a ding), and at the end all colours show again with their names
         </label>
+        {theme.learn && (
+          <div className="sub-options">
+            <label className="check" data-testid="say-names">
+              <input type="checkbox" checked={theme.sayNames !== false} onChange={(e) => cmd.setTheme({ sayNames: e.target.checked })} /> Say the colour name out loud (&quot;Red!&quot;), works offline
+            </label>
+            <div className="seg" role="radiogroup" aria-label="Colour name language">
+              {(['en', 'hi'] as const).map((l) => (
+                <button key={l} type="button" data-testid={`name-lang-${l}`} className={(theme.nameLang ?? doc.story?.lang ?? 'en') === l ? 'active' : ''} onClick={() => cmd.setTheme({ nameLang: l })}>
+                  {l === 'en' ? 'English' : 'हिंदी Hindi'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <label className="check" data-testid="game-count">
           <input type="checkbox" checked={!!theme.count} onChange={(e) => cmd.setTheme({ count: e.target.checked })} /> Counting: parts of the same colour get numbers 1, 2, 3… as they are coloured, and a &quot;Let&apos;s count!&quot; card at the end
         </label>

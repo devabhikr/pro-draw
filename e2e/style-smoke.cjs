@@ -85,6 +85,30 @@ const SHOTS = process.env.SHOTS;
   assert.equal(await st(), 'colour-names');
   assert.equal(await page.evaluate(() => !!window.prodraw.documentStore.getState().doc.theme?.learn), true, 'colour names on');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-style-dialog.png` });
+  // The colour names are said: the clips load (offline files in the app) and the mix has sound there.
+  const said = await page.evaluate(async () => {
+    const d = window.prodraw.documentStore.getState().doc;
+    const { buffer, failed } = await (await window.prodraw.audioMix())(d, d.timeline.duration);
+    const ch = buffer.getChannelData(0);
+    const voiceAt = [];
+    // Find the first colour-name clip by checking the mix against a version with names switched off.
+    const quiet = { ...d, theme: { ...d.theme, sayNames: false } };
+    const q = (await (await window.prodraw.audioMix())(quiet, d.timeline.duration)).buffer.getChannelData(0);
+    let diff = 0;
+    for (let i = 0; i < ch.length; i++) diff += Math.abs(ch[i] - q[i]);
+    return { failed, diff };
+  });
+  console.log('colour names', JSON.stringify(said));
+  assert.deepEqual(said.failed, [], 'colour name clips load');
+  assert.ok(said.diff > 100, 'colour names are heard in the mix');
+  // Hindi names.
+  await page.click('.modal footer .btn.primary');
+  await page.getByTestId('open-theme').click();
+  await page.getByTestId('name-lang-hi').click();
+  assert.equal(await page.evaluate(() => window.prodraw.documentStore.getState().doc.theme.nameLang), 'hi');
+  await page.evaluate(() => window.prodraw.animationStore.getState().setTime(0));
+  await page.keyboard.press('Escape');
+  await page.getByTestId('open-style').click();
 
   // Teaching: story voice on, and its lines are filled in.
   await page.getByTestId('style-teaching').click();

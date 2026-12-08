@@ -12,7 +12,8 @@ import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
 import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
-import { learnOn, recapLen, recapMarkup, RECAP_PER } from './learn';
+import { learnLang, learnOn, recapLen, recapMarkup, recapPer } from './learn';
+import { colourVoice, sayNamesOn } from './colourVoice';
 import { colorOfPaint } from '@/stores/toolStore';
 import { layerShown } from '../document/groups';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
@@ -51,7 +52,7 @@ function cardsLen(doc: ProjectDocument): number {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const sr = shapeRecapOf(doc);
-  return (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0) + (sr ? shapeRecapLen(sr.kinds.length) : 0);
+  return (r ? recapLen(r.colours.length, recapPer(doc)) : 0) + (c ? countRecapLen(c.groups.length) : 0) + (sr ? shapeRecapLen(sr.kinds.length) : 0);
 }
 
 /** Wrong-colour fun: when each "Oops!" and wipe happens. */
@@ -89,7 +90,7 @@ export function shapeRecapOf(doc: ProjectDocument): { start: number; kinds: Shap
   if (!ns.length || total <= 0) return null;
   const r = recapOf(doc);
   const c = countRecapOf(doc);
-  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0) + (c ? countRecapLen(c.groups.length) : 0), kinds: ns.map((n) => n.kind) };
+  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length, recapPer(doc)) : 0) + (c ? countRecapLen(c.groups.length) : 0), kinds: ns.map((n) => n.kind) };
 }
 
 /** When the end show and the end cards are over (0 when there are none). */
@@ -126,7 +127,7 @@ export function countRecapOf(doc: ProjectDocument): { start: number; groups: { c
   const total = drawAnimTotal(doc);
   if (!gs.length || total <= 0) return null;
   const r = recapOf(doc);
-  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length) : 0), groups: gs };
+  return { start: total + FINISH_DELAY + (r ? recapLen(r.colours.length, recapPer(doc)) : 0), groups: gs };
 }
 
 /** Moment the brush dips into a colour, as a fraction of the pick time (matches drawAnim). */
@@ -330,9 +331,23 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   g.tick.forEach((t, i) => out.push(clip(`game-tick-${i}`, 'sfx:tick', t, 0.2, 0.5)));
   g.wrong.forEach((t, i) => out.push(clip(`game-wrong-${i}`, 'sfx:wrong', t, 0.7, 0.55)));
   g.right.forEach((t, i) => out.push(clip(`game-right-${i}`, 'sfx:yes', t, 1, 0.6)));
-  learnedColours(doc).forEach((c, i) => out.push(clip(`learn-ding-${i}`, 'sfx:ding', c.at, 1.5, 0.45)));
+  // Colour names: a ding when the name pops up, then the name is said.
+  const say = sayNamesOn(doc);
+  const lang = learnLang(doc);
+  const voice = (id: string, colour: string, at: number) => {
+    const v = say ? colourVoice(colour, lang) : null;
+    if (v) out.push({ ...clip(id, v.src, at, v.length, 1), name: 'Colour name', kind: 'voice' });
+  };
+  learnedColours(doc).forEach((c, i) => {
+    out.push(clip(`learn-ding-${i}`, 'sfx:ding', c.at, 1.5, say ? 0.3 : 0.45));
+    voice(`learn-say-${i}`, c.colour, c.at + 0.15);
+  });
   const r = recapOf(doc);
-  r?.colours.forEach((_, i) => out.push(clip(`learn-pop-${i}`, 'sfx:pop', r.start + 0.4 + i * RECAP_PER, 0.25, 0.6)));
+  const per = recapPer(doc);
+  r?.colours.forEach((c, i) => {
+    out.push(clip(`learn-pop-${i}`, 'sfx:pop', r.start + 0.4 + i * per, 0.25, 0.6));
+    voice(`learn-recap-say-${i}`, c, r.start + 0.45 + i * per);
+  });
   countGroups(doc).forEach((g, gi) => g.at.forEach((t, i) => out.push(clip(`count-${gi}-${i}`, 'sfx:pop', t, 0.25, 0.6))));
   const gp = picturePause(doc);
   if (gp) {

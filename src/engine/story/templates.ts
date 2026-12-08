@@ -30,16 +30,22 @@ const COLOURS: [string, [number, number, number], string, string][] = [
 
 /** A simple colour name a child knows, for a #rrggbb colour. */
 export function colourName(hex: string, lang: Lang): string {
+  const k = colourKey(hex);
+  if (!k) return lang === 'hi' ? 'रंग' : 'colour';
+  const row = COLOURS.find((x) => x[0] === k)!;
+  return lang === 'hi' ? row[3] : row[2];
+}
+
+/** Which of the known colours (red, sky blue…) a #rrggbb colour is: its key, like 'skyblue' (null when it is not a colour). */
+export function colourKey(hex: string): string | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return lang === 'hi' ? 'रंग' : 'colour';
+  if (!m) return null;
   const n = parseInt(m[1], 16);
   const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   // Colours with almost no colour in them are black, grey or white.
   if (Math.max(...c) - Math.min(...c) < 22) {
     const l = (c[0] + c[1] + c[2]) / 3;
-    const key = l < 60 ? 'black' : l > 232 ? 'white' : 'grey';
-    const k = COLOURS.find((x) => x[0] === key)!;
-    return lang === 'hi' ? k[3] : k[2];
+    return l < 60 ? 'black' : l > 232 ? 'white' : 'grey';
   }
   let best = COLOURS[0];
   let bd = Infinity;
@@ -50,7 +56,7 @@ export function colourName(hex: string, lang: Lang): string {
       best = k;
     }
   }
-  return lang === 'hi' ? best[3] : best[2];
+  return best[0];
 }
 
 const T = {

@@ -1,10 +1,13 @@
 /* ProDraw service worker: lets the app open with no internet after the first visit.
  * Pages: network first (so updates arrive), cached copy when offline.
  * Files: cached copy first, refreshed in the background. */
-const CACHE = 'prodraw-v1';
+const CACHE = 'prodraw-v2';
+const NAMES = ['black', 'blue', 'brown', 'cream', 'darkgreen', 'green', 'grey', 'lightblue', 'orange', 'pink', 'purple', 'red', 'skyblue', 'white', 'yellow'];
+/** The spoken colour names, so "Colour names" videos work with no internet. */
+const NAME_CLIPS = ['en', 'hi'].flatMap((l) => NAMES.map((n) => `./colour-names/${l}/${n}.mp3`));
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest', './favicon.svg', './icons/icon-192.png'])).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './manifest.webmanifest', './favicon.svg', './icons/icon-192.png', ...NAME_CLIPS])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

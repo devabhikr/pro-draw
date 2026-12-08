@@ -10,7 +10,7 @@ import { templateLines } from '../story/templates';
 import { DEFAULT_THEME } from './theme';
 import { COUNT_PAUSE, countRecapLen, countRecapMarkup, numberWord } from './count';
 import { countGroups, countRecapOf, finishStart, recapOf } from './fun';
-import { recapLen } from './learn';
+import { recapLen, recapPer } from './learn';
 
 const style = (color: string) => ({ fill: { kind: 'solid' as const, color }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } });
 
@@ -50,7 +50,7 @@ describe('counting', () => {
     const r = recapOf(d)!;
     const c = countRecapOf(d)!;
     expect(r.start).toBeGreaterThan(drawAnimTotal(d));
-    expect(c.start).toBeCloseTo(r.start + recapLen(r.colours.length), 5);
+    expect(c.start).toBeCloseTo(r.start + recapLen(r.colours.length, recapPer(d)), 5);
     expect(finishStart(d)).toBeCloseTo(c.start + countRecapLen(1), 5);
     const m = countRecapMarkup(d, c.groups, 1);
     expect(m).toContain("Let's count!");

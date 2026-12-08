@@ -2115,3 +2115,8 @@ kbd {
 .all-tools-btn {
   white-space: nowrap;
 }
+.sub-options {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 6px 26px;
+}
