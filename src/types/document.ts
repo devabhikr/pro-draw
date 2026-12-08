@@ -314,10 +314,10 @@ export interface VideoTheme {
   board: 'none' | 'paper' | 'notebook' | 'chalkboard' | 'easel';
   frame: 'none' | 'wood' | 'crayon' | 'stars';
   /** What the colours are picked from (shown when a layer has "colour box" on). */
-  colourBox: 'dishes' | 'palette' | 'crayons' | 'pencils';
-  boxPlace: 'bottom' | 'left' | 'right';
+  colourBox: 'dishes' | 'palette' | 'crayons' | 'pencils' | 'markers';
+  boxPlace: 'bottom' | 'left' | 'right' | 'top';
   /** What colours the shapes in. */
-  brush: 'brush' | 'crayon' | 'pencil' | 'marker';
+  brush: 'brush' | 'crayon' | 'pencil' | 'marker' | 'circle';
   /** Fun when a colour is picked: it wiggles, paint splashes, a pop sound. */
   pickFx?: boolean;
   /** Fun at the end: the picture bounces, confetti and stars, big text and clapping. */

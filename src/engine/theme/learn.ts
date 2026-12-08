@@ -46,7 +46,9 @@ export function nameMarkup(doc: ProjectDocument, well: Vec2, u: number, k: numbe
   const size = u * 1.15;
   const half = (name.length * size * 0.32) + u * 0.3;
   const x = Math.max(half, Math.min(doc.canvas.width - half, well.x));
-  const y = Math.max(size, well.y - u * 2.7);
+  // Under the colour box when it is along the top (the name goes towards the picture).
+  const top = doc.theme?.boxPlace === 'top';
+  const y = top ? Math.min(doc.canvas.height - size, well.y + u * 1.9) : Math.max(size, well.y - u * 2.7);
   const tilt = Math.sin(k * 5) * 4;
   return `<g class="learn-name" transform="translate(${n1(x)} ${n1(y)}) rotate(${tilt.toFixed(1)}) scale(${sc.toFixed(3)})" pointer-events="none"><text text-anchor="middle" dominant-baseline="central" ${FONT} font-size="${n1(size)}" fill="${hex}" stroke="${edge(hex)}" stroke-width="${n1(size * 0.13)}" stroke-linejoin="round" paint-order="stroke">${esc(name)}</text></g>`;
 }

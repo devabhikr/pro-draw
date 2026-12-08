@@ -600,10 +600,16 @@ export function penMarkup(a: Pick<DrawAnimation, 'pen' | 'hand'>, p: Vec2, size:
 }
 
 /** What colours the shapes in (from the video theme). */
-export type ColourTool = 'brush' | 'crayon' | 'pencil' | 'marker';
+export type ColourTool = 'brush' | 'crayon' | 'pencil' | 'marker' | 'circle';
 
 /** The paint brush (or crayon, pencil, marker) at the painting point, in the layer's style. */
 export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: number, paint: string | null, tipWidth?: number, style: ColourTool = 'brush'): string {
+  if (style === 'circle') {
+    // A round brush tip seen from above: a ring the size of the paint it leaves (no hand).
+    const r = Math.max(size * 0.12, (tipWidth ?? size * 0.3) * 0.5);
+    const c = paint ?? '#ffffff';
+    return `<g pointer-events="none"><circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${r.toFixed(2)}" fill="${c}" fill-opacity="0.35" stroke="#ffffff" stroke-width="${(r * 0.22).toFixed(2)}"/><circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${(r * 1.11).toFixed(2)}" fill="none" stroke="#1d1d24" stroke-width="${(r * 0.08).toFixed(2)}" stroke-opacity="0.7"/></g>`;
+  }
   if (style !== 'brush') {
     const c = paint ?? '#c9c9c9';
     const body = style === 'crayon' ? CRAYON_BODY(c) : style === 'pencil' ? COLOUR_PENCIL_BODY(c) : COLOUR_MARKER_BODY(c);

@@ -264,11 +264,12 @@ export function colourBoxFor(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, col
   const t = themeOf(doc);
   const { width: W, height: H } = doc.canvas;
   const inset = themeInset(doc);
-  const side = t.boxPlace !== 'bottom';
+  const side = t.boxPlace === 'left' || t.boxPlace === 'right';
   const axis = side ? H - inset.top - inset.bottom : W - inset.left - inset.right;
   const other = side ? W : H;
   const n = Math.max(1, colors.length);
-  const sticks = t.colourBox === 'crayons' || t.colourBox === 'pencils';
+  const markers = t.colourBox === 'markers';
+  const sticks = t.colourBox === 'crayons' || t.colourBox === 'pencils' || markers;
   const r = Math.max(10, Math.min(axis / (n * (sticks ? 2 : 3.2)), other / 22, 34));
   const gap = r * (sticks ? 1.7 : 2.6);
   const trayW = n * gap + r * (t.colourBox === 'palette' ? 3.2 : 0.8);
@@ -293,6 +294,12 @@ export function colourBoxFor(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, col
     const oy = inset.top + (axis + trayW) / 2;
     toDoc = (p) => ({ x: ox + p.y, y: oy - p.x });
     frame = `translate(${n2(ox)} ${n2(oy)}) rotate(-90)`;
+  } else if (t.boxPlace === 'top') {
+    // Along the top edge, tips pointing down at the picture.
+    const ox = inset.left + (axis + trayW) / 2;
+    const oy = inset.top + margin;
+    toDoc = (p) => ({ x: ox - p.x, y: oy - p.y });
+    frame = `translate(${n2(ox)} ${n2(oy)}) rotate(180)`;
   } else {
     const ox = inset.left + (axis - trayW) / 2;
     const oy = H - inset.bottom - margin;
@@ -331,6 +338,25 @@ export function colourBoxFor(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, col
           `<path d="M${n2(x - r * k)} ${n2(y)} C${n2(x - r * k)} ${n2(y - r * 1.1 * k)} ${n2(x + r * 0.9 * k)} ${n2(y - r * 1.05 * k)} ${n2(x + r * k)} ${n2(y - r * 0.1)} C${n2(x + r * 1.05 * k)} ${n2(y + r * 0.8 * k)} ${n2(x - r * 0.7 * k)} ${n2(y + r * 1.0 * k)} ${n2(x - r * k)} ${n2(y)}Z" fill="${c}" stroke="${on ? '#1d1d24' : '#00000030'}" stroke-width="${sw(on ? 0.13 : 0.07)}"/>` +
             `<ellipse cx="${n2(x - r * 0.3)}" cy="${n2(y - r * 0.35)}" rx="${n2(r * 0.28)}" ry="${n2(r * 0.16)}" fill="#ffffff" opacity="0.45"/>`,
         );
+      });
+    } else if (markers) {
+      // A row of felt markers with their caps off, tips towards the picture; the picked one comes forward.
+      body += `<rect x="${n2(-r * 0.2)}" y="${n2(-r * 0.55)}" width="${n2(trayW + r * 0.4)}" height="${n2(r * 0.55)}" rx="${n2(r * 0.27)}" fill="#e9e4da" stroke="#00000022" stroke-width="${sw(0.06)}"/>`;
+      colors.forEach((c) => {
+        const lift = active === c ? r * 1.2 : 0;
+        const p = local.get(c)!;
+        const turn = active === c && wiggle ? ` rotate(${wiggle.toFixed(2)} ${n2(p.x)} ${n2(p.y - lift)})` : '';
+        // Local: tip at (p.x, p.y - lift), the marker going down (+y) into the holder.
+        const x = p.x;
+        const y = p.y - lift;
+        const w = r * 0.62;
+        body +=
+          `<g${turn ? ` transform="${turn.trim()}"` : ''}>` +
+          `<rect x="${n2(x - w)}" y="${n2(y + r * 1.25)}" width="${n2(w * 2)}" height="${n2(-r * 0.3 - (y + r * 1.25))}" rx="${n2(w * 0.35)}" fill="${c}" stroke="#00000040" stroke-width="${sw(0.07)}"/>` +
+          `<rect x="${n2(x - w * 0.55)}" y="${n2(y + r * 1.4)}" width="${n2(w * 0.35)}" height="${n2(-r * 0.6 - (y + r * 1.4))}" rx="${n2(w * 0.15)}" fill="#ffffff" opacity="0.35"/>` +
+          `<rect x="${n2(x - w * 0.8)}" y="${n2(y + r * 0.8)}" width="${n2(w * 1.6)}" height="${n2(r * 0.5)}" rx="${n2(w * 0.2)}" fill="#d9d6ce" stroke="#00000030" stroke-width="${sw(0.05)}"/>` +
+          `<path d="M${n2(x - w * 0.45)} ${n2(y + r * 0.8)} L${n2(x)} ${n2(y)} L${n2(x + w * 0.45)} ${n2(y + r * 0.8)} Z" fill="${c}" stroke="#00000055" stroke-width="${sw(0.05)}" stroke-linejoin="round"/>` +
+          `</g>`;
       });
     } else {
       // Crayons or pencils standing in a box, tips up (towards the picture).

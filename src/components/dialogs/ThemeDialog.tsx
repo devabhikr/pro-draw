@@ -34,17 +34,20 @@ const BOXES: [VideoTheme['colourBox'], string][] = [
   ['palette', 'Paint palette'],
   ['crayons', 'Crayon box'],
   ['pencils', 'Pencil box'],
+  ['markers', 'Marker row'],
 ];
 const PLACES: [VideoTheme['boxPlace'], string][] = [
   ['bottom', 'Bottom'],
   ['left', 'Left'],
   ['right', 'Right'],
+  ['top', 'Top'],
 ];
 const TOOLS: [VideoTheme['brush'], string][] = [
   ['brush', 'Paint brush'],
   ['crayon', 'Crayon'],
   ['pencil', 'Colour pencil'],
   ['marker', 'Marker'],
+  ['circle', 'Round brush tip (no hand)'],
 ];
 const WAITS: [string, string][] = [
   ['2', '2 s'],

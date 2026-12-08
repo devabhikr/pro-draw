@@ -888,7 +888,7 @@ export function setTheme(patch: Partial<VideoTheme>) {
   apply('Video theme', (d) => {
     const next = { ...themeOf(d), ...patch };
     // Picking crayons or pencils also colours with them (the tool can still be changed after).
-    if (patch.colourBox && !patch.brush) next.brush = patch.colourBox === 'crayons' ? 'crayon' : patch.colourBox === 'pencils' ? 'pencil' : 'brush';
+    if (patch.colourBox && !patch.brush) next.brush = patch.colourBox === 'crayons' ? 'crayon' : patch.colourBox === 'pencils' ? 'pencil' : patch.colourBox === 'markers' ? 'marker' : 'brush';
     // The end show needs a few seconds after the picture is done.
     return growTimeline({ ...d, theme: next });
   });
