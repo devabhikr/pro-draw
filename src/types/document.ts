@@ -175,6 +175,12 @@ export interface DrawAnimation {
   /** Only colour the shapes in: no outline is drawn (the lines are on another layer). */
   colourOnly?: boolean;
   /**
+   * Colour-only layer: small black parts (pupils, eyebrows, black spots) are filled
+   * in with the pen while the lines are drawn, right after the line they sit on,
+   * not later with the brush. On (undefined) by default; false turns it off.
+   */
+  blackWithLines?: boolean;
+  /**
    * Also animate colouring shapes whose colour is the same as (or very close to)
    * the background, like white on white. Off (undefined) by default: those shapes
    * just appear, because painting them would show nothing and waste video time.
