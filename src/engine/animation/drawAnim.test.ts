@@ -4,7 +4,7 @@ import { createDocument, createPathObject } from '@/services/projectService';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { objectMarkup } from '../rendering/paint';
-import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawLayerMarkup, drawSchedule, frameOf, insideRings, objectRings, orderByPreset, outlineLength, paintedPath, scribbleFor } from './drawAnim';
+import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawLayerMarkup, drawSchedule, frameOf, insideRings, objectRings, orderByPreset, outlineLength, paintedPath, scribbleFor, scribbleIn } from './drawAnim';
 
 const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
 
@@ -142,6 +142,24 @@ describe('draw & colour animation', () => {
     // Once the small shape is coloured, it no longer cuts the big one.
     const end = drawLayerMarkup(doc, l, 100, objectMarkup);
     expect(end).not.toContain('<mask');
+  });
+
+  it('does not paint the part of a shape hidden under a shape on top', async () => {
+    const { buildShape: bs } = await import('../paths/primitives');
+    let { doc } = docWithSquares();
+    const lid = doc.layerOrder[0];
+    const big = createPathObject(bs('rectangle', 400, 300, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, style, 'Big', false, { x: 1000, y: 500 });
+    const top = createPathObject(bs('rectangle', 200, 300, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, { ...style, fill: { kind: 'solid', color: '#00aa00' } }, 'Top', false, { x: 1100, y: 500 });
+    doc = addObject(addObject(doc, big), top);
+    const hidden = (p: { x: number; y: number }) => p.x > 1000 + 20 && p.x < 1200 && p.y > 350 && p.y < 650;
+    const painted = (sc: ReturnType<typeof scribbleFor>) => sc.pts.filter((p, i) => i > 0 && !sc.lifts.has(i) && !sc.lifts.has(i + 1));
+    const before = scribbleFor(doc.objects[big.id]);
+    const after = scribbleIn(doc, doc.objects[big.id]);
+    expect(painted(before).filter(hidden).length).toBeGreaterThan(10);
+    expect(painted(after).filter(hidden).length).toBe(0);
+    // The visible left half still gets painted all over.
+    for (const y of [380, 450, 500, 550, 620]) expect(after.pts.some((p) => p.x < 990 && Math.abs(p.y - y) < 30)).toBe(true);
+    expect(after.length).toBeLessThan(before.length * 0.75);
   });
 
   it.each(Array.from({ length: 10 }, (_, i) => i))('keeps the brush inside a "Λ" roof: it never crosses the empty part under it (%i)', (n) => {

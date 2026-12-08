@@ -274,7 +274,7 @@ export function DrawAnimObjectSection({ obj }: { obj: SceneObject }) {
       </div>
       <div className="row">
         <NumberField label="Draw" value={ov.draw ?? +drawDuration(obj, layer.drawAnim).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { draw: v })} title="Time to draw this shape's lines" />
-        <NumberField label="Colour" value={ov.fill ?? +fillDuration(obj, layer.drawAnim, backgroundColour(doc)).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { fill: v })} title="Time to colour in this shape" />
+        <NumberField label="Colour" value={ov.fill ?? +fillDuration(obj, layer.drawAnim, backgroundColour(doc), doc).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { fill: v })} title="Time to colour in this shape" />
       </div>
       {(ov.draw !== undefined || ov.fill !== undefined) && (
         <button type="button" className="btn small" onClick={() => cmd.setDrawOverride(obj.id, { draw: undefined, fill: undefined })}>
