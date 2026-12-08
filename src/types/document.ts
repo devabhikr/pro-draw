@@ -404,7 +404,8 @@ export interface StoryLine {
     /** Data URL of the sound (WAV or the recording). */
     src: string;
     length: number;
-    from: 'voice' | 'mic';
+    /** voice: made in the app. mic: recorded here. file: cut from your own voice file. */
+    from: 'voice' | 'mic' | 'file';
     /** What a made voice was made from (voice id + text), to know when it is out of date. */
     key?: string;
   };

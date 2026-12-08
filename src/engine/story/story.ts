@@ -34,7 +34,7 @@ export function voiceTag(story: Pick<StorySettings, 'voice' | 'pc'>): string {
 export function voiceReady(story: Pick<StorySettings, 'voice' | 'pc'>, line: StoryLine | undefined): boolean {
   const a = line?.audio;
   if (!a || !(a.length > 0)) return false;
-  return a.from === 'mic' || a.key === voiceKey(voiceTag(story), line!.text);
+  return a.from === 'mic' || a.from === 'file' || a.key === voiceKey(voiceTag(story), line!.text);
 }
 
 /** Seconds of voice for a shape's step (0 when there is none or the story is off). */
