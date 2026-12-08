@@ -27,7 +27,7 @@ import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { outlinesFromStart } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
-import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
+import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
   order: [],
@@ -626,6 +626,8 @@ export function drawAnimTotal(doc: ProjectDocument): number {
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+/** Neon: seconds a finished part shines bright. */
+export const NEON_FLASH = 0.6;
 
 /** Draw progress (0..1) and colour progress (0..1) of a shape at time t. */
 export function frameOf(item: DrawItem, t: number) {
@@ -1275,6 +1277,12 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       };
       if (fill >= 1) {
         parts.push(masked(fillBody(), '', 'cut'));
+        // Neon: a part lights up bright for a moment when it is done.
+        const lit = neonOn(doc) ? t - item.fillEnd : -1;
+        if (lit >= 0 && lit < NEON_FLASH) {
+          const k = 1 - lit / NEON_FLASH;
+          parts.push(masked(objectMarkup({ ...fillOnly, fill: { kind: 'solid', color: '#ffffff' }, opacity: o.opacity * 0.7 * k * k }), '', 'lit'));
+        }
         // Glitter shapes twinkle, shine once and pop stars.
         if (glitter && isGlitter(o)) {
           const fx = glitterFx(o, item.fillEnd, t);

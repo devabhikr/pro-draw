@@ -18,8 +18,38 @@ const BOARD_COLOUR: Record<Exclude<VideoTheme['board'], 'none'>, string> = {
   easel: '#ffffff',
 };
 
+/** Neon: glowing lines and colours on a dark night board. */
+export const neonOn = (doc: Pick<ProjectDocument, 'theme'>) => !!doc.theme?.neon;
+export const NEON_NIGHT = '#0b0820';
+export const NEON_LINES: [string, string][] = [
+  ['#3ef0ff', 'Blue'],
+  ['#ff4fd8', 'Pink'],
+  ['#7dff4f', 'Green'],
+  ['#ffe94f', 'Yellow'],
+  ['#ffffff', 'White'],
+];
+export const neonLine = (doc: Pick<ProjectDocument, 'theme'>) => doc.theme?.neonLine ?? NEON_LINES[0][0];
+
+/** Glow filter for neon (in document units: `u` is the short side of the canvas). */
+export function neonDefs(u: number): string {
+  return (
+    `<defs><filter id="neon-glow" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">` +
+    `<feColorMatrix in="SourceGraphic" type="saturate" values="1.5" result="vivid"/>` +
+    `<feGaussianBlur in="vivid" stdDeviation="${(u * 0.005).toFixed(2)}" result="near"/>` +
+    `<feGaussianBlur in="vivid" stdDeviation="${(u * 0.016).toFixed(2)}" result="far"/>` +
+    `<feMerge><feMergeNode in="far"/><feMergeNode in="near"/><feMergeNode in="near"/><feMergeNode in="vivid"/></feMerge></filter></defs>`
+  );
+}
+
+/** A layer's markup with the neon glow on it (unchanged when neon is off). */
+export function neonWrap(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, inner: string): string {
+  if (!neonOn(doc) || !inner) return inner;
+  return `${neonDefs(Math.min(doc.canvas.width, doc.canvas.height))}<g filter="url(#neon-glow)">${inner}</g>`;
+}
+
 /** The colour behind the picture: the board's colour, or null for the page colour. */
 export function boardColour(doc: Pick<ProjectDocument, 'theme'>): string | null {
+  if (neonOn(doc)) return NEON_NIGHT;
   const b = themeOf(doc).board;
   return b === 'none' ? null : BOARD_COLOUR[b];
 }
@@ -33,17 +63,21 @@ const luminance = (c: string) => {
   return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
 };
 
-export const isChalk = (doc: Pick<ProjectDocument, 'theme'>) => themeOf(doc).board === 'chalkboard';
+export const isChalk = (doc: Pick<ProjectDocument, 'theme'>) => themeOf(doc).board === 'chalkboard' && !neonOn(doc);
 
-/** On a chalkboard, black and very dark lines are drawn in white chalk. */
+/** Dark lines change colour on this board (chalk, or neon). */
+export const changesInk = (doc: Pick<ProjectDocument, 'theme'>) => isChalk(doc) || neonOn(doc);
+
+/** On a chalkboard, black and very dark lines are drawn in white chalk; with neon, in the neon colour. */
 export function inkColour(doc: Pick<ProjectDocument, 'theme'>, c: string): string {
-  return isChalk(doc) && luminance(c) < 0.25 ? CHALK : c;
+  if (luminance(c) >= 0.25) return c;
+  return neonOn(doc) ? neonLine(doc) : isChalk(doc) ? CHALK : c;
 }
 
 /** The shape with its line in chalk (on a chalkboard), else unchanged. */
 export function chalkObject(doc: Pick<ProjectDocument, 'theme'>, o: PathObject): PathObject {
   const p = o.stroke.paint;
-  if (!isChalk(doc) || p.kind !== 'solid') return o;
+  if (!changesInk(doc) || p.kind !== 'solid') return o;
   const c = inkColour(doc, p.color);
   return c === p.color ? o : { ...o, stroke: { ...o.stroke, paint: { ...p, color: c } } };
 }
@@ -87,6 +121,15 @@ export function themeBackMarkup(doc: Pick<ProjectDocument, 'theme' | 'canvas'>):
   const { width: W, height: H } = doc.canvas;
   const u = Math.min(W, H);
   const rand = rng(7);
+  if (neonOn(doc)) {
+    // Night sky: dark blue-purple with a soft light in the middle and tiny stars.
+    let stars = '';
+    for (let i = 0; i < 70; i++) stars += `<circle cx="${n2(rand() * W)}" cy="${n2(rand() * H)}" r="${n2(u * (0.0015 + rand() * 0.0025))}" opacity="${(0.25 + rand() * 0.5).toFixed(2)}"/>`;
+    return (
+      `<defs><radialGradient id="th-night" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#1d1546"/><stop offset="1" stop-color="${NEON_NIGHT}"/></radialGradient></defs>` +
+      `<rect width="${W}" height="${H}" fill="url(#th-night)"/><g fill="#ffffff">${stars}</g>`
+    );
+  }
   switch (t.board) {
     case 'none':
       return '';
