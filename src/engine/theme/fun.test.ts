@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import type { ProjectDocument } from '@/types/document';
+import { documentToSvg } from '../rendering/paint';
 import { createDocument, createPathObject } from '@/services/projectService';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawSchedule } from '../animation/drawAnim';
 import { audibleClips } from '../audio/audioMix';
-import { CHEER_LEN, CHEER_SRC, cheerAt, DIP_AT, drawSfxTimes, finishEnd, finishMarkup, finishScale, finishStart, FINISH_LEN, funClips, glitterFx, glitterTimes, pickFx, pickTimes } from './fun';
+import { BOUNCE_LEN, bounceScale, rainbowMarkup, rainbowStart, RAINBOW_LEN, CHEER_LEN, CHEER_SRC, cheerAt, DIP_AT, drawSfxTimes, finishEnd, finishMarkup, finishScale, finishStart, FINISH_LEN, funClips, glitterFx, glitterTimes, pickFx, pickTimes } from './fun';
 import { DEFAULT_THEME } from './theme';
 
 const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
@@ -115,5 +116,34 @@ describe('sound effects', () => {
     expect(drawSfxTimes(d).scratch.length).toBeGreaterThan(0);
     const withOwn = { ...d, audio: { duck: true, clips: [{ id: 'x', name: 'p', kind: 'effect', src: 'sfx:pencil', length: 2, start: 0, duration: 1, trimStart: 0, volume: 1, fadeIn: 0, fadeOut: 0, loop: true, muted: false, auto: true }] } } as ProjectDocument;
     expect(drawSfxTimes(withOwn).scratch).toEqual([]);
+  });
+});
+
+describe('rainbow sweep and bounce', () => {
+  it('are off unless turned on', () => {
+    const d = doc({});
+    expect(rainbowStart(d)).toBeNull();
+    expect(rainbowMarkup(d, 100)).toBe('');
+  });
+
+  it('the rainbow crosses the picture after it is done, and the video waits for it', () => {
+    const d = doc({ rainbowFx: true } as never);
+    const s = rainbowStart(d)!;
+    expect(s).toBeGreaterThan(drawAnimTotal(d));
+    expect(rainbowMarkup(d, s - 0.1)).toBe('');
+    expect(rainbowMarkup(d, s + RAINBOW_LEN / 2)).toContain('fun-rainbow');
+    expect(rainbowMarkup(d, s + RAINBOW_LEN + 0.1)).toBe('');
+    expect(finishEnd(d)).toBeGreaterThanOrEqual(s + RAINBOW_LEN);
+  });
+
+  it('a part bounces just after it is coloured, then stays still', () => {
+    expect(bounceScale(-0.1)).toBe(1);
+    expect(bounceScale(0.1)).toBeGreaterThan(1.05);
+    expect(bounceScale(BOUNCE_LEN)).toBe(1);
+    const d = doc({ bounceFx: true } as never);
+    const l = d.layers[d.layerOrder[0]] as never;
+    const it = drawSchedule(d, l).items[0];
+    expect(documentToSvg(d, { time: it.fillEnd + 0.1 })).toMatch(/scale\(1\.\d+\)/);
+    expect(documentToSvg(d, { time: it.fillEnd + BOUNCE_LEN + 0.1 })).not.toMatch(/scale\(1\.\d+\) translate/);
   });
 });

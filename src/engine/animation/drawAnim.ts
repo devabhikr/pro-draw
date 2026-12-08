@@ -18,7 +18,7 @@ import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
-import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
+import { bounceScale, dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
 import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPhase } from '../theme/silly';
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
@@ -1190,7 +1190,12 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         return `<g mask="url(#${mid})">${body}</g>`;
       };
       if (fill >= 1) {
-        parts.push(masked(fillBody() + lookOv(1), '', 'cut'));
+        // Fun: the part bounces when it is done.
+        const bs = themeOf(doc).bounceFx ? bounceScale(t - item.fillEnd) : 1;
+        const cx = (fb.minX + fb.maxX) / 2;
+        const cy = (fb.minY + fb.maxY) / 2;
+        const bounce = (m: string) => (bs === 1 ? m : `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) scale(${bs.toFixed(4)}) translate(${(-cx).toFixed(1)} ${(-cy).toFixed(1)})">${m}</g>`);
+        parts.push(bounce(masked(fillBody() + lookOv(1), '', 'cut')));
         // Neon: a part lights up bright for a moment when it is done.
         const lit = neonOn(doc) ? t - item.fillEnd : -1;
         if (lit >= 0 && lit < NEON_FLASH) {
