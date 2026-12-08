@@ -680,7 +680,7 @@ export function joinDoubleLines(ink: Uint8Array, W: number, H: number, gap: numb
  * Ink → centre-line strokes. Solid areas far thicker than a line (pupils, a
  * black nose) are returned as a mask instead, to become filled shapes.
  */
-function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: Placement, onProgress?: (f: number) => void) {
+function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: Placement, onProgress?: (f: number) => void, blobsAsLines = false) {
   const { width: W, height: H } = img;
   const N = W * H;
   const noise = Math.max(4, o.noise);
@@ -837,6 +837,65 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
       if (anchors.length >= 2) lines.push({ anchors, closed: false, width: Math.max(1, 2 * r) * place.scale, color: toHex(inkColor) });
     }
   }
+  // 6. Solid dark areas as pen lines too (cartoon): black is drawn with the pen,
+  // never painted with the brush. Each area becomes thick line(s) along its middle.
+  if (blobsAsLines) {
+    const cc = components(blob, W, H, true, (v) => v === 1);
+    const groups = new Map<number, number[]>();
+    for (let p = 0; p < N; p++) if (blob[p]) (groups.get(cc.label[p]) ?? groups.set(cc.label[p], []).get(cc.label[p])!).push(p);
+    for (const px of groups.values()) {
+      let x0 = W;
+      let y0 = H;
+      let x1 = 0;
+      let y1 = 0;
+      for (const p of px) {
+        const x = p % W;
+        const y = (p - x) / W;
+        x0 = Math.min(x0, x);
+        y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x);
+        y1 = Math.max(y1, y);
+      }
+      const bw = x1 - x0 + 3;
+      const bh = y1 - y0 + 3;
+      const m = new Uint8Array(bw * bh);
+      for (const p of px) m[((p - (p % W)) / W - y0 + 1) * bw + (p % W) - x0 + 1] = 1;
+      const d = distanceInside(m, bw, bh);
+      const sk = skeletonize(m, bw, bh);
+      const { chains } = skeletonChains(sk, bw, bh);
+      let deep = 0;
+      for (let i = 0; i < d.length; i++) if (d[i] > deep) deep = d[i];
+      const bpaths = joinChains(chains, bw, Math.max(3, Math.round(deep)), 2).filter((pp) => pp.pts.length >= Math.max(2, deep));
+      const local: Placement = { scale: place.scale, offset: { x: place.offset.x + (x0 - 1) * place.scale, y: place.offset.y + (y0 - 1) * place.scale } };
+      let added = 0;
+      for (const path of bpaths) {
+        const pts = path.pts.map((p) => ({ x: (p % bw) + 0.5, y: Math.floor(p / bw) + 0.5 }));
+        // Wide enough to cover the area: the deepest point along this path.
+        let r = 0;
+        for (const p of path.pts) r = Math.max(r, d[p]);
+        const closed = path.closed && pts.length >= 8;
+        const anchors = closed ? fitLoop(smoothClosed(pts, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, local) : fitOpen(smoothOpen(pts, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, local);
+        if (anchors.length >= 2) {
+          lines.push({ anchors, closed: closed && anchors.length >= 2, width: Math.max(1, 2 * r + 1) * place.scale, color: toHex(inkColor) });
+          added++;
+        }
+      }
+      if (!added) {
+        // Round: a dot (one short thick line through its middle).
+        let sx = 0;
+        let sy = 0;
+        for (const p of px) {
+          sx += (p % W) + 0.5;
+          sy += Math.floor(p / W) + 0.5;
+        }
+        const cx = sx / px.length;
+        const cy = sy / px.length;
+        const anchors = fitOpen([{ x: cx - 0.5, y: cy }, { x: cx + 0.5, y: cy }], { detail: o.detail, cornerAngle: o.cornerAngle }, place);
+        if (anchors.length >= 2) lines.push({ anchors, closed: false, width: Math.max(1, 2 * deep) * place.scale, color: toHex(inkColor) });
+      }
+    }
+    blob.fill(0);
+  }
   return { lines, blob, half, inkColor };
 }
 
@@ -888,13 +947,88 @@ export function traceLineArt(img: TraceImage, o: TraceOptions, place: Placement 
   return { lines, fills: fills.map((f) => f.shape) };
 }
 
+/**
+ * Lines along the edges between two colour areas where the picture has no
+ * drawn line (no ink nearby). Edges between near-same colours are skipped.
+ */
+export function edgeLines(region: Int32Array, colourOf: (r: number) => number[], ink: Uint8Array, W: number, H: number, half: number, o: TraceOptions, place: Placement, inkColor: number[]): TracedLine[] {
+  const N = W * H;
+  // Ink grown by a little more than half a line: edges there already have a line.
+  const reach = Math.max(2, Math.round(half + 2));
+  const inkD = new Float32Array(N).fill(Infinity);
+  {
+    const q: number[] = [];
+    for (let p = 0; p < N; p++)
+      if (ink[p]) {
+        inkD[p] = 0;
+        q.push(p);
+      }
+    for (let i = 0; i < q.length; i++) {
+      const p = q[i];
+      if (inkD[p] >= reach) continue;
+      const x = p % W;
+      const y = (p - x) / W;
+      for (let k = 0; k < 8; k++) {
+        const xx = x + NX[k];
+        const yy = y + NY[k];
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const r = yy * W + xx;
+        if (inkD[r] <= inkD[p] + 1) continue;
+        inkD[r] = inkD[p] + 1;
+        q.push(r);
+      }
+    }
+  }
+  const differ = (a: number, b: number) => {
+    if (a < 0 || b < 0 || a === b) return false;
+    const ca = colourOf(a);
+    const cb = colourOf(b);
+    return (ca[0] - cb[0]) ** 2 + (ca[1] - cb[1]) ** 2 + (ca[2] - cb[2]) ** 2 > 45 * 45;
+  };
+  // Edge pixels: a pixel whose right or lower neighbour is another colour area, both sides marked.
+  const edge = new Uint8Array(N);
+  let count = 0;
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const p = y * W + x;
+      if (inkD[p] <= reach) continue;
+      for (const q of [p + 1, p + W]) {
+        if (inkD[q] <= reach || !differ(region[p], region[q])) continue;
+        edge[p] = 1;
+        edge[q] = 1;
+        count++;
+      }
+    }
+  if (!count) return [];
+  const skel = skeletonize(edge, W, H);
+  const { chains } = skeletonChains(skel, W, H);
+  // Only real outlines: short bits (jagged corners, specks) are dropped.
+  const minLen = Math.max(12, Math.round(half * 6));
+  const paths = joinChains(chains, W, Math.max(3, Math.round(half * 2.5 + 2)), minLen);
+  const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
+  const width = Math.max(1, 2 * half) * place.scale;
+  const out: TracedLine[] = [];
+  for (const path of paths) {
+    const pts = path.pts.map((p) => ({ x: (p % W) + 0.5, y: Math.floor(p / W) + 0.5 }));
+    let anchors: Anchor[] = [];
+    let closed = path.closed && pts.length >= 8;
+    if (closed) {
+      anchors = fitLoop(smoothClosed(pts, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, place);
+      if (anchors.length < 2) closed = false;
+    }
+    if (!closed) anchors = fitOpen(smoothOpen(pts, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, place);
+    if (anchors.length >= 2) out.push({ anchors, closed, width, color: toHex(inkColor) });
+  }
+  return out;
+}
+
 export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): CartoonResult {
   const { width: W, height: H } = img;
   const N = W * H;
   const noise = Math.max(4, o.noise);
   // 1–4. Ink → centre lines (and solid dark areas).
   const ink = cartoonInk(img, Math.max(20, Math.min(230, o.threshold)));
-  const { lines, blob, half } = centreLines(img, ink, o, place, onProgress);
+  const { lines, blob, half, inkColor } = centreLines(img, ink, o, place, onProgress, true);
   const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   onProgress?.(0.55);
 
@@ -1042,6 +1176,9 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
     }
   }
   found.sort((a, b) => b.area - a.area);
+  // Colour parts without an outline (a flat sun on a blue sky) get one, so every
+  // part is drawn as a line first and coloured after, like the rest.
+  lines.push(...edgeLines(region, (r) => centers[cc.values[r]], ink, W, H, half, o, place, inkColor));
   onProgress?.(1);
   return { lines, fills: found.map((f) => f.shape) };
 }
