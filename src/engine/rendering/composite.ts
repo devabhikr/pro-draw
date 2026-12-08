@@ -3,6 +3,7 @@
  * Used for PNG/JPG export, the paint bucket's "sample all layers" mode,
  * the eyedropper, and (Phase 8) video frames. Never modifies the document.
  */
+import { loopMix } from '../theme/loop';
 import { layerAlpha, layerShown } from '../document/groups';
 import type { ProjectDocument } from '@/types/document';
 import { documentToSvg } from './paint';
@@ -125,5 +126,14 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
   await flush();
   ctx.restore();
   if (front) ctx.drawImage(await svgImage(front), 0, 0, W, H);
+  // Loop ending: the start of the video fades in over the end.
+  const mix = opts.time !== undefined && !opts.exclude ? loopMix(doc, opts.time) : 0;
+  if (mix > 0) {
+    const start = await renderComposite(doc, { ...opts, canvas: undefined, time: 0 });
+    ctx.save();
+    ctx.globalAlpha = mix;
+    ctx.drawImage(start, 0, 0, W, H);
+    ctx.restore();
+  }
   return canvas;
 }

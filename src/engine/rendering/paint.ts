@@ -9,6 +9,7 @@ import { drawAnimTotal, drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '..
 import { resolveArt } from '../animation/realBrushArt';
 import { syncAnimated } from '../animation/keyframes';
 import { finishMarkup } from '../theme/fun';
+import { loopMix } from '../theme/loop';
 import { stickerFrom, stickerMarkup } from '../theme/stickers';
 import { boardColour, chalkObject, isChalk, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
 
@@ -210,6 +211,7 @@ export interface SvgOptions {
 }
 
 export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
+  const original = doc;
   if (opts.time !== undefined) doc = syncAnimated(doc, opts.time);
   const { width, height, background } = doc.canvas;
   const transparent = opts.transparent ?? doc.canvas.transparent;
@@ -248,6 +250,9 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   // Pens, brushes and hands go above every layer.
   if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, om, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
   if (opts.time !== undefined && (opts.fun ?? true)) parts.push(finishMarkup(doc, opts.time));
+  // Loop ending: the start of the video fades in over the end.
+  const mix = opts.time !== undefined && !opts.layerIds && !transparent ? loopMix(doc, opts.time) : 0;
+  if (mix > 0) parts.push(`<g data-loop="" opacity="${mix.toFixed(3)}">${documentToSvg(original, { ...opts, width: undefined, height: undefined, time: 0 }).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</g>`);
   parts.push('</svg>');
   // Real brush pictures go in as data URLs, so the SVG works on its own (export, video).
   return resolveArt(parts.join(''), 'data');

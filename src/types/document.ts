@@ -309,6 +309,15 @@ export interface AudioSettings {
 }
 
 /** Look of the video: what the picture is drawn on, the frame, the colour box and the colouring tool. */
+/** A small picture (channel logo) shown in a corner for the whole video. */
+export interface ThemeLogo {
+  /** The picture as a data URL (made small when it is picked). */
+  src: string;
+  corner: 'tl' | 'tr' | 'bl' | 'br';
+  /** Size as a part of the video's shorter side (default 0.16). */
+  size?: number;
+}
+
 export interface VideoTheme {
   /** none: the page colour; the others draw a board behind the picture. */
   board: 'none' | 'paper' | 'notebook' | 'chalkboard' | 'easel';
@@ -350,6 +359,10 @@ export interface VideoTheme {
   dashed?: boolean;
   /** Write the picture's name at the bottom when it is finished, traced letter by letter. */
   traceName?: boolean;
+  /** Loop ending: after the end, the picture fades back to how the video starts, so it plays round and round smoothly. */
+  loop?: boolean;
+  /** Channel logo in a corner of the video. */
+  logo?: ThemeLogo;
   /** Real brush (p5.brush): hand-made looking lines and colours in the animation and video. Off unless switched on. */
   realBrush?: RealBrushSettings;
 }

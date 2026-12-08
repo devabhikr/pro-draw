@@ -4,7 +4,7 @@
  * picture of how it looks; the canvas and the exported video change with it.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import type { VideoTheme } from '@/types/document';
+import type { ThemeLogo, VideoTheme } from '@/types/document';
 import { useDocument } from '@/stores/hooks';
 import { colourBoxFor, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
 import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
@@ -109,8 +109,65 @@ function FinishText({ value }: { value: string }) {
   );
 }
 
+const CORNERS: [ThemeLogo['corner'], string][] = [
+  ['tl', 'Top left'],
+  ['tr', 'Top right'],
+  ['bl', 'Bottom left'],
+  ['br', 'Bottom right'],
+];
+
+/** Makes the picked picture small (at most 256 px) and keeps it as a PNG data URL. */
+async function smallPicture(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 256 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(bmp.width * k));
+  c.height = Math.max(1, Math.round(bmp.height * k));
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close();
+  return c.toDataURL('image/png');
+}
+
+/** Channel logo: pick a picture, its corner and its size. */
+function LogoPicker({ logo }: { logo: ThemeLogo | undefined }) {
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      cmd.setTheme({ logo: { corner: logo?.corner ?? 'br', size: logo?.size ?? 0.16, src: await smallPicture(file) } });
+    } catch {
+      /* not a picture */
+    }
+  };
+  return (
+    <div className="logo-picker">
+      <div className="theme-row">
+        <span className="muted small">Logo</span>
+        {logo?.src && <img src={logo.src} alt="logo" className="logo-thumb" />}
+        <label className="btn small">
+          {logo?.src ? 'Change' : 'Pick a picture'}
+          <input type="file" accept="image/*" hidden data-testid="logo-input" onChange={(e) => void pick(e.target.files?.[0])} />
+        </label>
+        {logo?.src && (
+          <button className="btn small" data-testid="logo-remove" onClick={() => cmd.setTheme({ logo: undefined })}>
+            Remove
+          </button>
+        )}
+      </div>
+      {logo?.src && (
+        <>
+          <Choice testid="logo-corner" items={CORNERS} value={logo.corner} onPick={(corner) => cmd.setTheme({ logo: { ...logo, corner } })} />
+          <div className="theme-row">
+            <span className="muted small">Size</span>
+            <input type="range" min={0.08} max={0.3} step={0.01} value={logo.size ?? 0.16} data-testid="logo-size" onChange={(e) => cmd.setTheme({ logo: { ...logo, size: Number(e.target.value) } })} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 /** The answer for "guess the picture": saved when you leave the box or press Enter. */
-function PictureName({ value, placeholder }: { value: string; placeholder: string }) {
+function PictureName({ value, placeholder, testid = 'picture-name' }: { value: string; placeholder: string; testid?: string }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const save = () => text !== value && cmd.setTheme({ pictureName: text.slice(0, 40) });
@@ -118,7 +175,7 @@ function PictureName({ value, placeholder }: { value: string; placeholder: strin
     <input
       type="text"
       className="theme-text"
-      data-testid="picture-name"
+      data-testid={testid}
       value={text}
       maxLength={40}
       placeholder={placeholder}
@@ -195,9 +252,15 @@ export function ThemeDialog() {
         {theme.traceName && (
           <div className="theme-row">
             <span className="muted small">Name</span>
-            <PictureName value={theme.pictureName ?? ''} placeholder={/^untitled/i.test(doc.name) ? 'for example: dinosaur' : doc.name} />
+            <PictureName testid="trace-name-text" value={theme.pictureName ?? ''} placeholder={/^untitled/i.test(doc.name) ? 'for example: dinosaur' : doc.name} />
           </div>
         )}
+      </Section>
+      <Section title="Ending and logo">
+        <label className="check" data-testid="theme-loop">
+          <input type="checkbox" checked={!!theme.loop} onChange={(e) => cmd.setTheme({ loop: e.target.checked })} /> Loop ending: at the end the picture fades back to the start, so the video plays round and round smoothly
+        </label>
+        <LogoPicker logo={theme.logo} />
       </Section>
       <Section title="Fun">
         <label className="check" data-testid="fun-pick">

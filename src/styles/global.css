@@ -2142,3 +2142,16 @@ kbd {
 .sticker-card:hover {
   border-color: var(--accent);
 }
+.loop-overlay > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.logo-thumb {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  border-radius: 6px;
+  background: #f3f3f6;
+}

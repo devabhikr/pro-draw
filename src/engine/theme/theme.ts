@@ -217,6 +217,7 @@ export function themeFrontMarkup(doc: Pick<ProjectDocument, 'theme' | 'canvas'>)
     along(W, H - e / 2, 0, H - e / 2);
     along(e / 2, H - e, e / 2, e);
   }
+  out += logoMarkup(doc);
   return out;
 }
 
@@ -380,4 +381,18 @@ export function colourBoxFor(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, col
     return `<g class="palette" pointer-events="none" transform="${frame}">${body}</g>`;
   };
   return { pos, r, markup };
+}
+
+
+/** The channel logo in its corner (inside any frame), or nothing. */
+export function logoMarkup(doc: Pick<ProjectDocument, 'theme' | 'canvas'>): string {
+  const logo = themeOf(doc).logo;
+  if (!logo?.src || !/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(logo.src)) return '';
+  const { width: W, height: H } = doc.canvas;
+  const inset = themeInset(doc);
+  const s = Math.min(W, H) * Math.max(0.06, Math.min(0.35, logo.size ?? 0.16));
+  const pad = Math.min(W, H) * 0.025;
+  const x = logo.corner === 'tl' || logo.corner === 'bl' ? inset.left + pad : W - inset.right - pad - s;
+  const y = logo.corner === 'tl' || logo.corner === 'tr' ? inset.top + pad : H - inset.bottom - pad - s;
+  return `<image data-logo="" x="${n2(x)}" y="${n2(y)}" width="${n2(s)}" height="${n2(s)}" preserveAspectRatio="xMidYMid meet" href="${logo.src.replace(/"/g, '%22')}"/>`;
 }
