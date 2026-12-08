@@ -219,16 +219,39 @@ export function skeletonize(mask: Uint8Array, W: number, H: number): Uint8Array 
     }
     list = list.filter((p) => s[p]);
   }
-  // Remove staircase pixels: two 4-neighbours that also touch each other diagonally.
+  // Remove staircase pixels: a pixel with two 4-neighbours at a right angle
+  // (N and E, ...) whose neighbours stay connected without it. Zhang-Suen leaves
+  // such double steps on diagonal lines; there every pixel looks like a junction,
+  // the whole line becomes one junction node and short diagonal lines (sun rays)
+  // were lost. One pass in place, so only one pixel of each pair goes.
+  const ringAdj = (i: number, j: number) => {
+    const d = (j - i + 8) % 8;
+    return d === 1 || d === 7 || (i % 2 === 0 && j % 2 === 0 && (d === 2 || d === 6));
+  };
   for (const p of list) {
     const x = p % W;
     const y = (p - x) / W;
     let B = 0;
     for (let k = 0; k < 8; k++) B += nb[k] = get(x + NX[k], y + NY[k]);
-    let A = 0;
-    for (let k = 0; k < 8; k++) if (!nb[k] && nb[(k + 1) % 8]) A++;
-    const corner = (nb[0] && nb[2] && !nb[4] && !nb[6]) || (nb[2] && nb[4] && !nb[6] && !nb[0]) || (nb[4] && nb[6] && !nb[0] && !nb[2]) || (nb[6] && nb[0] && !nb[2] && !nb[4]);
-    if (B === 2 && A === 1 && corner) s[p] = 0;
+    // Only plain line pixels (2 or 3 neighbours, two of them sides at a right
+    // angle): pixels at real crossings are left alone, so crossings stay one node.
+    if (B < 2 || B > 3) continue;
+    const sides = nb[0] + nb[2] + nb[4] + nb[6];
+    const corner = (nb[0] && nb[2]) || (nb[2] && nb[4]) || (nb[4] && nb[6]) || (nb[6] && nb[0]);
+    if (!corner || sides !== 2) continue;
+    // Neighbours must form one 8-connected group without p.
+    const on: number[] = [];
+    for (let k = 0; k < 8; k++) if (nb[k]) on.push(k);
+    const seen = new Set<number>([on[0]]);
+    const stack = [on[0]];
+    while (stack.length) {
+      const i = stack.pop()!;
+      for (const j of on) if (!seen.has(j) && ringAdj(i, j)) {
+        seen.add(j);
+        stack.push(j);
+      }
+    }
+    if (seen.size === on.length) s[p] = 0;
   }
   return s;
 }
@@ -772,6 +795,47 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
     } else closed = false;
     if (!closed) anchors = fitOpen(smoothOpen(pts, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, place);
     if (anchors!.length >= 2) lines.push({ anchors: anchors!, closed, width, color: toHex(inkColor) });
+  }
+  // 5. Dots and tiny dashes (eyes, a door knob): their skeleton is too short to
+  // be a path, so they were lost. Each ink spot that no line or solid area
+  // covers becomes one short, thick line across it.
+  {
+    const covered = new Uint8Array(N);
+    for (const path of paths) for (const p of path.pts) covered[p] = 1;
+    const cc = components(ink, W, H, true, (v) => v === 1);
+    const hit = new Uint8Array(cc.sizes.length);
+    for (let p = 0; p < N; p++) if (ink[p] && (covered[p] || blob[p])) hit[cc.label[p]] = 1;
+    const acc = new Map<number, number[]>(); // n, sx, sy, sxx, syy, sxy, maxDist
+    for (let p = 0; p < N; p++) {
+      if (!ink[p]) continue;
+      const c = cc.label[p];
+      if (hit[c] || cc.sizes[c] < noise) continue;
+      const x = (p % W) + 0.5;
+      const y = Math.floor(p / W) + 0.5;
+      const a = acc.get(c) ?? acc.set(c, [0, 0, 0, 0, 0, 0, 0]).get(c)!;
+      a[0]++;
+      a[1] += x;
+      a[2] += y;
+      a[3] += x * x;
+      a[4] += y * y;
+      a[5] += x * y;
+      if (dist[p] > a[6]) a[6] = dist[p];
+    }
+    for (const [n, sx, sy, sxx, syy, sxy, r] of acc.values()) {
+      const cx = sx / n;
+      const cy = sy / n;
+      const vxx = sxx / n - cx * cx;
+      const vyy = syy / n - cy * cy;
+      const vxy = sxy / n - cx * cy;
+      // Long axis of the spot and its half length (uniform spread: half = sqrt(3 * variance)).
+      const ang = 0.5 * Math.atan2(2 * vxy, vxx - vyy);
+      const big = (vxx + vyy) / 2 + Math.sqrt(((vxx - vyy) / 2) ** 2 + vxy * vxy);
+      const reach = Math.max(0.5, Math.sqrt(3 * big) - r);
+      const dx = Math.cos(ang) * reach;
+      const dy = Math.sin(ang) * reach;
+      const anchors = fitOpen([{ x: cx - dx, y: cy - dy }, { x: cx + dx, y: cy + dy }], { detail: o.detail, cornerAngle: o.cornerAngle }, place);
+      if (anchors.length >= 2) lines.push({ anchors, closed: false, width: Math.max(1, 2 * r) * place.scale, color: toHex(inkColor) });
+    }
   }
   return { lines, blob, half, inkColor };
 }

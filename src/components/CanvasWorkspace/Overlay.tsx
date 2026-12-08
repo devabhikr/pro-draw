@@ -5,7 +5,7 @@
  */
 import type { Anchor, SceneObject, Vec2 } from '@/types/document';
 import { useAnimation, useDocument, useSelection, useTool, useUi, useView } from '@/stores/hooks';
-import { drawOrder, hasDrawAnim, objectRings } from '@/engine/animation/drawAnim';
+import { drawOrder, FLOW_LINE, FLOW_SHAPE, hasDrawAnim, isOpenLine, objectRings } from '@/engine/animation/drawAnim';
 import { hitTestObject, worldBounds } from '@/engine/selection/geometry';
 import { fromTransform, multiply, toSvgMatrix, type Matrix } from '@/engine/math/matrix';
 import { toSvgPathData } from '@/engine/paths/pathOps';
@@ -270,6 +270,9 @@ function labelPoint(o: SceneObject): Vec2 {
   return r.pts[i] ?? c;
 }
 
+/** A line of line art: drawn by its stroke only, no fill. */
+const isLineArt = (o: SceneObject) => o.fill.kind === 'none' && o.stroke.paint.kind !== 'none';
+
 /** Drawing-order numbers on the shapes of the active animated layer (and pick mode progress). */
 function OrderNumbers({ view }: { view: Matrix }) {
   const doc = useDocument((s) => s.doc);
@@ -284,6 +287,13 @@ function OrderNumbers({ view }: { view: Matrix }) {
   const hovered = hover ? doc.objects[hover] : null;
   return (
     <g className="order-numbers" pointerEvents="none">
+      {/* Drawing flow: line art is tinted, closed shapes in one colour and open lines in another. */}
+      {!pick &&
+        order.map((id) => {
+          const o = doc.objects[id];
+          if (!o || !isLineArt(o)) return null;
+          return <Outline key={id} o={o} view={view} width={2} color={isOpenLine(o) ? FLOW_LINE : FLOW_SHAPE} />;
+        })}
       {hovered && hovered.layerId === layer.id && <Outline o={hovered} view={view} width={2.5} />}
       {order.map((id, i) => {
         const o = doc.objects[id];
@@ -292,9 +302,10 @@ function OrderNumbers({ view }: { view: Matrix }) {
         const picked = pick ? pick.picked.includes(id) : true;
         const label = String(i + 1);
         const w = 8 + label.length * 7;
+        const tint = isLineArt(o) ? (isOpenLine(o) ? FLOW_LINE : FLOW_SHAPE) : 'var(--accent)';
         return (
           <g key={id} transform={`translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`} opacity={picked ? 1 : 0.55}>
-            <rect x={-w / 2} y={-9} width={w} height={18} rx={9} fill={picked ? 'var(--accent)' : '#555'} stroke="#fff" strokeWidth={1.5} />
+            <rect x={-w / 2} y={-9} width={w} height={18} rx={9} fill={picked ? tint : '#555'} stroke="#fff" strokeWidth={1.5} />
             <text x={0} y={4} textAnchor="middle" fontSize={11} fontWeight={700} fill="#fff" fontFamily="system-ui, sans-serif">
               {label}
             </text>

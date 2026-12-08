@@ -15,7 +15,7 @@ import { layerShown } from '../document/groups';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
-import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
+import { flattenGeometry, geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_PAD } from '../story/story';
 import { dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
@@ -116,33 +116,118 @@ export function drawOrder(doc: ProjectDocument, layer: Layer & { drawAnim: DrawA
   return [...listed, ...ids.filter((id) => !listedSet.has(id))];
 }
 
+/** One thing to order: its box, its area and whether it is an open line (not a closed shape). */
+export interface OrderItem {
+  id: Id;
+  b: { minX: number; minY: number; maxX: number; maxY: number };
+  area: number;
+  /** An open line (a ray, a branch, a mouth). Missing = a closed shape. */
+  open?: boolean;
+  /** Some points along it, to measure how close two parts really are (else their boxes are used). */
+  pts?: Vec2[];
+  /** Line width: lines closer than about this touch. */
+  w?: number;
+}
+
 /**
- * "Smart" order, the way a person draws a picture: the biggest outline first,
- * then the parts inside it (each part's own details right after it), then the
- * next big part. Parts at the same level go top to bottom, then left to right.
- * A shape belongs inside the smallest bigger shape whose box contains its box.
+ * "Smart" order, the way an artist draws: one thing at a time. A thing is a
+ * closed outline with everything that belongs to it. It is drawn as
+ *   1. its outline,
+ *   2. closed shapes stuck to it from outside (a chimney),
+ *   3. closed shapes inside it (windows, a door), each with its own details right after it,
+ *   4. lines stuck to it from outside (sun rays, a tree trunk),
+ *   5. lines inside it (eyes, a smile, branches),
+ * and only then the next thing. The main (biggest closed) thing comes first,
+ * the other things go top to bottom, then left to right.
+ * A part is inside the smallest bigger closed shape whose box contains its box.
+ * A small part outside every shape, right next to a much bigger shape, is stuck to it.
  */
-export function smartOrder(items: { id: Id; b: { minX: number; minY: number; maxX: number; maxY: number }; area: number }[]): Id[] {
+export function smartOrder(items: OrderItem[]): Id[] {
   const byArea = items.slice().sort((a, b) => b.area - a.area);
-  const children = new Map<Id | null, typeof items>();
+  const size = (it: OrderItem) => Math.max(it.b.maxX - it.b.minX, it.b.maxY - it.b.minY);
+  const parentOf = new Map<Id, Id | null>();
+  const stuck = new Set<Id>();
   byArea.forEach((it, i) => {
-    const w = it.b.maxX - it.b.minX;
-    const h = it.b.maxY - it.b.minY;
-    const tol = Math.max(2, 0.08 * Math.max(w, h));
+    const tol = Math.max(2, 0.08 * size(it));
     let parent: Id | null = null;
     // Smallest bigger shape whose box holds this one (scan from just-bigger upwards).
     for (let j = i - 1; j >= 0; j--) {
       const p = byArea[j];
-      if (p.area <= it.area * 1.05) continue;
+      if (p.open || p.area <= it.area * 1.05) continue;
       if (p.b.minX - tol <= it.b.minX && p.b.minY - tol <= it.b.minY && p.b.maxX + tol >= it.b.maxX && p.b.maxY + tol >= it.b.maxY) {
         parent = p.id;
         break;
       }
     }
-    (children.get(parent) ?? children.set(parent, []).get(parent)!).push(it);
+    parentOf.set(it.id, parent);
   });
-  // Reading order within a level: rows (by top edge, grouped by a band), then left to right.
-  const reading = (list: typeof items) => {
+  // Parts outside every shape: stuck to the nearest much bigger shape when they (almost) touch it.
+  const boxGap = (a: OrderItem, b: OrderItem) =>
+    Math.hypot(Math.max(0, a.b.minX - b.b.maxX, b.b.minX - a.b.maxX), Math.max(0, a.b.minY - b.b.maxY, b.b.minY - a.b.maxY));
+  const gap = (a: OrderItem, b: OrderItem) => {
+    const g = boxGap(a, b);
+    if (!a.pts?.length || !b.pts?.length || g > Math.max(4, 0.2 * size(b))) return g;
+    let d = Infinity;
+    for (const p of a.pts) for (const q of b.pts) d = Math.min(d, (p.x - q.x) ** 2 + (p.y - q.y) ** 2);
+    return Math.sqrt(d);
+  };
+  for (const it of byArea) {
+    if (parentOf.get(it.id) !== null) continue;
+    let best: OrderItem | null = null;
+    let bestGap = Infinity;
+    for (const p of byArea) {
+      if (p === it || p.open || stuck.has(p.id) || parentOf.get(p.id) !== null || p.area < it.area * (it.open ? 0.7 : 3)) continue;
+      const g = gap(it, p);
+      // A shape must touch. A line touching it belongs to it even when long (the walls under
+      // a roof); a short line (a sun ray) may stand a little apart, about its own length.
+      const touch = Math.max(3, 1.5 * Math.max(it.w ?? 0, p.w ?? 0));
+      const near = !it.open ? touch : p.area < it.area * 3 ? touch : Math.min(0.2 * size(p), Math.max(4, 1.5 * size(it)));
+      if (g <= near && g < bestGap) {
+        best = p;
+        bestGap = g;
+      }
+    }
+    if (best) {
+      parentOf.set(it.id, best.id);
+      stuck.add(it.id);
+    }
+  }
+  // A thing is its shape plus the parts stuck to it (a roof and the walls under it):
+  // parts inside that whole box (the door between the walls) belong to it too.
+  const whole = new Map<Id, OrderItem['b']>();
+  for (const it of byArea) {
+    const p = stuck.has(it.id) ? parentOf.get(it.id)! : null;
+    if (!p) continue;
+    const b = whole.get(p) ?? { ...byArea.find((x) => x.id === p)!.b };
+    b.minX = Math.min(b.minX, it.b.minX);
+    b.minY = Math.min(b.minY, it.b.minY);
+    b.maxX = Math.max(b.maxX, it.b.maxX);
+    b.maxY = Math.max(b.maxY, it.b.maxY);
+    whole.set(p, b);
+  }
+  for (const it of byArea) {
+    if (parentOf.get(it.id) !== null || whole.has(it.id)) continue;
+    const tol = Math.max(2, 0.08 * size(it));
+    let best: Id | null = null;
+    let bestArea = Infinity;
+    for (const [p, b] of whole) {
+      const area = (b.maxX - b.minX) * (b.maxY - b.minY);
+      if (p === it.id || area <= it.area * 1.5 || area >= bestArea) continue;
+      if (b.minX - tol <= it.b.minX && b.minY - tol <= it.b.minY && b.maxX + tol >= it.b.maxX && b.maxY + tol >= it.b.maxY) {
+        best = p;
+        bestArea = area;
+      }
+    }
+    if (best) parentOf.set(it.id, best);
+  }
+  const children = new Map<Id | null, OrderItem[]>();
+  for (const it of byArea) {
+    const p = parentOf.get(it.id) ?? null;
+    (children.get(p) ?? children.set(p, []).get(p)!).push(it);
+  }
+  // Reading order within a group: rows (by top edge, grouped by a band), then left to right.
+  const reading = (list: OrderItem[]) => {
+    if (!list.length) return list;
     const band = Math.max(8, Math.min(...list.map((x) => x.b.maxY - x.b.minY)) * 0.5);
     return list.slice().sort((a, b) => {
       const dy = a.b.minY - b.b.minY;
@@ -153,8 +238,21 @@ export function smartOrder(items: { id: Id; b: { minX: number; minY: number; max
   const visit = (parent: Id | null) => {
     const list = children.get(parent);
     if (!list) return;
-    // The biggest outline starts the picture; everything else follows in reading order.
-    const ordered = parent === null ? [list[0], ...reading(list.slice(1))] : reading(list);
+    let ordered: OrderItem[];
+    if (parent === null) {
+      // The main thing first: the biggest closed shape (else the biggest part).
+      const first = list.find((x) => !x.open) ?? list[0];
+      ordered = [first, ...reading(list.filter((x) => x !== first))];
+    } else {
+      const p = byArea.find((x) => x.id === parent)!;
+      // Long lines stuck to the shape finish its outline (walls under a roof), so they go first.
+      const long = (x: OrderItem) => stuck.has(x.id) && !!x.open && size(x) >= 0.5 * size(p);
+      // Lines inside that grow out of the outline (a chimney on a roof) are drawn with the shapes.
+      const grows = (x: OrderItem) => !stuck.has(x.id) && !!x.open && size(x) >= 0.15 * size(p) && gap(x, p) <= Math.max(3, 1.5 * Math.max(x.w ?? 0, p.w ?? 0));
+      const group = (outside: boolean, open: boolean) =>
+        reading(list.filter((x) => !long(x) && stuck.has(x.id) === outside && (!!x.open && !grows(x)) === open));
+      ordered = [...reading(list.filter(long)), ...group(true, false), ...group(false, false), ...group(true, true), ...group(false, true)];
+    }
     for (const it of ordered) {
       out.push(it.id);
       visit(it.id);
@@ -164,12 +262,36 @@ export function smartOrder(items: { id: Id; b: { minX: number; minY: number; max
   return out;
 }
 
+/** True when a line is open: not closed and its two ends are not close together. */
+/** Colours that show the drawing flow on the canvas: closed shapes and open lines. */
+export const FLOW_SHAPE = '#1e88e5';
+export const FLOW_LINE = '#f57c00';
+
+export function isOpenLine(o: ProjectDocument['objects'][Id]): boolean {
+  const g = (o as PathObject).geometry;
+  if (!g || g.closed) return false;
+  // A dot or a dash (2 nodes) is a small line, not a shape.
+  if (g.anchors.length < 3) return g.anchors.length === 2;
+  const a = g.anchors[0];
+  const z = g.anchors[g.anchors.length - 1];
+  const gb = geometryBounds(g);
+  const big = Math.max(gb.maxX - gb.minX, gb.maxY - gb.minY);
+  // A line that comes back near its start is a shape drawn as one line.
+  return Math.hypot(a.x - z.x, a.y - z.y) > Math.max(3, 0.2 * big);
+}
+
 /** Sorts object ids by an ordering preset. */
 export function orderByPreset(doc: ProjectDocument, ids: Id[], preset: DrawOrderPreset): Id[] {
   if (preset === 'stack') return ids.slice();
   const info = ids.map((id) => {
     const b = worldBounds(doc.objects[id]);
-    return { id, b, area: Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY)) };
+    const o = doc.objects[id];
+    const m = fromTransform(o.transform);
+    const flat = o.geometry ? flattenGeometry(o.geometry, 1) : [];
+    const step = Math.max(1, Math.ceil(flat.length / 64));
+    const pts = flat.filter((_, i) => i % step === 0 || i === flat.length - 1).map((p) => applyToPoint(m, p));
+    const w = o.stroke.paint.kind !== 'none' ? o.stroke.width * Math.hypot(m[0], m[1]) : 0;
+    return { id, b, area: Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY)), open: isOpenLine(o), pts, w };
   });
   if (preset === 'smart') return smartOrder(info);
   const cmp: Record<Exclude<DrawOrderPreset, 'stack' | 'smart'>, (a: (typeof info)[0], b: (typeof info)[0]) => number> = {
