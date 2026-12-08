@@ -4,7 +4,7 @@
  * on a new vector layer above the source image.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useDocument, useSelection } from "@/stores/hooks";
+import { useAllTools, useDocument, useSelection } from "@/stores/hooks";
 import { toast } from "@/stores/uiStore";
 import {
   DEFAULT_TRACE,
@@ -38,6 +38,7 @@ const MODES: { mode: TraceOptions["mode"]; label: string; title: string; patch: 
 export function TraceDialog() {
   const layerId = useSelection((s) => s.activeLayerId);
   const layer = useDocument((s) => s.doc.layers[layerId]);
+  const all = useAllTools();
   const [opts, setOpts] = useState<TraceOptions>(DEFAULT_TRACE);
   const [out, setOut] = useState<TraceOutput>({
     colorMode: "image",
@@ -224,7 +225,7 @@ export function TraceDialog() {
           </div>
           <div className="trace-controls">
             <div className="seg wide">
-              {MODES.map((m) => (
+              {MODES.filter((m) => all || m.mode === "cartoon" || m.mode === "shapes" || m.mode === opts.mode).map((m) => (
                 <button
                   key={m.mode}
                   type="button"

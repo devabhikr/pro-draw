@@ -20,10 +20,11 @@ import { Rulers } from './Rulers';
 import { ContextMenu } from './ContextMenu';
 import { flushLiveEdit, pickInOrder } from '@/app/commands';
 import { cursorStore } from '@/stores/cursorStore';
+import { prefsStore } from '@/stores/prefsStore';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 function GridOverlay() {
-  const show = usePrefs((s) => s.showGrid);
+  const show = usePrefs((s) => s.showGrid && s.allTools);
   const size = usePrefs((s) => s.gridSize);
   const zoom = useView((s) => s.zoom);
   const panX = useView((s) => s.panX);
@@ -95,7 +96,7 @@ export function Workspace() {
   // Touch fingers currently on the canvas (screen coords), for two-finger pinch zoom / pan.
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ dist: number; mid: { x: number; y: number } } | null>(null);
-  const showRulers = usePrefs((s) => s.showRulers);
+  const showRulers = usePrefs((s) => s.showRulers && s.allTools);
 
   // Viewport size tracking + initial fit.
   useEffect(() => {
@@ -309,6 +310,7 @@ export function Workspace() {
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (!prefsStore.getState().allTools) return;
     const p = toPointer(e);
     const doc = documentStore.getState().doc;
     const hit = hitTestDocument(doc, p.doc, { tolerance: 6 / viewStore.getState().zoom, interiorOfClosed: true });

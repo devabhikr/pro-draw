@@ -15,3 +15,6 @@ export const useTool = <T,>(sel: (s: ToolState) => T) => useStore(toolStore, sel
 export const usePrefs = <T,>(sel: (s: PrefsState) => T) => useStore(prefsStore, sel);
 export const useUi = <T,>(sel: (s: UiState) => T) => useStore(uiStore, sel);
 export const useAnimation = <T,>(sel: (s: AnimationState) => T) => useStore(animationStore, sel);
+
+/** "Show all tools" switch: false hides the buttons a draw-and-colour video does not need. */
+export const useAllTools = () => useStore(prefsStore, (s) => s.allTools);

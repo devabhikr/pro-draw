@@ -5,6 +5,7 @@ import { ColorField, NumberField, Select, IconButton } from '../common/Fields';
 import { useRef, useState } from 'react';
 import { PATTERN_NAMES, TEXTURE_NAMES, textureLabel } from '@/engine/rendering/paint';
 import { loadImageFill } from '@/services/imageFill';
+import { useAllTools } from '@/stores/hooks';
 
 type Kind = 'none' | 'solid' | 'linear' | 'radial' | 'pattern' | 'texture' | 'image';
 
@@ -46,16 +47,19 @@ function withAngle(p: Extract<Paint, { kind: 'linear' }>, deg: number): Paint {
 }
 
 export function PaintEditor({ paint, onChange, onLive, secondary, allowGradient = true }: { paint: Paint; onChange: (p: Paint) => void; onLive: (p: Paint) => void; secondary: string; allowGradient?: boolean }) {
+  const all = useAllTools();
+  // Gradients and pictures are hidden unless "All tools" is on (or the shape already uses one).
+  const extra = (k: Kind) => all || paint.kind === k;
   const kinds: { value: Kind; label: string; disabled?: boolean }[] = [
     { value: 'none', label: 'None' },
     { value: 'solid', label: 'Solid colour' },
     ...(allowGradient
       ? [
-          { value: 'linear' as Kind, label: 'Linear gradient' },
-          { value: 'radial' as Kind, label: 'Radial gradient' },
+          ...(extra('linear') ? [{ value: 'linear' as Kind, label: 'Linear gradient' }] : []),
+          ...(extra('radial') ? [{ value: 'radial' as Kind, label: 'Radial gradient' }] : []),
           { value: 'pattern' as Kind, label: 'Pattern' },
           { value: 'texture' as Kind, label: 'Texture (crayon, paper…)' },
-          { value: 'image' as Kind, label: 'Picture…' },
+          ...(extra('image') ? [{ value: 'image' as Kind, label: 'Picture…' }] : []),
         ]
       : []),
   ];

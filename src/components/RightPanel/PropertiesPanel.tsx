@@ -1,7 +1,7 @@
 /** Right properties panel: selected object, fill, stroke, path and document settings. */
 import { useState } from 'react';
 import type { Paint, SceneObject, StrokeStyle } from '@/types/document';
-import { useDocument, useSelection, useTool } from '@/stores/hooks';
+import { useAllTools, useDocument, useSelection, useTool } from '@/stores/hooks';
 import { documentStore } from '@/stores/documentStore';
 import { toolStore } from '@/stores/toolStore';
 import { geometryBounds } from '@/engine/paths/pathOps';
@@ -100,6 +100,7 @@ function StrokeSection({ objs }: { objs: SceneObject[] }) {
   const s = first.stroke;
   const set = (label: string, patch: Partial<StrokeStyle>, live = false) =>
     (live ? cmd.liveEditSelected : cmd.updateSelected)(label, (o) => ({ ...o, stroke: { ...o.stroke, ...patch } }));
+  const all = useAllTools();
   return (
     <Section id="stroke" title="Stroke">
       <PaintEditor paint={s.paint} secondary="#000000" allowGradient={false} onChange={(p) => set('Stroke', { paint: p })} onLive={(p) => set('Stroke colour', { paint: p }, true)} />
@@ -113,6 +114,8 @@ function StrokeSection({ objs }: { objs: SceneObject[] }) {
           ]}
           onChange={(v) => set('Stroke dash', { dash: v === 'dash' ? [s.width * 3, s.width * 2] : null })}
         />
+        {all && (
+          <>
         <Select
           label="Cap"
           value={s.cap}
@@ -133,6 +136,8 @@ function StrokeSection({ objs }: { objs: SceneObject[] }) {
           ]}
           onChange={(v) => set('Stroke join', { join: v })}
         />
+          </>
+        )}
       </div>
     </Section>
   );
@@ -192,6 +197,7 @@ function PathSection({ objs }: { objs: SceneObject[] }) {
 function DocumentSection() {
   const canvas = useDocument((s) => s.doc.canvas);
   const set = (patch: Partial<typeof canvas>, label = 'Canvas settings') => documentStore.getState().apply(label, (d) => ({ ...d, canvas: { ...d.canvas, ...patch } }));
+  const all = useAllTools();
   return (
     <Section id="document" title="Document">
       <div className="grid2">
@@ -199,9 +205,11 @@ function DocumentSection() {
         <NumberField label="H" value={canvas.height} min={1} max={16384} precision={0} onChange={(v) => set({ height: Math.round(v) })} />
       </div>
       <ColorField label="Background" value={canvas.background} onChange={(c) => cmd.liveEdit('Background', (d) => ({ ...d, canvas: { ...d.canvas, background: c } }))} />
+      {(all || canvas.transparent) && (
       <label className="check">
         <input type="checkbox" checked={canvas.transparent} onChange={(e) => set({ transparent: e.target.checked })} /> Transparent background
       </label>
+      )}
     </Section>
   );
 }
@@ -228,6 +236,7 @@ export function PropertiesPanel() {
   const objects = useDocument((s) => s.doc.objects);
   const objs = ids.map((id) => objects[id]).filter((o): o is SceneObject => !!o);
   const single = objs.length === 1 ? objs[0] : null;
+  const all = useAllTools();
   return (
     <div className="properties">
       {objs.length === 0 ? (
@@ -238,7 +247,7 @@ export function PropertiesPanel() {
           </div>
           <DrawAnimLayerSection />
           <DocumentSection />
-          <DefaultStyleSection />
+          {all && <DefaultStyleSection />}
         </>
       ) : (
         <>
@@ -256,7 +265,7 @@ export function PropertiesPanel() {
               <strong>{objs.length} objects</strong>
             )}
           </div>
-          <TransformSection objs={objs} />
+          {all && <TransformSection objs={objs} />}
           <FillSection objs={objs} />
           <StrokeSection objs={objs} />
           <PathSection objs={objs} />

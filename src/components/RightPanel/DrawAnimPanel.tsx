@@ -4,7 +4,7 @@
  * per-shape section (position in the order, timing overrides).
  */
 import { useState } from 'react';
-import { useDocument, useSelection, useUi } from '@/stores/hooks';
+import { useAllTools, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
 import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
@@ -127,6 +127,7 @@ export function DrawAnimLayerSection() {
   const layerId = useSelection((s) => s.activeLayerId);
   const layer = useDocument((s) => s.doc.layers[layerId]);
   const doc = useDocument((s) => s.doc);
+  const all = useAllTools();
   if (!layer || layer.type !== 'vector') return null;
   if (!hasDrawAnim(layer))
     return (
@@ -204,8 +205,8 @@ export function DrawAnimLayerSection() {
       <NumberField label={a.startAfter ? 'Then wait' : 'Start at'} value={a.startAt} min={0} max={600} step={0.1} precision={1} suffix="s" onChange={(v) => set({ startAt: v })} />
       {!a.colourOnly && (
         <>
-          <ColorField label="Line colour" value={a.lineColor} onChange={(c) => set({ lineColor: c })} title="Line drawn for shapes without their own stroke" />
-          <NumberField label="Line width" value={a.lineWidth} min={0.5} max={50} step={0.5} precision={1} suffix="px" onChange={(v) => set({ lineWidth: v })} />
+          {all && <ColorField label="Line colour" value={a.lineColor} onChange={(c) => set({ lineColor: c })} title="Line drawn for shapes without their own stroke" />}
+          {all && <NumberField label="Line width" value={a.lineWidth} min={0.5} max={50} step={0.5} precision={1} suffix="px" onChange={(v) => set({ lineWidth: v })} />}
           <label className="check">
             <input type="checkbox" checked={a.keepLines} onChange={(e) => set({ keepLines: e.target.checked })} /> Keep lines after colouring
           </label>

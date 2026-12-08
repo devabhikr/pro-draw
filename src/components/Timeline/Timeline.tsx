@@ -5,7 +5,7 @@
  * their per-shape blocks, and keyframed shapes their keyframe diamonds.
  */
 import { useRef } from 'react';
-import { useAnimation, useDocument, useSelection, useUi } from '@/stores/hooks';
+import { useAllTools, useAnimation, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { documentStore } from '@/stores/documentStore';
 import { animationStore } from '@/stores/animationStore';
 import { pause, play, seek, stepFrame, stop } from '@/engine/animation/playback';
@@ -310,6 +310,7 @@ export function Timeline() {
   const loop = useAnimation((s) => s.loop);
   const { duration, fps } = useDocument((s) => s.doc.timeline);
   const realOn = useDocument((s) => !!s.doc.theme?.realBrush?.on);
+  const all = useAllTools();
   const setTimeline = (patch: Partial<{ duration: number; fps: 24 | 30 | 60 }>) => documentStore.getState().apply('Timeline settings', (d) => ({ ...d, timeline: { ...d.timeline, ...patch } }));
   return (
     <div className="timeline">
@@ -348,7 +349,7 @@ export function Timeline() {
           ]}
           onChange={(v) => animationStore.getState().setSpeed(Number(v))}
         />
-        <Select
+        {all && <Select
           title="Frames per second"
           value={String(fps) as '24' | '30' | '60'}
           options={[
@@ -357,12 +358,12 @@ export function Timeline() {
             { value: '60', label: '60 fps' },
           ]}
           onChange={(v) => setTimeline({ fps: Number(v) as 24 | 30 | 60 })}
-        />
+        />}
         <NumberField label="Duration" value={duration} min={1} max={3600} suffix="s" precision={1} onChange={(v) => setTimeline({ duration: v })} />
         <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation} title="Set the duration to the end of the animation">
           <Icon name="reveal" size={13} /> Fit to animation
         </button>
-        <KeyControls />
+        {all && <KeyControls />}
         <button type="button" className="btn small primary" onClick={() => cmd.openDialog('export-video')} title="Export the animation as a WebM video (720p, 1080p or 4K)">
           Export video
         </button>

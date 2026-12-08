@@ -10,6 +10,11 @@ export interface Prefs {
   rightPanelWidth: number;
   timelineHeight: number;
   collapsed: Record<string, boolean>;
+  /**
+   * Show every tool and button. Off by default: buttons that a draw-and-colour
+   * video does not need (painting tools, rulers, keyframes…) are hidden.
+   */
+  allTools: boolean;
 }
 
 const KEY = 'prodraw.prefs.v1';
@@ -23,6 +28,7 @@ const defaults: Prefs = {
   rightPanelWidth: 280,
   timelineHeight: 150,
   collapsed: {},
+  allTools: false,
 };
 
 function load(): Prefs {
@@ -64,3 +70,6 @@ function persist() {
     }
   }, 200);
 }
+
+/** True when every tool is shown ("Show all tools" is on). */
+export const allToolsOn = () => prefsStore.getState().allTools;

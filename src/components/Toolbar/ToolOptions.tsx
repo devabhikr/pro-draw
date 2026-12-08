@@ -334,6 +334,7 @@ export function ToolOptions() {
   const snap = usePrefs((s) => s.snapToGrid);
   const grid = usePrefs((s) => s.showGrid);
   const rulers = usePrefs((s) => s.showRulers);
+  const all = usePrefs((s) => s.allTools);
   const tool = TOOLS[active];
   return (
     <div className="tool-options">
@@ -351,11 +352,15 @@ export function ToolOptions() {
         {status || tool.hint}
       </span>
       <div className="tb-spacer" />
-      <IconButton icon="grid" title="Show grid (Ctrl+')" active={grid} onClick={() => prefsStore.getState().set({ showGrid: !grid })} />
-      <button type="button" className={`chip ${snap ? 'active' : ''}`} title="Snap to grid (Ctrl+Shift+')" onClick={() => prefsStore.getState().set({ snapToGrid: !snap })}>
-        Snap
-      </button>
-      <IconButton icon="ruler" title="Show rulers (Ctrl+R)" active={rulers} onClick={() => prefsStore.getState().set({ showRulers: !rulers })} />
+      {all && (
+        <>
+          <IconButton icon="grid" title="Show grid (Ctrl+')" active={grid} onClick={() => prefsStore.getState().set({ showGrid: !grid })} />
+          <button type="button" className={`chip ${snap ? 'active' : ''}`} title="Snap to grid (Ctrl+Shift+')" onClick={() => prefsStore.getState().set({ snapToGrid: !snap })}>
+            Snap
+          </button>
+          <IconButton icon="ruler" title="Show rulers (Ctrl+R)" active={rulers} onClick={() => prefsStore.getState().set({ showRulers: !rulers })} />
+        </>
+      )}
     </div>
   );
 }

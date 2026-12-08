@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useDocument, usePrefs, useUi } from '@/stores/hooks';
+import { useAllTools, useDocument, usePrefs, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import { toast } from '@/stores/uiStore';
 import { documentStore } from '@/stores/documentStore';
@@ -331,6 +331,7 @@ function VideoExport() {
     }
   };
   const pct = progress ? Math.round((progress.frame / Math.max(1, progress.frames)) * 100) : 0;
+  const all = useAllTools();
   return (
     <>
       <Select
@@ -338,7 +339,8 @@ function VideoExport() {
         value={useMp4 ? 'mp4' : 'webm'}
         options={[
           { value: 'mp4', label: mp4Ok === false ? 'MP4 (not supported by this browser at this size)' : 'MP4 (H.264) – plays everywhere', disabled: mp4Ok === false },
-          { value: 'webm', label: 'WebM (VP9)' },
+          // WebM is hidden unless "All tools" is on, or MP4 does not work in this browser.
+          ...(all || mp4Ok === false || !useMp4 ? [{ value: 'webm' as const, label: 'WebM (VP9)' }] : []),
         ]}
         onChange={(v) => pickContainer(v as VideoContainer)}
       />
@@ -430,6 +432,7 @@ function ExportDialog({ initial = 'png' }: { initial?: ExportFormat }) {
       setBusy(false);
     }
   };
+  const all = useAllTools();
   return (
     <Dialog
       title="Export"
@@ -447,7 +450,7 @@ function ExportDialog({ initial = 'png' }: { initial?: ExportFormat }) {
       }
     >
       <div className="seg wide">
-        {(['png', 'jpg', 'svg', 'webm'] as ExportFormat[]).map((f) => (
+        {(['png', 'jpg', 'svg', 'webm'] as ExportFormat[]).filter((f) => f !== 'svg' || all || format === 'svg').map((f) => (
           <button key={f} type="button" className={format === f ? 'active' : ''} onClick={() => setFormat(f)}>
             {f === 'webm' ? 'Video' : f.toUpperCase()}
           </button>
