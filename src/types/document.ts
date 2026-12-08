@@ -346,6 +346,10 @@ export interface VideoTheme {
   shapes?: boolean;
   /** Wrong-colour fun: a few big parts are coloured a silly colour first, then "Oops!", wiped and coloured right. */
   silly?: boolean;
+  /** Lines wait as light dashed lines from the start, then get inked over. */
+  dashed?: boolean;
+  /** Write the picture's name at the bottom when it is finished, traced letter by letter. */
+  traceName?: boolean;
   /** Real brush (p5.brush): hand-made looking lines and colours in the animation and video. Off unless switched on. */
   realBrush?: RealBrushSettings;
 }

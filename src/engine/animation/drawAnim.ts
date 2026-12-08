@@ -1028,14 +1028,22 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   const colourTool = themeOf(doc).brush;
   const glitter = glitterOn(doc);
   let glitterPops = '';
+  const dashedOn = !!themeOf(doc).dashed;
   for (const id of layer.objectIds) {
     const o = doc.objects[id];
     const item = byId.get(id);
     if (!o || !o.visible || !item) continue;
     const { draw, fill } = frameOf(item, t);
-    if (draw <= 0) continue;
     const ownStroke = o.stroke.paint.kind !== 'none' && o.stroke.width > 0;
     const matrix = toSvgMatrix(fromTransform(o.transform));
+    // Dashed lines: the whole line waits as a light dashed line until it is inked over.
+    if (dashedOn && !a.colourOnly && draw < 1 && item.drawEnd > item.drawStart) {
+      const m = fromTransform(o.transform);
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+      const w = (ownStroke ? o.stroke.width : a.lineWidth / k) * 0.55;
+      for (const r of objectRings(o)) parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" stroke="#9a9aa6" stroke-width="${w.toFixed(2)}" stroke-linecap="round" stroke-dasharray="${(w * 2.6).toFixed(2)} ${(w * 2.4).toFixed(2)}"/>`);
+    }
+    if (draw <= 0) continue;
     // Colour in. Shapes above this one that are not coloured yet are cut out of
     // its paint, so colour never spills onto another shape (like a colouring book).
     // Wrong-colour fun: the silly paint before the real colour.

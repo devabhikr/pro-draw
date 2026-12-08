@@ -185,6 +185,20 @@ export function ThemeDialog() {
           </label>
         )}
       </Section>
+      <Section title="Lines and name">
+        <label className="check" data-testid="theme-dashed">
+          <input type="checkbox" checked={!!theme.dashed} onChange={(e) => cmd.setTheme({ dashed: e.target.checked })} /> Dashed lines first: every line waits as a grey dashed line, then gets inked over
+        </label>
+        <label className="check" data-testid="theme-trace-name">
+          <input type="checkbox" checked={!!theme.traceName} onChange={(e) => cmd.setTheme({ traceName: e.target.checked })} /> Write the picture&apos;s name at the bottom when the picture is done
+        </label>
+        {theme.traceName && (
+          <div className="theme-row">
+            <span className="muted small">Name</span>
+            <PictureName value={theme.pictureName ?? ''} placeholder={/^untitled/i.test(doc.name) ? 'for example: dinosaur' : doc.name} />
+          </div>
+        )}
+      </Section>
       <Section title="Fun">
         <label className="check" data-testid="fun-pick">
           <input type="checkbox" checked={!!theme.pickFx} onChange={(e) => cmd.setTheme({ pickFx: e.target.checked })} /> When a colour is picked: it wiggles, paint splashes, pop sound

@@ -41,6 +41,7 @@ import type { DrawAnimation, DrawOrderPreset, RevealData, VideoStyle, VideoTheme
 import { storyOf } from '@/engine/story/story';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
 import { STICKER_BOX, stickersEnd, type StickerInfo } from '@/engine/theme/stickers';
+import { nameTraceEnd } from '@/engine/theme/nameTrace';
 import { buildShape } from '@/engine/paths/primitives';
 import { themeOf } from '@/engine/theme/theme';
 import { finishEnd } from '@/engine/theme/fun';
@@ -629,7 +630,7 @@ export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' 
 }
 
 /** End of every animation in the document (reveal covers and draw & colour layers). */
-export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d), stickersEnd(d));
+export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d), stickersEnd(d), nameTraceEnd(d) + 1);
 
 /** Sets the timeline duration to the end of all animations (plus a short hold on the final picture). */
 export function fitTimelineToAnimation() {

@@ -12,6 +12,7 @@ import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
 import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
+import { nameTraceMarkup } from './nameTrace';
 import { learnLang, learnOn, recapLen, recapMarkup, recapPer } from './learn';
 import { colourVoice, sayNamesOn } from './colourVoice';
 import { colorOfPaint } from '@/stores/toolStore';
@@ -240,7 +241,7 @@ export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const gp = picturePause(doc);
-  return (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
+  return nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
 }
 
 function shapeCard(doc: ProjectDocument, t: number): string {
