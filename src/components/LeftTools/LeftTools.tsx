@@ -40,8 +40,8 @@ function StyleSwatches() {
   );
 }
 
-/** Tools hidden while "All tools" is off: a draw-and-colour video does not use them. */
-export const EXTRA_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['move', 'pencil', 'brush', 'eraser', 'reveal', 'gradient', 'eyedropper', 'hand']);
+/** Tools hidden while "All tools" is off: a draw-and-colour video does not use them. The hand (move the canvas) always shows. */
+export const EXTRA_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['move', 'pencil', 'brush', 'eraser', 'reveal', 'gradient', 'eyedropper']);
 
 export function LeftTools() {
   const active = useTool((s) => s.active);
