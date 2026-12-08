@@ -126,6 +126,23 @@ export const BUILTIN_SOUNDS: BuiltinSound[] = [
     },
   },
   {
+    id: 'sfx:bubble',
+    name: 'Bubble pop',
+    kind: 'effect',
+    length: 0.3,
+    make: (sr) => {
+      // A round "bloop": the note slides up fast, like a bubble bursting.
+      const a = new Float32Array(Math.round(0.3 * sr));
+      let ph = 0;
+      for (let i = 0; i < a.length; i++) {
+        const t = i / sr;
+        ph += (2 * Math.PI * (380 + 900 * (1 - Math.exp(-t * 30)))) / sr;
+        a[i] = (Math.sin(ph) + 0.25 * Math.sin(2 * ph)) * Math.exp(-t * 16) * Math.min(1, t / 0.004);
+      }
+      return mono(normalize(a, 0.75));
+    },
+  },
+  {
     id: 'sfx:ding',
     name: 'Ding',
     kind: 'effect',

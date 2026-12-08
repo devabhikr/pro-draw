@@ -245,7 +245,7 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   if (ov !== undefined) return Math.max(0, ov);
   if (!a.colourBackgroundShapes && fillMatchesBackground(o, background)) return 0;
   // Brush at a steady speed: big shapes take longer, like painting by hand.
-  if (a.fillSpeed && a.fillStyle === 'brush') return Math.min(20, Math.max(0.6, (doc ? scribbleIn(doc, o) : scribbleFor(o)).length / Math.max(20, a.fillSpeed)));
+  if (a.fillSpeed && a.fillStyle === 'brush') return Math.min(20, Math.max(0.6, (doc ? scribbleIn(doc, o) : scribbleFor(o, [], a.brushSize ?? 1)).length / Math.max(20, a.fillSpeed)));
   return Math.max(0, a.fillDuration);
 }
 
@@ -603,7 +603,7 @@ export function penMarkup(a: Pick<DrawAnimation, 'pen' | 'hand'>, p: Vec2, size:
 export type ColourTool = 'brush' | 'crayon' | 'pencil' | 'marker' | 'circle';
 
 /** The paint brush (or crayon, pencil, marker) at the painting point, in the layer's style. */
-export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: number, paint: string | null, tipWidth?: number, style: ColourTool = 'brush'): string {
+export function brushMarkup(a: Pick<DrawAnimation, 'hand' | 'brushSize'>, p: Vec2, size: number, paint: string | null, tipWidth?: number, style: ColourTool = 'brush'): string {
   if (style === 'circle') {
     // A round brush tip seen from above: a ring the size of the paint it leaves (no hand).
     const r = Math.max(size * 0.12, (tipWidth ?? size * 0.3) * 0.5);
@@ -619,12 +619,14 @@ export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: numbe
   if (!a.hand) return BRUSH(p, size, paint);
   const s = (size / 100) * 1.7;
   // The bristles are as wide as the paint they leave, so colour shows only where the brush has been.
-  const k = tipWidth ? Math.max(s * 0.8, tipWidth / 15) : s;
+  // A big brush size: the brush in the hand grows a little (not the hand too much), the bristles spread wide.
+  const body = tipWidth && (a.brushSize ?? 1) > 1 ? Math.min(s * 1.4, Math.max(s, tipWidth / 15 * 0.8)) : s;
+  const k = tipWidth ? Math.min((a.brushSize ?? 1) > 1 ? body * 1.8 : Infinity, Math.max(s * 0.8, tipWidth / 15)) : s;
   const ang = -35;
   const rad = (ang * Math.PI) / 180;
   const at = { x: p.x + Math.cos(rad) * 22 * k, y: p.y + Math.sin(rad) * 22 * k };
   const tip = `<path d="M0 0 C2 -8 10 -9 22 -7.5 L22 7.5 C10 9 2 8 0 0 Z" fill="${paint ?? '#efe6d6'}" stroke="#00000033" stroke-width="1"/>`;
-  return placed(p, ang, k, tip) + placed(at, ang, s, `<g transform="translate(-22 0)">${LONG_BRUSH_BODY(paint).replace(/^<path[^>]*\/>/, '')}</g><g transform="translate(-2 0)">${HAND}</g>`);
+  return placed(p, ang, k, tip) + placed(at, ang, body, `<g transform="translate(-22 0)">${LONG_BRUSH_BODY(paint).replace(/^<path[^>]*\/>/, '')}</g><g transform="translate(-2 0)">${HAND}</g>`);
 }
 
 /** Brush path that paints a shape like a person would (world coordinates) and the brush width. */
@@ -777,10 +779,17 @@ export function brushCover(doc: ProjectDocument, o: PathObject): PathObject[] {
 
 /** The brush path of `o` that paints only the part you can see (shapes on top are left out). */
 export function scribbleIn(doc: ProjectDocument, o: PathObject): Scribble {
-  return scribbleFor(o, brushCover(doc, o));
+  return scribbleFor(o, brushCover(doc, o), brushSizeOf(doc, o));
 }
 
-const scribbleCache = new WeakMap<PathObject, { cover: PathObject[]; sc: Scribble }[]>();
+/** The layer's brush size (1 = normal; bigger = wider strokes, fewer of them). */
+export function brushSizeOf(doc: ProjectDocument, o: PathObject): number {
+  const l = doc.layers[o.layerId];
+  const s = l && l.type === 'vector' ? l.drawAnim?.brushSize : undefined;
+  return s && s > 0 ? Math.max(0.5, Math.min(4, s)) : 1;
+}
+
+const scribbleCache = new WeakMap<PathObject, { cover: PathObject[]; size: number; sc: Scribble }[]>();
 
 /** How much of the in-air move between two places counts as brush time (the brush moves fast in the air). */
 const AIR = 0.3;
@@ -794,20 +803,20 @@ const AIR = 0.3;
  * separate regions as possible, and between regions the brush lifts and moves
  * quickly. The painted area is clipped to the shape anyway.
  */
-export function scribbleFor(o: PathObject, cover: PathObject[] = []): Scribble {
+export function scribbleFor(o: PathObject, cover: PathObject[] = [], size = 1): Scribble {
   const cached = scribbleCache.get(o) ?? [];
-  const hit = cached.find((c) => c.cover.length === cover.length && c.cover.every((u, i) => u === cover[i]));
+  const hit = cached.find((c) => c.size === size && c.cover.length === cover.length && c.cover.every((u, i) => u === cover[i]));
   if (hit) return hit.sc;
-  let sc = scribbleWith(o, cover.map((u) => objectRings(u).map((r) => r.pts).filter((r) => r.length >= 3)).filter((r) => r.length));
+  let sc = scribbleWith(o, cover.map((u) => objectRings(u).map((r) => r.pts).filter((r) => r.length >= 3)).filter((r) => r.length), size);
   // Nothing of the shape can be seen: paint it all, as before.
-  if (cover.length && sc.length < 1) sc = scribbleFor(o);
-  cached.push({ cover, sc });
+  if (cover.length && sc.length < 1) sc = scribbleFor(o, [], size);
+  cached.push({ cover, size, sc });
   if (cached.length > 4) cached.shift();
   scribbleCache.set(o, cached);
   return sc;
 }
 
-function scribbleWith(o: PathObject, coverRings: Vec2[][][]): Scribble {
+function scribbleWith(o: PathObject, coverRings: Vec2[][][], size = 1): Scribble {
   let sc: Scribble;
   const worldRings = objectRings(o)
     .map((r) => r.pts)
@@ -856,7 +865,8 @@ function scribbleWith(o: PathObject, coverRings: Vec2[][][]): Scribble {
     area = Math.abs(area) / 2;
     const vs = main.rings[0].map((p) => p.v);
     const thick = Math.min(Math.max(...vs) - Math.min(...vs), perim > 0 ? (4 * area) / perim : Infinity);
-    const band = Math.max(5, Math.min(26, thick / 7));
+    // A bigger brush size makes wider strokes, but never wider than the shape can take.
+    const band = size === 1 ? Math.max(5, Math.min(26, thick / 7)) : Math.max(5 * Math.min(1, size), Math.min(26 * size, (thick / 7) * size, Math.max(5, thick / 2.5)));
     width = band * 1.7;
     // 1. Around the edge, just inside the line (each point moved inward along the edge normal).
     const inset = band * 0.45;

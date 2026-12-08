@@ -99,8 +99,57 @@ export const finishEnd = (doc: ProjectDocument) => {
   const s = finishStart(doc);
   const total = drawAnimTotal(doc);
   const cards = cardsLen(doc);
-  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0);
+  const c = cheerAt(doc);
+  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN);
 };
+
+// ---------------------------------------------------------------- sound effects
+
+/** The kids' cheer ("Yay!" with clapping), made once with the free Kokoro voices. */
+export const CHEER_SRC = 'sounds/cheer.mp3';
+export const CHEER_LEN = 2.6;
+
+/** When the kids cheer: just after the picture (and any end cards) is done, or null when off. */
+export function cheerAt(doc: ProjectDocument): number | null {
+  if (!themeOf(doc).cheerSfx) return null;
+  const total = drawAnimTotal(doc);
+  if (total <= 0) return null;
+  return (finishStart(doc) ?? total + FINISH_DELAY + cardsLen(doc)) + 0.2;
+}
+
+/** Joins time spans that are less than `gap` apart. */
+function joinSpans(spans: [number, number][], gap: number): [number, number][] {
+  const out: [number, number][] = [];
+  for (const s of [...spans].filter(([a, b]) => b - a > 0.02).sort((a, b) => a[0] - b[0])) {
+    const last = out[out.length - 1];
+    if (last && s[0] - last[1] <= gap) last[1] = Math.max(last[1], s[1]);
+    else out.push([s[0], s[1]]);
+  }
+  return out;
+}
+
+/** Sound effects that follow the drawing: pencil scratch while lines draw, a pop as each part is coloured. */
+export function drawSfxTimes(doc: ProjectDocument): { scratch: [number, number][]; marker: boolean; pops: number[] } {
+  const t = themeOf(doc);
+  const lines: [number, number][] = [];
+  const pops: number[] = [];
+  let marker = false;
+  if (!t.scratchSfx && !t.fillPopSfx) return { scratch: [], marker, pops };
+  // "Add drawing sounds" in the Sound panel already makes a scratch sound: don't play two.
+  const ownScratch = !!doc.audio?.clips.some((c) => c.auto && (c.src === 'sfx:pencil' || c.src === 'sfx:marker'));
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    if (l.drawAnim.pen === 'marker') marker = true;
+    for (const it of drawSchedule(doc, l).items) {
+      if (t.scratchSfx && !ownScratch && it.drawEnd > it.drawStart) lines.push([it.drawStart, it.drawEnd]);
+      if (t.fillPopSfx && it.fillEnd > it.fillStart) pops.push(it.fillEnd);
+    }
+  }
+  // Parts that finish together get one pop.
+  const one = [...pops].sort((a, b) => a - b).filter((p, i, a) => i === 0 || p - a[i - 1] > 0.12);
+  return { scratch: joinSpans(lines, 0.15), marker, pops: one };
+}
 
 /** Counting: each counted colour with how many shapes, in the order they are first coloured. */
 export function countGroups(doc: ProjectDocument): { colour: string; n: number; at: number[] }[] {
@@ -363,6 +412,12 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   cr?.groups.forEach((_, i) => out.push(clip(`count-card-${i}`, 'sfx:ding', cr.start + 0.4 + i * COUNT_RECAP_PER, 1.5, 0.4)));
   const s = finishStart(doc);
   if (s !== null) out.push(clip('fun-tada', 'sfx:tada', s, 1.8, 0.6), clip('fun-clap', 'sfx:clap', s + 0.5, 2.4, 0.6));
+  const fx = drawSfxTimes(doc);
+  const pen = fx.marker ? 'sfx:marker' : 'sfx:pencil';
+  fx.scratch.forEach(([a, b], i) => out.push({ ...clip(`sfx-scratch-${i}`, pen, a, 2, 0.55), duration: b - a, trimStart: ((i * 0.37) % 1) * 1, fadeIn: 0.05, fadeOut: 0.12, loop: true }));
+  fx.pops.forEach((t, i) => out.push(clip(`sfx-pop-${i}`, 'sfx:bubble', t - 0.05, 0.3, 0.6)));
+  const c = cheerAt(doc);
+  if (c !== null) out.push(clip('sfx-cheer', CHEER_SRC, c, CHEER_LEN, 0.85));
   return out;
 }
 
