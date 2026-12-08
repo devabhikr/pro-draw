@@ -86,6 +86,34 @@ export interface HitOptions {
   tolerance: number;
   /** Treat the inside of closed, unfilled shapes as hittable (fill tool, select tool). */
   interiorOfClosed?: boolean;
+  /** Also treat open lines whose two ends meet (see `nearlyClosed`) as closed (fill tool). */
+  nearlyClosed?: boolean;
+}
+
+/**
+ * An open line whose two ends meet or almost meet, like a hand-drawn or traced
+ * outline where the pen ends next to (or just past) where it started. Its
+ * inside can be coloured: the gap is closed with a short straight edge.
+ */
+export function nearlyClosed(g: PathObject['geometry']): boolean {
+  if (g.closed || g.anchors.length < 3) return false;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const a of g.anchors) {
+    minX = Math.min(minX, a.x);
+    minY = Math.min(minY, a.y);
+    maxX = Math.max(maxX, a.x);
+    maxY = Math.max(maxY, a.y);
+  }
+  const w = maxX - minX;
+  const h = maxY - minY;
+  // A thin line (nearly straight) has no inside, even if it doubles back.
+  if (Math.min(w, h) < Math.max(w, h) * 0.08) return false;
+  const a = g.anchors[0];
+  const b = g.anchors[g.anchors.length - 1];
+  return Math.hypot(a.x - b.x, a.y - b.y) <= Math.hypot(w, h) * 0.2;
 }
 
 /** Exact point-in-shape test using the browser's path rasterizer, with a geometric fallback. */
@@ -95,7 +123,7 @@ export function hitTestObject(o: SceneObject, p: Vec2, opts: HitOptions): boolea
   const pad = opts.tolerance + o.stroke.width;
   if (p.x < b.minX - pad || p.x > b.maxX + pad || p.y < b.minY - pad || p.y > b.maxY + pad) return false;
 
-  const testFill = o.fill.kind !== 'none' || (opts.interiorOfClosed && o.geometry.closed);
+  const testFill = o.fill.kind !== 'none' || (opts.interiorOfClosed && (o.geometry.closed || (opts.nearlyClosed && nearlyClosed(o.geometry))));
   const ctx = getHitContext();
   if (ctx) {
     const m = objectMatrix(o);

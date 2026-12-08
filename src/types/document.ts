@@ -213,6 +213,8 @@ export interface DrawAnimation {
   hand?: boolean;
   /** Brush strokes: brush speed in px/s, so colour time follows the size of the shape (unset = fixed fillDuration). */
   fillSpeed?: number;
+  /** Brush strokes: how big the colouring brush is (1 = normal, up to 4). */
+  brushSize?: number;
   /** Extra pause (s) before a new part of the picture: a shape that does not touch the one before it. */
   partPause?: number;
   overrides: Record<Id, { draw?: number; fill?: number }>;
@@ -339,6 +341,12 @@ export interface VideoTheme {
   finishFx?: boolean;
   /** Glitter shapes twinkle, shine and pop stars when coloured (on unless false). */
   glitterFx?: boolean;
+  /** Sound effects: a pencil scratch while each line draws. */
+  scratchSfx?: boolean;
+  /** Sound effects: a bubble pop when each part is fully coloured. */
+  fillPopSfx?: boolean;
+  /** Sound effects: kids cheer "Yay!" with clapping when the picture is done. */
+  cheerSfx?: boolean;
   /** Text shown at the end (default "Well done!"). */
   finishText?: string;
   /** Game: before each new colour, ask "what colour?", count down, pick a wrong colour, then the right one. */
@@ -349,6 +357,8 @@ export interface VideoTheme {
   learn?: boolean;
   /** Learn colours: also say each colour's name out loud (on unless false). */
   sayNames?: boolean;
+  /** Where the colour name pops up (page coordinates). Empty: next to the colour box. */
+  namePos?: Vec2;
   /** Language of the colour names, shown and said (default: the Story language, else English). */
   nameLang?: 'en' | 'hi';
   /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */

@@ -1,3 +1,4 @@
+import { uiStore } from './stores/uiStore';
 import { animationStore } from '@/stores/animationStore';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -12,7 +13,7 @@ import { drawSchedule, objectRings, pointAlong, scribbleFor, scribbleIn } from '
 import './styles/global.css';
 
 // Expose stores for debugging and automated tests.
-(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor, scribbleIn, objectRings }, audioMix: () => import('./services/video/audioTrack').then((m) => m.renderMix) };
+(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, uiStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor, scribbleIn, objectRings }, audioMix: () => import('./services/video/audioTrack').then((m) => m.renderMix) };
 
 restoreLastProject().finally(() => {
   startAutosave();

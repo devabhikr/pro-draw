@@ -152,7 +152,7 @@ describe('draw & colour animation', () => {
     const top = createPathObject(bs('rectangle', 200, 300, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, { ...style, fill: { kind: 'solid', color: '#00aa00' } }, 'Top', false, { x: 1100, y: 500 });
     doc = addObject(addObject(doc, big), top);
     const hidden = (p: { x: number; y: number }) => p.x > 1000 + 20 && p.x < 1200 && p.y > 350 && p.y < 650;
-    const painted = (sc: ReturnType<typeof scribbleFor>) => sc.pts.filter((p, i) => i > 0 && !sc.lifts.has(i) && !sc.lifts.has(i + 1));
+    const painted = (sc: ReturnType<typeof scribbleFor>) => sc.pts.filter((_p, i) => i > 0 && !sc.lifts.has(i) && !sc.lifts.has(i + 1));
     const before = scribbleFor(doc.objects[big.id]);
     const after = scribbleIn(doc, doc.objects[big.id]);
     expect(painted(before).filter(hidden).length).toBeGreaterThan(10);
@@ -249,5 +249,17 @@ describe('draw & colour animation', () => {
     const p2 = drawSchedule(off, off.layers[colours.id] as never).items.find((i) => i.objectId === pupil.id)!;
     expect(p2.ink).toBeFalsy();
     expect(p2.fillStart).toBeGreaterThanOrEqual(drawSchedule(off, off.layers[linesId] as never).total);
+  });
+
+  it('a bigger brush size paints with wider, fewer strokes', () => {
+    let doc = createDocument();
+    const lid = doc.layerOrder[0];
+    const o = createPathObject(buildShape('ellipse', 400, 300, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, style, 'Big', false, { x: 1000, y: 500 });
+    doc = addObject(doc, o);
+    const normal = scribbleIn(doc, doc.objects[o.id]);
+    doc = updateLayer(doc, lid, { drawAnim: { ...DEFAULT_DRAW_ANIM, brushSize: 3 } });
+    const big = scribbleIn(doc, doc.objects[o.id]);
+    expect(big.width).toBeGreaterThan(normal.width * 2);
+    expect(big.length).toBeLessThan(normal.length);
   });
 });

@@ -203,6 +203,9 @@ export function DrawAnimLayerSection() {
         {a.fillStyle === 'brush' && (
           <NumberField label="Brush speed" value={a.fillSpeed ?? 0} min={0} max={10000} step={50} precision={0} suffix="px/s" onChange={(v) => set({ fillSpeed: v > 0 ? v : undefined })} title="How fast the brush paints. Big shapes take longer. 0 = every shape takes the Colour time." />
         )}
+        {a.fillStyle === 'brush' && (
+          <NumberField label="Brush size" value={a.brushSize ?? 1} min={0.5} max={4} step={0.25} precision={2} suffix="×" onChange={(v) => set({ brushSize: v === 1 ? undefined : v })} title="How big the colouring brush is. 1 = normal, 2 = twice as wide, up to 4." />
+        )}
         <NumberField label="Part pause" value={a.partPause ?? 0} min={0} max={10} step={0.1} precision={1} suffix="s" onChange={(v) => set({ partPause: v })} title="Extra pause before a new part of the picture (a shape that does not touch the one before)" />
       </div>
       <Select label="Start after" value={a.startAfter ?? ''} options={afterOptions(doc, layer.id)} onChange={(v) => set({ startAfter: v || null })} title="Wait until another layer has finished (for example colours after lines)" />
