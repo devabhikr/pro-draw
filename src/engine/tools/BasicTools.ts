@@ -8,7 +8,7 @@ import { toast, uiStore } from '@/stores/uiStore';
 import { buildShape } from '../paths/primitives';
 import { geometryBounds } from '../paths/pathOps';
 import { addObject, updateObject } from '../document/mutations';
-import { hitTestDocument, hitTestObject, normalizeRect, toLocal } from '../selection/geometry';
+import { hitTestDocument, hitTestObject, nearlyClosed, normalizeRect, toLocal } from '../selection/geometry';
 import { layerLocked, layerShown } from '../document/groups';
 import { createPathObject } from '@/services/projectService';
 import { screenTol, snap, writableLayerId } from './helpers';
@@ -94,7 +94,7 @@ export const ShapeTool: Tool = {
  */
 export function hitFillable(p: Vec2): { shape: ReturnType<typeof hitTestDocument>; lockedOnly: boolean } {
   const doc = documentStore.getState().doc;
-  const opts = { tolerance: screenTol(3), interiorOfClosed: true };
+  const opts = { tolerance: screenTol(3), interiorOfClosed: true, nearlyClosed: true };
   let lockedOnly = false;
   for (const wantFilled of [true, false]) {
     for (let li = doc.layerOrder.length - 1; li >= 0; li--) {
@@ -103,7 +103,7 @@ export function hitFillable(p: Vec2): { shape: ReturnType<typeof hitTestDocument
       const locked = layerLocked(doc, layer);
       for (let oi = layer.objectIds.length - 1; oi >= 0; oi--) {
         const o = doc.objects[layer.objectIds[oi]];
-        if (!o || (o.fill.kind !== 'none') !== wantFilled || (!wantFilled && !o.geometry.closed)) continue;
+        if (!o || (o.fill.kind !== 'none') !== wantFilled || (!wantFilled && !o.geometry.closed && !nearlyClosed(o.geometry))) continue;
         if (!hitTestObject(o, p, opts)) continue;
         if (locked || o.locked) {
           lockedOnly = true;
@@ -141,7 +141,10 @@ export const FillTool: Tool = {
     const { shape: hit, lockedOnly } = hitFillable(p.doc);
     if (hit) {
       const fill: Paint = t.fill.kind === 'none' ? { kind: 'solid', color: t.secondaryColor } : t.fill;
-      documentStore.getState().apply('Fill shape', (d) => updateObject(d, hit.id, (o) => ({ ...o, fill })));
+      // A line whose ends meet becomes a closed shape, so its inside takes the colour.
+      documentStore.getState().apply('Fill shape', (d) =>
+        updateObject(d, hit.id, (o) => ({ ...o, fill, geometry: nearlyClosed(o.geometry) ? { ...o.geometry, closed: true } : o.geometry })),
+      );
       selectionStore.getState().setObjects([hit.id]);
       return;
     }
