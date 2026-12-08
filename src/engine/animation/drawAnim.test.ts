@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Layer, ProjectDocument } from '@/types/document';
-import { createDocument, createPathObject } from '@/services/projectService';
-import { addObject, updateLayer } from '../document/mutations';
+import { createDocument, createLayer, createPathObject } from '@/services/projectService';
+import { addLayer, addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { objectMarkup } from '../rendering/paint';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawLayerMarkup, drawSchedule, frameOf, insideRings, objectRings, orderByPreset, outlineLength, paintedPath, scribbleFor, scribbleIn } from './drawAnim';
@@ -209,5 +209,45 @@ describe('draw & colour animation', () => {
       const m = { x: (sc.pts[i - 1].x + sc.pts[i].x) / 2, y: (sc.pts[i - 1].y + sc.pts[i].y) / 2 };
       expect(insideRings(rings, m)).toBe(true);
     }
+  });
+
+  it('small black parts are filled in with the pen right after their line, not by the brush', () => {
+    let doc = createDocument();
+    const linesId = doc.layerOrder[0];
+    const colours = createLayer('Colours', 'vector');
+    doc = addLayer(doc, colours);
+    const rect = (lid: string, x: number, y: number, size: number, color: string | null) =>
+      createPathObject(buildShape('rectangle', size, size, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never), lid, color ? { ...style, fill: { kind: 'solid' as const, color } } : { ...style, fill: { kind: 'none' as const } }, 'R', false, { x, y });
+    // Lines: a big outline (face) and a small one (eye) inside it.
+    const face = rect(linesId, 500, 500, 600, null);
+    const eye = rect(linesId, 400, 400, 80, null);
+    // Colours: the face colour and a black pupil in the eye.
+    const skin = rect(colours.id, 500, 500, 600, '#f1c29c');
+    const pupil = rect(colours.id, 400, 400, 30, '#111111');
+    for (const o of [face, eye, skin, pupil]) doc = addObject(doc, o);
+    const base = { ...DEFAULT_DRAW_ANIM, pencil: false, startAt: 0, gap: 0, drawSpeed: 400, minDraw: 0, maxDraw: 10, fillDuration: 1 };
+    doc = updateLayer(doc, linesId, { drawAnim: { ...base, palette: false, order: [face.id, eye.id] } });
+    doc = updateLayer(doc, colours.id, { drawAnim: { ...base, colourOnly: true, startAfter: linesId, fillStyle: 'wipe', order: [skin.id, pupil.id] } });
+    const lines = drawSchedule(doc, doc.layers[linesId] as never);
+    const cols = drawSchedule(doc, doc.layers[colours.id] as never);
+    const eyeEnd = lines.items.find((i) => i.objectId === eye.id)!.drawEnd;
+    const ink = cols.items.find((i) => i.objectId === pupil.id)!;
+    expect(ink.ink).toBe(true);
+    // Filled right after the eye line, inside the line step.
+    expect(ink.fillStart).toBeCloseTo(eyeEnd, 5);
+    expect(ink.fillEnd).toBeGreaterThan(ink.fillStart);
+    expect(ink.fillEnd).toBeLessThanOrEqual(lines.total + 1e-6);
+    // The brush only colours the face, after the lines.
+    const skinItem = cols.items.find((i) => i.objectId === skin.id)!;
+    expect(skinItem.ink).toBeFalsy();
+    expect(skinItem.pickStart).toBeGreaterThanOrEqual(lines.total);
+    // The pen is shown filling it in.
+    const m = drawLayerMarkup(doc, doc.layers[colours.id] as never, (ink.fillStart + ink.fillEnd) / 2, objectMarkup);
+    expect(m).toContain('mask id="ink-');
+    // Turned off: the black part is coloured by the brush again.
+    const off = updateLayer(doc, colours.id, { drawAnim: { ...doc.layers[colours.id].drawAnim!, blackWithLines: false } });
+    const p2 = drawSchedule(off, off.layers[colours.id] as never).items.find((i) => i.objectId === pupil.id)!;
+    expect(p2.ink).toBeFalsy();
+    expect(p2.fillStart).toBeGreaterThanOrEqual(drawSchedule(off, off.layers[linesId] as never).total);
   });
 });
