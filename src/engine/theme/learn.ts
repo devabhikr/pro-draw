@@ -6,6 +6,7 @@
  */
 import type { ProjectDocument, Vec2 } from '@/types/document';
 import { colourName } from '../story/templates';
+import { sayNamesOn } from './colourVoice';
 
 /** Seconds the tool holds a new colour while its name shows. */
 export const LEARN_HOLD = 1.8;
@@ -15,7 +16,7 @@ export const RECAP_TAIL = 1.8;
 
 export const learnOn = (doc: Pick<ProjectDocument, 'theme'>) => !!doc.theme?.learn;
 /** Names in the story's language (English when there is no story). */
-export const learnLang = (doc: Pick<ProjectDocument, 'story'>) => doc.story?.lang ?? 'en';
+export const learnLang = (doc: Pick<ProjectDocument, 'story' | 'theme'>) => doc.theme?.nameLang ?? doc.story?.lang ?? 'en';
 
 const n1 = (v: number) => v.toFixed(1);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -45,17 +46,23 @@ export function nameMarkup(doc: ProjectDocument, well: Vec2, u: number, k: numbe
   const size = u * 1.15;
   const half = (name.length * size * 0.32) + u * 0.3;
   const x = Math.max(half, Math.min(doc.canvas.width - half, well.x));
-  const y = Math.max(size, well.y - u * 2.7);
+  // Under the colour box when it is along the top (the name goes towards the picture).
+  const top = doc.theme?.boxPlace === 'top';
+  const y = top ? Math.min(doc.canvas.height - size, well.y + u * 1.9) : Math.max(size, well.y - u * 2.7);
   const tilt = Math.sin(k * 5) * 4;
   return `<g class="learn-name" transform="translate(${n1(x)} ${n1(y)}) rotate(${tilt.toFixed(1)}) scale(${sc.toFixed(3)})" pointer-events="none"><text text-anchor="middle" dominant-baseline="central" ${FONT} font-size="${n1(size)}" fill="${hex}" stroke="${edge(hex)}" stroke-width="${n1(size * 0.13)}" stroke-linejoin="round" paint-order="stroke">${esc(name)}</text></g>`;
 }
 
 /** Seconds the end recap lasts for n colours. */
-export const recapLen = (n: number) => (n ? n * RECAP_PER + RECAP_TAIL : 0);
+export const recapLen = (n: number, per = RECAP_PER) => (n ? n * per + RECAP_TAIL : 0);
+
+/** Seconds between colours in the end recap: longer when each name is said, so the voices do not overlap. */
+export const recapPer = (doc: Pick<ProjectDocument, 'theme' | 'story'>) => (sayNamesOn(doc) ? (learnLang(doc) === 'hi' ? 1.45 : 1.15) : RECAP_PER);
 
 /** "We learned colours!": a card with each colour popping in with its name. `k`: seconds since the recap starts. */
 export function recapMarkup(doc: ProjectDocument, colours: string[], k: number): string {
-  const len = recapLen(colours.length);
+  const per0 = recapPer(doc);
+  const len = recapLen(colours.length, per0);
   if (!colours.length || k < 0 || k > len) return '';
   const { width: W, height: H } = doc.canvas;
   const u = Math.min(W, H);
@@ -69,7 +76,7 @@ export function recapMarkup(doc: ProjectDocument, colours: string[], k: number):
   s += `<rect x="${n1(-cardW / 2)}" y="${n1(-cardH / 2)}" width="${n1(cardW)}" height="${n1(cardH)}" rx="${n1(u * 0.04)}" fill="#ffffff" stroke="#6a4c93" stroke-width="${n1(u * 0.008)}" opacity="0.96"/>`;
   s += `<text y="${n1(-cardH * 0.32)}" text-anchor="middle" dominant-baseline="central" ${FONT} font-size="${n1(u * 0.06)}" fill="#6a4c93">${title}</text>`;
   colours.forEach((c, i) => {
-    const kk = k - 0.4 - i * RECAP_PER;
+    const kk = k - 0.4 - i * per0;
     if (kk < 0) return;
     const pop = popScale(kk) * (1 + 0.05 * Math.sin(kk * 7));
     const x = per * (i + 0.5) - (per * colours.length) / 2;

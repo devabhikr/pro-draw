@@ -22,7 +22,7 @@ import {
   type ZOrderOp,
 } from '@/engine/document/mutations';
 import { closePath, convertAnchor, openPath, simplifyGeometry, smoothAnchors } from '@/engine/paths/pathOps';
-import { createDocument, createLayer, validateProject } from '@/services/projectService';
+import { createDocument, createLayer, createPathObject, validateProject } from '@/services/projectService';
 import { aiDrawingToProject, isAiDrawing, parseLooseJson, type AiImportOptions } from '@/services/aiDrawing';
 import { blockOf, contentLayerCount, deleteLayerBlock, dropLayer, duplicateLayerBlock, groupLayers, isGroup, layerLocked, layerShown, stepLayer, ungroup } from '@/engine/document/groups';
 import * as storage from '@/services/storageService';
@@ -37,7 +37,13 @@ import { deleteKeyframesAt, keyAllProps, keyframesEnd, moveKeyframes, setEasingA
 import { animationStore } from '@/stores/animationStore';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, hasDrawAnim, orderByPreset } from '@/engine/animation/drawAnim';
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
-import type { DrawAnimation, DrawOrderPreset, RevealData, VideoTheme } from '@/types/document';
+import type { DrawAnimation, DrawOrderPreset, RevealData, VideoStyle, VideoTheme } from '@/types/document';
+import { storyOf } from '@/engine/story/story';
+import { lastStyle, rememberStyle } from '@/engine/theme/style';
+import { STICKER_BOX, stickersEnd, type StickerInfo } from '@/engine/theme/stickers';
+import { nameTraceEnd } from '@/engine/theme/nameTrace';
+import { loopEnd } from '@/engine/theme/loop';
+import { buildShape } from '@/engine/paths/primitives';
 import { themeOf } from '@/engine/theme/theme';
 import { finishEnd } from '@/engine/theme/fun';
 import { importImageFile } from '@/services/importService';
@@ -105,7 +111,7 @@ export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, stri
  */
 export async function importProjectText(text: string, notes: string[] = [], ai: AiImportOptions & { guide?: (doc: ProjectDocument) => { layer: Layer; png: string } | null } = {}) {
   const data = parseLooseJson(text, notes);
-  let doc = isAiDrawing(data) ? aiDrawingToProject(data, notes, ai) : validateProject(data);
+  let doc = isAiDrawing(data) ? withStyle(aiDrawingToProject(data, notes, ai), lastStyle()) : validateProject(data);
   let rasters = isAiDrawing(data) ? undefined : (data as { rasterAssets?: Record<Id, string> }).rasterAssets;
   // The picture the AI traced, as a hidden sketch layer at the bottom (never in the video).
   const g = isAiDrawing(data) && ai.guide ? ai.guide(doc) : null;
@@ -122,7 +128,7 @@ export async function tracePictureFile(file: File) {
   const s = documentStore.getState();
   if (s.revision !== s.savedRevision) await saveNow(true);
   const { width, height } = doc().canvas;
-  await loadDocument(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }));
+  await loadDocument(withStyle(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }), lastStyle()));
   const id = await importImageFile(file, { big: true });
   sel().setActiveLayer(id);
   uiStore.getState().openDialog('trace');
@@ -139,18 +145,46 @@ export function projectFileBlob(): Blob {
   return new Blob([JSON.stringify({ ...d, rasterAssets })], { type: 'application/json' });
 }
 
-export function newProject(name = 'Untitled', width = 1920, height = 1080) {
-  void loadDocument(createDocument(name, { width, height, background: '#ffffff', transparent: false }));
+export function newProject(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle) {
+  const fresh = createDocument(name, { width, height, background: '#ffffff', transparent: false });
+  void loadDocument(style ? withStyle(fresh, style) : fresh);
   toast('New project created', 'success');
 }
 
 /** Clears the whole editor for a new picture: new page, no history, playhead at 0, Select tool. */
-export function startFresh(name = 'Untitled', width = 1920, height = 1080) {
+export function startFresh(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle) {
   animationStore.getState().setPlaying(false);
   animationStore.getState().setTime(0);
   toolStore.getState().setActive('select');
   uiStore.getState().setContextMenu(null);
-  newProject(name, width, height);
+  newProject(name, width, height, style);
+}
+
+/**
+ * Sets the kind of video and the settings it needs. Teaching turns the story
+ * voice on; Colour names turns "learn colours" on (with the colour box, which
+ * it needs). Other styles turn those off again. The traced picture stays the same.
+ */
+export function withStyle(d: ProjectDocument, style: VideoStyle): ProjectDocument {
+  let next: ProjectDocument = { ...d, style };
+  const theme = themeOf(d);
+  const names = style === 'colour-names';
+  if (names !== !!theme.learn) next = { ...next, theme: { ...theme, learn: names } };
+  if (names)
+    for (const id of next.layerOrder) {
+      const l = next.layers[id];
+      if (hasDrawAnim(l) && !l.drawAnim.palette && l.objectIds.some((o) => next.objects[o]?.fill.kind !== 'none')) next = updateLayer(next, id, { drawAnim: { ...l.drawAnim, palette: true } });
+    }
+  const teach = style === 'teaching';
+  if (teach) next = { ...next, story: { ...storyOf(d), on: true } };
+  else if (d.story?.on) next = { ...next, story: { ...d.story, on: false } };
+  return next;
+}
+
+/** Changes the kind of video (one undo step). */
+export function setVideoStyle(style: VideoStyle) {
+  rememberStyle(style);
+  apply('Video style', (d) => growTimeline(withStyle(d, style)));
 }
 
 export async function saveNow(silent = false): Promise<boolean> {
@@ -597,7 +631,7 @@ export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' 
 }
 
 /** End of every animation in the document (reveal covers and draw & colour layers). */
-export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d));
+export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d), stickersEnd(d), nameTraceEnd(d) + 1, loopEnd(d));
 
 /** Sets the timeline duration to the end of all animations (plus a short hold on the final picture). */
 export function fitTimelineToAnimation() {
@@ -809,7 +843,7 @@ export async function outlineKeyPictureFile(file: File) {
   const s = documentStore.getState();
   if (s.revision !== s.savedRevision) await saveNow(true);
   const { width, height } = doc().canvas;
-  await loadDocument(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }));
+  await loadDocument(withStyle(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }), lastStyle()));
   const id = await importImageFile(file, { big: true });
   sel().setActiveLayer(id);
   uiStore.getState().openDialog('outlinekey');
@@ -856,7 +890,7 @@ export function setTheme(patch: Partial<VideoTheme>) {
   apply('Video theme', (d) => {
     const next = { ...themeOf(d), ...patch };
     // Picking crayons or pencils also colours with them (the tool can still be changed after).
-    if (patch.colourBox && !patch.brush) next.brush = patch.colourBox === 'crayons' ? 'crayon' : patch.colourBox === 'pencils' ? 'pencil' : 'brush';
+    if (patch.colourBox && !patch.brush) next.brush = patch.colourBox === 'crayons' ? 'crayon' : patch.colourBox === 'pencils' ? 'pencil' : patch.colourBox === 'markers' ? 'marker' : 'brush';
     // The end show needs a few seconds after the picture is done.
     return growTimeline({ ...d, theme: next });
   });
@@ -879,4 +913,44 @@ export function setColourBoxForAll(palette: boolean) {
     }
     return d;
   });
+}
+
+/**
+ * Adds an animated sticker in the middle of the page (on a "Stickers" layer on top)
+ * and picks it, so it can be moved, resized and turned right away.
+ */
+export function addSticker(info: StickerInfo, appear: 'done' | 'start' = 'done') {
+  const d0 = doc();
+  const size = Math.round(Math.min(d0.canvas.width, d0.canvas.height) * 0.16);
+  let made = '';
+  apply('Add sticker', (d) => {
+    let x = d;
+    let lid = x.layerOrder.find((id) => x.layers[id].name === 'Stickers' && x.layers[id].type === 'vector');
+    if (!lid) {
+      const l = createLayer('Stickers', 'vector');
+      x = { ...x, layers: { ...x.layers, [l.id]: l }, layerOrder: [...x.layerOrder, l.id] };
+      lid = l.id;
+    }
+    const geom = buildShape('rectangle', STICKER_BOX, STICKER_BOX, { cornerRadius: 0, sides: 4, innerRatio: 0.5 } as never);
+    const o = createPathObject(geom, lid, { fill: { kind: 'solid', color: '#ffffff', opacity: 0 }, stroke: { paint: { kind: 'none' }, width: 0, cap: 'round', join: 'round', dash: null } }, info.name, false, {
+      x: d.canvas.width / 2,
+      y: d.canvas.height / 2,
+      scaleX: size / STICKER_BOX,
+      scaleY: size / STICKER_BOX,
+    });
+    made = o.id;
+    return growTimeline(addObject(x, { ...o, sticker: { kind: info.kind, variant: info.variant, appear } }));
+  });
+  if (made) {
+    const lid = doc().objects[made].layerId;
+    sel().setActiveLayer(lid);
+    sel().setObjects([made]);
+    toolStore.getState().setActive('select');
+  }
+  return made;
+}
+
+/** Changes the picked sticker(s): look or when it appears. */
+export function setSticker(patch: Partial<import('@/types/document').StickerData>) {
+  updateSelected('Sticker', (o) => (o.sticker ? { ...o, sticker: { ...o.sticker, ...patch } } : o));
 }

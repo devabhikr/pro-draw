@@ -1,4 +1,5 @@
-import { useTool } from '@/stores/hooks';
+import { useAllTools, useTool } from '@/stores/hooks';
+import type { ToolId } from '@/stores/toolStore';
 import { colorOfPaint, toolStore } from '@/stores/toolStore';
 import { TOOLS, TOOL_ORDER } from '@/engine/tools/registry';
 import { Icon } from '../common/Icon';
@@ -39,13 +40,18 @@ function StyleSwatches() {
   );
 }
 
+/** Tools hidden while "All tools" is off: a draw-and-colour video does not use them. */
+export const EXTRA_TOOLS: ReadonlySet<ToolId> = new Set<ToolId>(['move', 'pencil', 'brush', 'eraser', 'reveal', 'gradient', 'eyedropper', 'hand']);
+
 export function LeftTools() {
   const active = useTool((s) => s.active);
+  const all = useAllTools();
   return (
     <nav className="left-tools" aria-label="Tools">
       {TOOL_ORDER.map(({ id, key }, i) => {
         const t = TOOLS[id];
-        const sep = i === 5 || i === 10 || i === 14;
+        if (!all && EXTRA_TOOLS.has(id) && active !== id) return null;
+        const sep = all && (i === 5 || i === 10 || i === 14);
         return (
           <div key={id} className="tool-slot">
             {sep && <div className="tool-sep" />}
@@ -63,8 +69,8 @@ export function LeftTools() {
           </div>
         );
       })}
-      <div className="tool-sep" />
-      <StyleSwatches />
+      {all && <div className="tool-sep" />}
+      {all && <StyleSwatches />}
     </nav>
   );
 }

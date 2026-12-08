@@ -271,6 +271,11 @@ export function StoryDialog() {
   const [making, setMaking] = useState<{ msg: string; frac: number } | null>(null);
   const [have, setHave] = useState<boolean | null>(null);
   useEffect(() => () => rec?.r.cancel(), [rec]);
+  // Teaching style: the first time the story opens with steps but no lines, put ready-made lines on them.
+  const empty = s.on && steps.length > 0 && !Object.keys(s.lines).length;
+  useEffect(() => {
+    if (empty) story.fillStoryLines();
+  }, [empty]);
   useEffect(() => {
     let live = true;
     setHave(null);

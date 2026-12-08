@@ -4,20 +4,34 @@
  * each object is a memoized component subscribed only to its own entity —
  * editing one shape re-renders only that shape.
  */
-import { memo, useEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { Paint } from '@/types/document';
 import { useAnimation, useDocument, useTool } from '@/stores/hooks';
 import { getSurface } from '@/engine/raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
-import { gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/rendering/paint';
+import { documentToSvg, gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/rendering/paint';
 import { finishMarkup, finishScale } from '@/engine/theme/fun';
 import { inkColour, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { resolveArt } from '@/engine/animation/realBrushArt';
 import { useRealBrushArt } from '@/services/realBrush';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
+import { stickerFrom, stickerMarkup } from '@/engine/theme/stickers';
+import { drawAnimTotal } from '@/engine/animation/drawAnim';
+import { loopMix } from '@/engine/theme/loop';
+
+/** An animated sticker: still while editing, moving (and appearing on time) while the video plays. */
+function StickerView({ id }: { id: string }) {
+  const o = useDocument((s) => s.doc.objects[id]);
+  const done = useDocument((s) => drawAnimTotal(s.doc));
+  const animating = useAnimation((s) => s.playing || s.time > 0);
+  const time = useAnimation((s) => (s.playing || s.time > 0 ? s.time : 0));
+  if (!o?.sticker) return null;
+  const markup = stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), animating ? time : undefined, stickerFrom(o.sticker, done));
+  return <g dangerouslySetInnerHTML={{ __html: markup }} />;
+}
 
 /** Shown state and opacity of a layer, including its group's. */
 function useLook(id: string) {
@@ -50,6 +64,7 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
   const o = useDocument((s) => s.doc.objects[id]);
   const theme = useDocument((s) => s.doc.theme);
   if (!o || !o.visible) return null;
+  if (o.sticker) return <StickerView id={id} />;
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
   // On a chalkboard, dark lines show in chalk.
@@ -192,6 +207,17 @@ function DrawToolsOverlay({ width, height }: { width: number; height: number }) 
   return <svg className="layer-svg" data-draw-tools="" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" overflow="visible" style={{ pointerEvents: 'none' }} dangerouslySetInnerHTML={{ __html: markup }} />;
 }
 
+/** Loop ending: the start of the video fades in over the end. */
+function LoopOverlay() {
+  const doc = useDocument((s) => s.doc);
+  const time = useAnimation((s) => s.time);
+  const mix = loopMix(doc, time);
+  const on = mix > 0;
+  const markup = useMemo(() => (on ? resolveArt(documentToSvg(doc, { time: 0 }), 'blob') : ''), [doc, on]);
+  if (!on) return null;
+  return <div data-loop="" style={{ position: 'absolute', inset: 0, opacity: mix, pointerEvents: 'none' }} className="loop-overlay" dangerouslySetInnerHTML={{ __html: markup }} />;
+}
+
 const LayerView = memo(function LayerView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
   const look = useLook(id);
@@ -256,6 +282,7 @@ export function SceneView() {
         <ThemeView part="front" />
         <DrawToolsOverlay width={width} height={height} />
       </Bounce>
+      <LoopOverlay />
     </>
   );
 }

@@ -10,8 +10,8 @@ import { createLayer } from '@/services/projectService';
 
 /** Snaps to the grid when grid snapping is enabled (or forced). */
 export function snap(p: Vec2, force = false): Vec2 {
-  const { snapToGrid, gridSize } = prefsStore.getState();
-  if (!snapToGrid && !force) return p;
+  const { snapToGrid, gridSize, allTools } = prefsStore.getState();
+  if (!(snapToGrid && allTools) && !force) return p;
   return { x: Math.round(p.x / gridSize) * gridSize, y: Math.round(p.y / gridSize) * gridSize };
 }
 

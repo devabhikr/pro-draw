@@ -24,6 +24,7 @@ import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPh
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
+import { outlinesFromStart } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -248,7 +249,7 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   return Math.max(0, a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; style: ProjectDocument['style']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number }>();
 
 /** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
 function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
@@ -268,9 +269,11 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
   const bg = backgroundColour(doc);
-  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.theme === doc.theme && cached.bg === bg && cached.after === after) return cached;
+  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.theme === doc.theme && cached.style === doc.style && cached.bg === bg && cached.after === after) return cached;
   const a = layer.drawAnim;
   const ids = drawOrder(doc, layer);
+  // "Colour only" style: the lines are there from the very start; only colouring takes time.
+  const linesShown = outlinesFromStart(doc) && !a.colourOnly;
   const gap = Math.max(0, a.gap);
   const pick = a.palette ? Math.max(0, a.pickDuration ?? 0.7) : 0;
   let t = after + Math.max(0, a.startAt);
@@ -290,6 +293,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     return v > 0 ? v + VOICE_PAD : 0;
   };
   const drawTime = (id: Id) => {
+    if (linesShown) return 0;
     const dd = drawDuration(doc.objects[id], a);
     return dd > 0 ? Math.max(dd, voice(id)) : 0;
   };
@@ -362,7 +366,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     return c ? { count: c.n, countOf: c.of } : {};
   };
   // Guess the picture: the drawing stops after about 60% of the lines (on the main drawing layer).
-  const gpLen = guessPictureOn(doc) && !a.colourOnly && pictureLayerId(doc) === layer.id ? picturePauseLen(doc) : 0;
+  const gpLen = guessPictureOn(doc) && !a.colourOnly && !linesShown && pictureLayerId(doc) === layer.id ? picturePauseLen(doc) : 0;
   const drawnCount = gpLen ? ids.filter((id) => drawDuration(doc.objects[id], a) > 0).length : 0;
   const pauseAfter = drawnCount >= 2 ? Math.max(1, Math.round(drawnCount * PAUSE_AT)) : 0;
   let drawnSoFar = 0;
@@ -395,16 +399,17 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const sh = kind && (dd > 0 || fd > 0) ? SHAPE_HOLD : 0;
       const shapeAfterDraw = dd > 0;
       const d0 = t + dd + (shapeAfterDraw ? sh : 0);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
+      const ds = linesShown ? 0 : t;
+      items.push({ objectId: id, drawStart: ds, drawEnd: linesShown ? 0 : t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
       t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
       maybePause(dd);
     });
   } else {
     ids.forEach((id, i) => {
-      if (!a.colourOnly && i) t += pauseBefore(ids[i - 1], id);
+      if (!a.colourOnly && !linesShown && i) t += pauseBefore(ids[i - 1], id);
       const dd = drawTime(id);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
-      if (!a.colourOnly) {
+      items.push({ objectId: id, drawStart: linesShown ? 0 : t, drawEnd: linesShown ? 0 : t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
+      if (!a.colourOnly && !linesShown) {
         t += dd + gap;
         const kind = dd > 0 ? named(id) : undefined;
         if (kind) {
@@ -440,7 +445,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
+  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;
 }
@@ -595,10 +600,16 @@ export function penMarkup(a: Pick<DrawAnimation, 'pen' | 'hand'>, p: Vec2, size:
 }
 
 /** What colours the shapes in (from the video theme). */
-export type ColourTool = 'brush' | 'crayon' | 'pencil' | 'marker';
+export type ColourTool = 'brush' | 'crayon' | 'pencil' | 'marker' | 'circle';
 
 /** The paint brush (or crayon, pencil, marker) at the painting point, in the layer's style. */
 export function brushMarkup(a: Pick<DrawAnimation, 'hand'>, p: Vec2, size: number, paint: string | null, tipWidth?: number, style: ColourTool = 'brush'): string {
+  if (style === 'circle') {
+    // A round brush tip seen from above: a ring the size of the paint it leaves (no hand).
+    const r = Math.max(size * 0.12, (tipWidth ?? size * 0.3) * 0.5);
+    const c = paint ?? '#ffffff';
+    return `<g pointer-events="none"><circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${r.toFixed(2)}" fill="${c}" fill-opacity="0.35" stroke="#ffffff" stroke-width="${(r * 0.22).toFixed(2)}"/><circle cx="${p.x.toFixed(2)}" cy="${p.y.toFixed(2)}" r="${(r * 1.11).toFixed(2)}" fill="none" stroke="#1d1d24" stroke-width="${(r * 0.08).toFixed(2)}" stroke-opacity="0.7"/></g>`;
+  }
   if (style !== 'brush') {
     const c = paint ?? '#c9c9c9';
     const body = style === 'crayon' ? CRAYON_BODY(c) : style === 'pencil' ? COLOUR_PENCIL_BODY(c) : COLOUR_MARKER_BODY(c);
@@ -1017,14 +1028,22 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   const colourTool = themeOf(doc).brush;
   const glitter = glitterOn(doc);
   let glitterPops = '';
+  const dashedOn = !!themeOf(doc).dashed;
   for (const id of layer.objectIds) {
     const o = doc.objects[id];
     const item = byId.get(id);
     if (!o || !o.visible || !item) continue;
     const { draw, fill } = frameOf(item, t);
-    if (draw <= 0) continue;
     const ownStroke = o.stroke.paint.kind !== 'none' && o.stroke.width > 0;
     const matrix = toSvgMatrix(fromTransform(o.transform));
+    // Dashed lines: the whole line waits as a light dashed line until it is inked over.
+    if (dashedOn && !a.colourOnly && draw < 1 && item.drawEnd > item.drawStart) {
+      const m = fromTransform(o.transform);
+      const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+      const w = (ownStroke ? o.stroke.width : a.lineWidth / k) * 0.55;
+      for (const r of objectRings(o)) parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" stroke="#9a9aa6" stroke-width="${w.toFixed(2)}" stroke-linecap="round" stroke-dasharray="${(w * 2.6).toFixed(2)} ${(w * 2.4).toFixed(2)}"/>`);
+    }
+    if (draw <= 0) continue;
     // Colour in. Shapes above this one that are not coloured yet are cut out of
     // its paint, so colour never spills onto another shape (like a colouring book).
     // Wrong-colour fun: the silly paint before the real colour.

@@ -44,6 +44,23 @@ describe('draw & colour animation', () => {
     expect(drawAnimTotal(doc)).toBeCloseTo(4, 1);
   });
 
+  it('colour-only style: lines show from the start, only colouring takes time', () => {
+    const { doc: d0, layer } = docWithSquares();
+    const doc = { ...d0, style: 'colour-only' as const };
+    const { items, total } = drawSchedule(doc, layer as never);
+    expect(items.every((i) => i.drawStart === 0 && i.drawEnd === 0)).toBe(true);
+    expect(items[0].fillStart).toBeCloseTo(0, 5);
+    expect(total).toBeCloseTo(2, 1);
+    expect(frameOf(items[1], 0).draw).toBe(1);
+    // Shape by shape too.
+    const sbs = { ...layer, drawAnim: { ...layer.drawAnim!, sequence: 'shape-by-shape' as const } };
+    const r = drawSchedule(doc, sbs as never);
+    expect(r.items.every((i) => i.drawStart === 0 && i.drawEnd === 0)).toBe(true);
+    expect(r.total).toBeCloseTo(2, 1);
+    // Back to draw then colour: the lines take time again.
+    expect(drawSchedule({ ...doc, style: 'draw-fill' }, layer as never).total).toBeCloseTo(4, 1);
+  });
+
   it('skips colouring shapes the same colour as the background, unless turned off', () => {
     const { doc: d0, layer, ids } = docWithSquares();
     // Top square (drawn first) is near-white on a white background.

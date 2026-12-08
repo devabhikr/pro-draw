@@ -8,7 +8,7 @@ import { audibleClips } from '../audio/audioMix';
 import { storySteps } from '../story/story';
 import { templateLines } from '../story/templates';
 import { DEFAULT_THEME } from './theme';
-import { LEARN_HOLD, learnName, recapLen, recapMarkup } from './learn';
+import { LEARN_HOLD, learnName, recapLen, recapMarkup, recapPer } from './learn';
 import { dipTime, finishEnd, finishStart, holdTime, learnedColours, recapOf } from './fun';
 
 const style = (color: string) => ({ fill: { kind: 'solid' as const, color }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } });
@@ -43,18 +43,28 @@ describe('learn colours', () => {
     expect(learnedColours(d).map((c) => c.colour)).toEqual(['#ff0000', '#0000ff']);
     expect(learnName(d, '#ff0000')).toBe('Red');
     expect(audibleClips(d).filter((c) => c.src === 'sfx:ding')).toHaveLength(2);
+    // Each new colour's name is said just after it pops up, and again in the end recap.
+    const said = audibleClips(d).filter((c) => c.src.startsWith('colour-names/'));
+    expect(said.map((c) => c.src)).toEqual(['colour-names/en/red.mp3', 'colour-names/en/blue.mp3', 'colour-names/en/red.mp3', 'colour-names/en/blue.mp3']);
+    expect(said[0].start).toBeCloseTo(learnedColours(d)[0].at + 0.15, 5);
+    expect(said.every((c) => c.kind === 'voice')).toBe(true);
+    // Hindi names, or switched off.
+    const hi = { ...d, theme: { ...d.theme!, nameLang: 'hi' as const } };
+    expect(audibleClips(hi).filter((c) => c.src.startsWith('colour-names/hi/'))).toHaveLength(4);
+    const quiet = { ...d, theme: { ...d.theme!, sayNames: false } };
+    expect(audibleClips(quiet).filter((c) => c.src.startsWith('colour-names/'))).toHaveLength(0);
   });
 
   it('shows the recap at the end, before the end show', () => {
     const d = doc(['#ff0000', '#0000ff'], true, true);
     const r = recapOf(d)!;
     expect(r.start).toBeGreaterThan(drawAnimTotal(d));
-    expect(finishStart(d)).toBeCloseTo(r.start + recapLen(2), 5);
+    expect(finishStart(d)).toBeCloseTo(r.start + recapLen(2, recapPer(d)), 5);
     expect(finishEnd(d)).toBeGreaterThan(finishStart(d)!);
     const m = recapMarkup(d, r.colours, 2);
     expect(m).toContain('We learned colours!');
     expect(m).toContain('Blue');
-    expect(recapMarkup(d, r.colours, recapLen(2) + 0.1)).toBe('');
+    expect(recapMarkup(d, r.colours, recapLen(2, recapPer(d)) + 0.1)).toBe('');
     const hi = { ...d, story: { on: true, lang: 'hi' as const, voice: 'x', volume: 1, lines: {} } };
     expect(learnName(hi, '#ff0000')).toBe('लाल');
   });

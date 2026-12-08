@@ -1,6 +1,6 @@
 /** Layer panel: add / rename / duplicate / delete / hide / lock / reorder (drag & drop) / opacity, plus per-layer object lists. */
 import { useState } from 'react';
-import { useDocument, useSelection } from '@/stores/hooks';
+import { useAllTools, useDocument, useSelection } from '@/stores/hooks';
 import { selectionStore } from '@/stores/selectionStore';
 import { updateObject } from '@/engine/document/mutations';
 import { documentStore } from '@/stores/documentStore';
@@ -133,6 +133,7 @@ export function LayerPanel() {
   // Lowest position of the active layer's block (a group sits above its layers).
   const blockLow = useDocument((s) => s.doc.layerOrder.findIndex((x) => x === activeId || s.doc.layers[x]?.parentId === activeId));
   const group = isGroup(active);
+  const all = useAllTools();
   return (
     <Section
       id="layers"
@@ -140,13 +141,13 @@ export function LayerPanel() {
       actions={
         <>
           <IconButton icon="plus" title="Add vector layer" onClick={cmd.addVectorLayer} size={14} />
-          <IconButton icon="brush" title="Add painting layer" onClick={cmd.addPaintingLayer} size={14} />
-          <IconButton icon="reveal" title="Add reveal cover (for reveal animations)" onClick={cmd.addRevealCover} size={14} />
-          <IconButton icon="copy" title="Duplicate layer" onClick={() => cmd.duplicateLayer(activeId)} size={14} />
-          <IconButton icon="group" title={group ? 'Ungroup (keep the layers)' : 'Put this layer in a new group'} disabled={!active || (!group && !!active.parentId)} onClick={() => (group ? cmd.ungroupLayer(activeId) : cmd.groupLayer(activeId))} size={14} />
+          {all && <IconButton icon="brush" title="Add painting layer" onClick={cmd.addPaintingLayer} size={14} />}
+          {all && <IconButton icon="reveal" title="Add reveal cover (for reveal animations)" onClick={cmd.addRevealCover} size={14} />}
+          {all && <IconButton icon="copy" title="Duplicate layer" onClick={() => cmd.duplicateLayer(activeId)} size={14} />}
+          {all && <IconButton icon="group" title={group ? 'Ungroup (keep the layers)' : 'Put this layer in a new group'} disabled={!active || (!group && !!active.parentId)} onClick={() => (group ? cmd.ungroupLayer(activeId) : cmd.groupLayer(activeId))} size={14} />}
           <IconButton icon="up" title="Move layer up" disabled={activeId === top} onClick={() => cmd.moveLayerBy(activeId, 1)} size={14} />
           <IconButton icon="down" title="Move layer down" disabled={blockLow <= 0} onClick={() => cmd.moveLayerBy(activeId, -1)} size={14} />
-          <IconButton icon="merge" title="Merge down into the layer below" disabled={activeId === bottom || group} onClick={() => void cmd.mergeDown()} size={14} />
+          {all && <IconButton icon="merge" title="Merge down into the layer below" disabled={activeId === bottom || group} onClick={() => void cmd.mergeDown()} size={14} />}
           <IconButton icon="trash" title={group ? 'Delete group and its layers' : 'Delete layer'} disabled={order.length <= 1} onClick={() => cmd.deleteLayer(activeId)} size={14} />
         </>
       }
@@ -176,7 +177,7 @@ export function LayerPanel() {
           Ungroup
         </button>
       )}
-      {active && (
+      {active && (all || active.opacity < 1) && (
         <Slider label={group ? 'Group opacity' : 'Layer opacity'} suffix="%" value={Math.round(active.opacity * 100)} onChange={(v) => cmd.liveEdit('Layer opacity', (d) => ({ ...d, layers: { ...d.layers, [activeId]: { ...d.layers[activeId], opacity: v / 100 } } }))} />
       )}
     </Section>

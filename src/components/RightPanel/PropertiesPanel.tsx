@@ -1,7 +1,7 @@
 /** Right properties panel: selected object, fill, stroke, path and document settings. */
 import { useState } from 'react';
 import type { Paint, SceneObject, StrokeStyle } from '@/types/document';
-import { useDocument, useSelection, useTool } from '@/stores/hooks';
+import { useAllTools, useDocument, useSelection, useTool } from '@/stores/hooks';
 import { documentStore } from '@/stores/documentStore';
 import { toolStore } from '@/stores/toolStore';
 import { geometryBounds } from '@/engine/paths/pathOps';
@@ -11,6 +11,7 @@ import { updateObjects } from '@/engine/document/mutations';
 import { DrawAnimLayerSection, DrawAnimObjectSection } from './DrawAnimPanel';
 import { NumberField, Section, Select, Slider, ColorField, IconButton } from '../common/Fields';
 import { PaintEditor } from './PaintEditor';
+import { STICKERS } from '@/engine/theme/stickers';
 import * as cmd from '@/app/commands';
 
 function TransformSection({ objs }: { objs: SceneObject[] }) {
@@ -100,6 +101,7 @@ function StrokeSection({ objs }: { objs: SceneObject[] }) {
   const s = first.stroke;
   const set = (label: string, patch: Partial<StrokeStyle>, live = false) =>
     (live ? cmd.liveEditSelected : cmd.updateSelected)(label, (o) => ({ ...o, stroke: { ...o.stroke, ...patch } }));
+  const all = useAllTools();
   return (
     <Section id="stroke" title="Stroke">
       <PaintEditor paint={s.paint} secondary="#000000" allowGradient={false} onChange={(p) => set('Stroke', { paint: p })} onLive={(p) => set('Stroke colour', { paint: p }, true)} />
@@ -113,6 +115,8 @@ function StrokeSection({ objs }: { objs: SceneObject[] }) {
           ]}
           onChange={(v) => set('Stroke dash', { dash: v === 'dash' ? [s.width * 3, s.width * 2] : null })}
         />
+        {all && (
+          <>
         <Select
           label="Cap"
           value={s.cap}
@@ -133,6 +137,8 @@ function StrokeSection({ objs }: { objs: SceneObject[] }) {
           ]}
           onChange={(v) => set('Stroke join', { join: v })}
         />
+          </>
+        )}
       </div>
     </Section>
   );
@@ -192,6 +198,7 @@ function PathSection({ objs }: { objs: SceneObject[] }) {
 function DocumentSection() {
   const canvas = useDocument((s) => s.doc.canvas);
   const set = (patch: Partial<typeof canvas>, label = 'Canvas settings') => documentStore.getState().apply(label, (d) => ({ ...d, canvas: { ...d.canvas, ...patch } }));
+  const all = useAllTools();
   return (
     <Section id="document" title="Document">
       <div className="grid2">
@@ -199,9 +206,38 @@ function DocumentSection() {
         <NumberField label="H" value={canvas.height} min={1} max={16384} precision={0} onChange={(v) => set({ height: Math.round(v) })} />
       </div>
       <ColorField label="Background" value={canvas.background} onChange={(c) => cmd.liveEdit('Background', (d) => ({ ...d, canvas: { ...d.canvas, background: c } }))} />
+      {(all || canvas.transparent) && (
       <label className="check">
         <input type="checkbox" checked={canvas.transparent} onChange={(e) => set({ transparent: e.target.checked })} /> Transparent background
       </label>
+      )}
+    </Section>
+  );
+}
+
+/** A moving sticker: its look and when it shows in the video. */
+function StickerSection({ obj }: { obj: SceneObject }) {
+  const st = obj.sticker!;
+  const looks = STICKERS.filter((s) => s.kind === st.kind);
+  const appear = st.appear === 'start' ? 'start' : typeof st.appear === 'number' ? 'time' : 'done';
+  return (
+    <Section id="sticker" title="Moving sticker">
+      <p className="note">Drag it to move it. Pull a corner to make it bigger, or the round handle to turn it.</p>
+      {looks.length > 1 && <Select label="Look" value={st.variant} options={looks.map((s) => ({ value: s.variant, label: s.name }))} onChange={(v) => cmd.setSticker({ variant: v })} />}
+      <Select
+        label="Shows"
+        value={appear}
+        options={[
+          { value: 'done', label: 'When the picture is done' },
+          { value: 'start', label: 'From the start' },
+          { value: 'time', label: 'At a time…' },
+        ]}
+        onChange={(v) => cmd.setSticker({ appear: v === 'time' ? 1 : v })}
+      />
+      {typeof st.appear === 'number' && <NumberField label="At" value={st.appear} min={0} max={3600} step={0.5} precision={1} suffix="s" onChange={(v) => cmd.setSticker({ appear: v })} />}
+      <button type="button" className="btn small" onClick={() => cmd.openDialog('stickers')}>
+        Add another sticker
+      </button>
     </Section>
   );
 }
@@ -228,6 +264,7 @@ export function PropertiesPanel() {
   const objects = useDocument((s) => s.doc.objects);
   const objs = ids.map((id) => objects[id]).filter((o): o is SceneObject => !!o);
   const single = objs.length === 1 ? objs[0] : null;
+  const all = useAllTools();
   return (
     <div className="properties">
       {objs.length === 0 ? (
@@ -238,7 +275,7 @@ export function PropertiesPanel() {
           </div>
           <DrawAnimLayerSection />
           <DocumentSection />
-          <DefaultStyleSection />
+          {all && <DefaultStyleSection />}
         </>
       ) : (
         <>
@@ -256,10 +293,16 @@ export function PropertiesPanel() {
               <strong>{objs.length} objects</strong>
             )}
           </div>
-          <TransformSection objs={objs} />
-          <FillSection objs={objs} />
-          <StrokeSection objs={objs} />
-          <PathSection objs={objs} />
+          {single?.sticker ? (
+            <StickerSection obj={single} />
+          ) : (
+            <>
+              {all && <TransformSection objs={objs} />}
+              <FillSection objs={objs} />
+              <StrokeSection objs={objs} />
+              <PathSection objs={objs} />
+            </>
+          )}
           {single && <DrawAnimObjectSection obj={single} />}
         </>
       )}

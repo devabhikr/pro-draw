@@ -5,10 +5,12 @@ import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { geometryBounds, toSvgPathData } from '../paths/pathOps';
 import type { Rect } from '../bezier/cubic';
 import { peekSurface } from '../raster/surfaces';
-import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '../animation/drawAnim';
+import { drawAnimTotal, drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '../animation/drawAnim';
 import { resolveArt } from '../animation/realBrushArt';
 import { syncAnimated } from '../animation/keyframes';
 import { finishMarkup } from '../theme/fun';
+import { loopMix } from '../theme/loop';
+import { stickerFrom, stickerMarkup } from '../theme/stickers';
 import { boardColour, chalkObject, isChalk, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
@@ -159,6 +161,8 @@ export function gradientMarkup(p: Paint, id: string, bounds?: Rect): string {
 }
 
 export function objectMarkup(o: PathObject, extraAttrs = ''): string {
+  // A sticker shows its picture (still) instead of its box.
+  if (o.sticker) return stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), undefined, 0);
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
   const b = o.fill.kind === 'image' || o.stroke.paint.kind === 'image' ? geometryBounds(o.geometry) : undefined;
@@ -207,6 +211,7 @@ export interface SvgOptions {
 }
 
 export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
+  const original = doc;
   if (opts.time !== undefined) doc = syncAnimated(doc, opts.time);
   const { width, height, background } = doc.canvas;
   const transparent = opts.transparent ?? doc.canvas.transparent;
@@ -216,6 +221,7 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${width} ${height}">`);
   parts.push(`<title>${esc(doc.name)}</title>`);
   const om = markupFor(doc);
+  let pictureDone: number | undefined;
   if (!transparent) parts.push(`<rect width="${width}" height="${height}" fill="${boardColour(doc) ?? background}"/>`);
   if (opts.themeBack ?? !transparent) parts.push(themeBackMarkup(doc));
   for (const lid of doc.layerOrder) {
@@ -233,7 +239,10 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
     else
       for (const oid of l.objectIds) {
         const o = doc.objects[oid];
-        if (o && o.visible) parts.push(om(o));
+        if (!o || !o.visible) continue;
+        // Stickers move with the time, and show up when the picture is done (or when set).
+        if (o.sticker && opts.time !== undefined) parts.push(stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), opts.time, stickerFrom(o.sticker, (pictureDone ??= drawAnimTotal(doc)))));
+        else parts.push(om(o));
       }
     parts.push('</g>');
   }
@@ -241,6 +250,9 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   // Pens, brushes and hands go above every layer.
   if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, om, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
   if (opts.time !== undefined && (opts.fun ?? true)) parts.push(finishMarkup(doc, opts.time));
+  // Loop ending: the start of the video fades in over the end.
+  const mix = opts.time !== undefined && !opts.layerIds && !transparent ? loopMix(doc, opts.time) : 0;
+  if (mix > 0) parts.push(`<g data-loop="" opacity="${mix.toFixed(3)}">${documentToSvg(original, { ...opts, width: undefined, height: undefined, time: 0 }).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</g>`);
   parts.push('</svg>');
   // Real brush pictures go in as data URLs, so the SVG works on its own (export, video).
   return resolveArt(parts.join(''), 'data');

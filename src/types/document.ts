@@ -102,6 +102,19 @@ export interface PathObject extends BaseObject {
   fill: Paint;
   stroke: StrokeStyle;
   fillRule: 'nonzero' | 'evenodd';
+  /** Animated sticker: drawn instead of the path (the path is its box for picking and moving). */
+  sticker?: StickerData;
+}
+
+export type StickerKind = 'eyes' | 'mouth' | 'star' | 'sparkle' | 'motion';
+
+/** An animated sticker drawn in place of the shape's box (eyes, mouth, star…). */
+export interface StickerData {
+  kind: StickerKind;
+  /** Look of the sticker, e.g. eyes: round, cute, happy, one. */
+  variant: string;
+  /** When it shows in the video: when the picture is done (default), from the start, or at a time (s). */
+  appear?: 'done' | 'start' | number;
 }
 
 /** Future object kinds (text, image) extend this union. */
@@ -296,15 +309,24 @@ export interface AudioSettings {
 }
 
 /** Look of the video: what the picture is drawn on, the frame, the colour box and the colouring tool. */
+/** A small picture (channel logo) shown in a corner for the whole video. */
+export interface ThemeLogo {
+  /** The picture as a data URL (made small when it is picked). */
+  src: string;
+  corner: 'tl' | 'tr' | 'bl' | 'br';
+  /** Size as a part of the video's shorter side (default 0.16). */
+  size?: number;
+}
+
 export interface VideoTheme {
   /** none: the page colour; the others draw a board behind the picture. */
   board: 'none' | 'paper' | 'notebook' | 'chalkboard' | 'easel';
   frame: 'none' | 'wood' | 'crayon' | 'stars';
   /** What the colours are picked from (shown when a layer has "colour box" on). */
-  colourBox: 'dishes' | 'palette' | 'crayons' | 'pencils';
-  boxPlace: 'bottom' | 'left' | 'right';
+  colourBox: 'dishes' | 'palette' | 'crayons' | 'pencils' | 'markers';
+  boxPlace: 'bottom' | 'left' | 'right' | 'top';
   /** What colours the shapes in. */
-  brush: 'brush' | 'crayon' | 'pencil' | 'marker';
+  brush: 'brush' | 'crayon' | 'pencil' | 'marker' | 'circle';
   /** Fun when a colour is picked: it wiggles, paint splashes, a pop sound. */
   pickFx?: boolean;
   /** Fun at the end: the picture bounces, confetti and stars, big text and clapping. */
@@ -319,6 +341,10 @@ export interface VideoTheme {
   guessWait?: number;
   /** Learn colours: each new colour's name pops up big, and a recap of all colours at the end. */
   learn?: boolean;
+  /** Learn colours: also say each colour's name out loud (on unless false). */
+  sayNames?: boolean;
+  /** Language of the colour names, shown and said (default: the Story language, else English). */
+  nameLang?: 'en' | 'hi';
   /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */
   count?: boolean;
   /** Guess the picture: the drawing stops part way to ask "what is it?", then shows the answer. */
@@ -329,6 +355,14 @@ export interface VideoTheme {
   shapes?: boolean;
   /** Wrong-colour fun: a few big parts are coloured a silly colour first, then "Oops!", wiped and coloured right. */
   silly?: boolean;
+  /** Lines wait as light dashed lines from the start, then get inked over. */
+  dashed?: boolean;
+  /** Write the picture's name at the bottom when it is finished, traced letter by letter. */
+  traceName?: boolean;
+  /** Loop ending: after the end, the picture fades back to how the video starts, so it plays round and round smoothly. */
+  loop?: boolean;
+  /** Channel logo in a corner of the video. */
+  logo?: ThemeLogo;
   /** Real brush (p5.brush): hand-made looking lines and colours in the animation and video. Off unless switched on. */
   realBrush?: RealBrushSettings;
 }
@@ -372,6 +406,13 @@ export interface StorySettings {
   pc?: { ref?: { src: string; length: number }; expressive?: number };
 }
 
+/**
+ * Kind of video, picked when a new video starts (can be changed later: one traced picture makes all of them).
+ * draw-fill: lines draw, then colours fill. colour-only: the lines show from the start, only the colouring moves.
+ * teaching: a voice line for each step. colour-names: when a colour is picked, its name pops up (and is said).
+ */
+export type VideoStyle = 'draw-fill' | 'colour-only' | 'teaching' | 'colour-names';
+
 export interface ProjectDocument {
   format: 'prodraw';
   version: 1;
@@ -391,4 +432,6 @@ export interface ProjectDocument {
   story?: StorySettings;
   /** Video look (older projects have none: plain page, paint dishes at the bottom, brush). */
   theme?: VideoTheme;
+  /** Kind of video (older projects have none: draw then fill). */
+  style?: VideoStyle;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useDocument, usePrefs, useUi } from '@/stores/hooks';
+import { useAllTools, useDocument, usePrefs, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import { toast } from '@/stores/uiStore';
 import { documentStore } from '@/stores/documentStore';
@@ -19,6 +19,10 @@ import { AudioDialog } from './AudioDialog';
 import { ThemeDialog } from './ThemeDialog';
 import { StoryDialog } from './StoryDialog';
 import { RealBrushDialog } from './RealBrushDialog';
+import { StyleDialog, StylePicker } from './StyleDialog';
+import { StickerDialog } from './StickerDialog';
+import { lastStyle, rememberStyle } from '@/engine/theme/style';
+import type { VideoStyle } from '@/types/document';
 import { audibleClips } from '@/engine/audio/audioMix';
 import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
 
@@ -80,6 +84,7 @@ function NewDialog() {
   const [w, setW] = useState(current.width);
   const [h, setH] = useState(current.height);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [style, setStyle] = useState<VideoStyle>(lastStyle);
   const fileRef = useRef<HTMLInputElement>(null);
   /** Saves the current work, then clears everything for a fresh page (and imports the picked picture). */
   const start = async (files?: File[]) => {
@@ -88,7 +93,8 @@ function NewDialog() {
       setSaveFailed(true);
       return;
     }
-    cmd.startFresh(name || 'Untitled', w, h);
+    rememberStyle(style);
+    cmd.startFresh(name || 'Untitled', w, h, style);
     closeDialog();
     if (files?.length) await cmd.importImages(files);
   };
@@ -111,6 +117,9 @@ function NewDialog() {
         This clears the screen so you can start a new picture. Your current work is saved first, and you can open it again later with <b>Open</b>.
       </p>
       {saveFailed && <p className="note warn">Your current work could not be saved. Tap a button again to start fresh anyway (the current work will be lost).</p>}
+      <h3 className="new-step">1. Pick a video style</h3>
+      <StylePicker value={style} onPick={setStyle} />
+      <h3 className="new-step">2. Start</h3>
       <div className="new-dialog-actions">
         <button type="button" className="btn primary" data-testid="new-with-image" onClick={() => fileRef.current?.click()}>
           <Icon name="image" size={16} /> Start fresh with a new picture
@@ -118,10 +127,10 @@ function NewDialog() {
         <button type="button" className="btn" data-testid="new-empty" onClick={() => void start()}>
           <Icon name="new" size={16} /> Start fresh with an empty page
         </button>
-        <button type="button" className="btn" data-testid="new-outline-key" onClick={() => cmd.openOutlineKeyDialog()} title="Make a picture with an AI picture maker where every part has its own outline colour; the colours set the drawing order">
+        <button type="button" className="btn" data-testid="new-outline-key" onClick={() => (rememberStyle(style), cmd.openOutlineKeyDialog())} title="Make a picture with an AI picture maker where every part has its own outline colour; the colours set the drawing order">
           <Icon name="trace" size={16} /> Trace AI picture by outline colours
         </button>
-        <button type="button" className="btn" data-testid="new-ai" onClick={() => cmd.openDialog('ai')} title="A free AI chat draws the picture for you; paste its answer to open it">
+        <button type="button" className="btn" data-testid="new-ai" onClick={() => (rememberStyle(style), cmd.openDialog('ai'))} title="A free AI chat draws the picture for you; paste its answer to open it">
           <Icon name="wand" size={16} /> Draw with AI (paste from ChatGPT, Gemini…)
         </button>
       </div>
@@ -331,6 +340,7 @@ function VideoExport() {
     }
   };
   const pct = progress ? Math.round((progress.frame / Math.max(1, progress.frames)) * 100) : 0;
+  const all = useAllTools();
   return (
     <>
       <Select
@@ -338,7 +348,8 @@ function VideoExport() {
         value={useMp4 ? 'mp4' : 'webm'}
         options={[
           { value: 'mp4', label: mp4Ok === false ? 'MP4 (not supported by this browser at this size)' : 'MP4 (H.264) – plays everywhere', disabled: mp4Ok === false },
-          { value: 'webm', label: 'WebM (VP9)' },
+          // WebM is hidden unless "All tools" is on, or MP4 does not work in this browser.
+          ...(all || mp4Ok === false || !useMp4 ? [{ value: 'webm' as const, label: 'WebM (VP9)' }] : []),
         ]}
         onChange={(v) => pickContainer(v as VideoContainer)}
       />
@@ -430,6 +441,7 @@ function ExportDialog({ initial = 'png' }: { initial?: ExportFormat }) {
       setBusy(false);
     }
   };
+  const all = useAllTools();
   return (
     <Dialog
       title="Export"
@@ -447,7 +459,7 @@ function ExportDialog({ initial = 'png' }: { initial?: ExportFormat }) {
       }
     >
       <div className="seg wide">
-        {(['png', 'jpg', 'svg', 'webm'] as ExportFormat[]).map((f) => (
+        {(['png', 'jpg', 'svg', 'webm'] as ExportFormat[]).filter((f) => f !== 'svg' || all || format === 'svg').map((f) => (
           <button key={f} type="button" className={format === f ? 'active' : ''} onClick={() => setFormat(f)}>
             {f === 'webm' ? 'Video' : f.toUpperCase()}
           </button>
@@ -577,6 +589,10 @@ export function Dialogs() {
       return <ThemeDialog />;
     case 'story':
       return <StoryDialog />;
+    case 'style':
+      return <StyleDialog />;
+    case 'stickers':
+      return <StickerDialog />;
     case 'realbrush':
       return <RealBrushDialog />;
     case 'shortcuts':

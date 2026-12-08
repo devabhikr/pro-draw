@@ -228,6 +228,9 @@ function StepsOptions() {
       </div>
       {st.mode === 'draw' ? (
         <>
+          <button type="button" className={`chip ${st.snap !== false ? 'active' : ''}`} data-testid="steps-snap" aria-pressed={st.snap !== false} title="Smart tracing: your line snaps onto the picture's line under it, and an almost straight line becomes straight" onClick={() => set({ snap: st.snap === false })}>
+            Snap
+          </button>
           <NumberField label="Line" value={st.lineWidth} min={1} max={60} precision={0} suffix="px" onChange={(v) => set({ lineWidth: v })} title="Thickness of the next lines" />
           <label className="field color-field" title="Colour of the next lines">
             <input type="color" value={st.lineColor} aria-label="Line colour" onChange={(e) => set({ lineColor: e.target.value })} />
@@ -334,6 +337,7 @@ export function ToolOptions() {
   const snap = usePrefs((s) => s.snapToGrid);
   const grid = usePrefs((s) => s.showGrid);
   const rulers = usePrefs((s) => s.showRulers);
+  const all = usePrefs((s) => s.allTools);
   const tool = TOOLS[active];
   return (
     <div className="tool-options">
@@ -351,11 +355,15 @@ export function ToolOptions() {
         {status || tool.hint}
       </span>
       <div className="tb-spacer" />
-      <IconButton icon="grid" title="Show grid (Ctrl+')" active={grid} onClick={() => prefsStore.getState().set({ showGrid: !grid })} />
-      <button type="button" className={`chip ${snap ? 'active' : ''}`} title="Snap to grid (Ctrl+Shift+')" onClick={() => prefsStore.getState().set({ snapToGrid: !snap })}>
-        Snap
-      </button>
-      <IconButton icon="ruler" title="Show rulers (Ctrl+R)" active={rulers} onClick={() => prefsStore.getState().set({ showRulers: !rulers })} />
+      {all && (
+        <>
+          <IconButton icon="grid" title="Show grid (Ctrl+')" active={grid} onClick={() => prefsStore.getState().set({ showGrid: !grid })} />
+          <button type="button" className={`chip ${snap ? 'active' : ''}`} title="Snap to grid (Ctrl+Shift+')" onClick={() => prefsStore.getState().set({ snapToGrid: !snap })}>
+            Snap
+          </button>
+          <IconButton icon="ruler" title="Show rulers (Ctrl+R)" active={rulers} onClick={() => prefsStore.getState().set({ showRulers: !rulers })} />
+        </>
+      )}
     </div>
   );
 }

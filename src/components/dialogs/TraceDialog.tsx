@@ -4,8 +4,10 @@
  * on a new vector layer above the source image.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useDocument, useSelection } from "@/stores/hooks";
+import { useAllTools, useDocument, useSelection } from "@/stores/hooks";
+import { outlinesFromStart } from "@/engine/theme/style";
 import { toast } from "@/stores/uiStore";
+import { documentStore } from "@/stores/documentStore";
 import {
   DEFAULT_TRACE,
   type TracedShape,
@@ -38,6 +40,7 @@ const MODES: { mode: TraceOptions["mode"]; label: string; title: string; patch: 
 export function TraceDialog() {
   const layerId = useSelection((s) => s.activeLayerId);
   const layer = useDocument((s) => s.doc.layers[layerId]);
+  const all = useAllTools();
   const [opts, setOpts] = useState<TraceOptions>(DEFAULT_TRACE);
   const [out, setOut] = useState<TraceOutput>({
     colorMode: "image",
@@ -118,7 +121,7 @@ export function TraceDialog() {
       addCartoonTrace(layerId, result, hideSource, animate ? (d, ids) => cmd.withCartoonAnim(d, ids.lines, ids.colours) : undefined, lineWidth);
       toast(
         shapes?.length
-          ? `Created ${lines.length} lines and ${shapes.length} colour shapes on two layers (Lines on top, Colours below).${animate ? " Press Play: lines draw first, then the colours." : ""}`
+          ? `Created ${lines.length} lines and ${shapes.length} colour shapes on two layers (Lines on top, Colours below).${animate ? (outlinesFromStart(documentStore.getState().doc) ? " Press Play: the lines are there, then the colours fill in." : " Press Play: lines draw first, then the colours.") : ""}`
           : `Created ${lines.length} lines on a Lines layer.${animate ? " Press Play to watch them draw." : ""} Change "Line thickness" in the right panel any time.`,
         "success",
       );
@@ -224,7 +227,7 @@ export function TraceDialog() {
           </div>
           <div className="trace-controls">
             <div className="seg wide">
-              {MODES.map((m) => (
+              {MODES.filter((m) => all || m.mode === "cartoon" || m.mode === "shapes" || m.mode === opts.mode).map((m) => (
                 <button
                   key={m.mode}
                   type="button"

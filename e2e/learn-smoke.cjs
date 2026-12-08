@@ -91,7 +91,8 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
     for (const id of d.layerOrder) if (d.layers[id].drawAnim) total = Math.max(total, drawAnim.drawSchedule(d, d.layers[id]).total);
     return total;
   });
-  const t = end + 0.3 + 0.4 + held.length * 0.75;
+  // 1.15 s per colour: each name is also said out loud.
+  const t = end + 0.3 + 0.4 + held.length * 1.15;
   await setT(t);
   h = await scene();
   assert.ok(h.includes('learn-recap') && h.includes('We learned colours!') && !h.includes('fun-finish'), 'recap before the end show');

@@ -114,5 +114,6 @@ export function validateProject(data: unknown): ProjectDocument {
     story: d.story && typeof d.story === 'object' && d.story.lines && typeof d.story.lines === 'object' ? d.story : undefined,
     layers,
     timeline: d.timeline ?? { duration: 10, fps: 30, tracks: [] },
+    style: d.style && ['draw-fill', 'colour-only', 'teaching', 'colour-names'].includes(d.style) ? d.style : undefined,
   };
 }
