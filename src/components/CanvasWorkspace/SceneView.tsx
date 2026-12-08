@@ -13,7 +13,7 @@ import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
 import { documentToSvg, gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/rendering/paint';
 import { finishMarkup, finishScale } from '@/engine/theme/fun';
-import { inkColour, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
+import { inkColour, neonDefs, neonOn, neonWrap, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { resolveArt } from '@/engine/animation/realBrushArt';
 import { useRealBrushArt } from '@/services/realBrush';
@@ -191,7 +191,7 @@ function AnimatedVectorLayer({ id, width, height }: { id: string; width: number;
       preserveAspectRatio="none"
       overflow="visible"
       style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
-      dangerouslySetInnerHTML={{ __html: resolveArt(drawLayerMarkup(doc, layer, time, markupFor(doc), false), 'blob') }}
+      dangerouslySetInnerHTML={{ __html: resolveArt(neonWrap(doc, drawLayerMarkup(doc, layer, time, markupFor(doc), false)), 'blob') }}
     />
   );
 }
@@ -220,6 +220,7 @@ function LoopOverlay() {
 
 const LayerView = memo(function LayerView({ id, width, height }: { id: string; width: number; height: number }) {
   const layer = useDocument((s) => s.doc.layers[id]);
+  const neon = useDocument((s) => neonOn(s.doc));
   const look = useLook(id);
   const animating = useAnimation((s) => s.playing || s.time > 0);
   if (layer && layer.type === 'mask') return <RevealCoverView id={id} width={width} height={height} />;
@@ -235,9 +236,12 @@ const LayerView = memo(function LayerView({ id, width, height }: { id: string; w
       overflow="visible"
       style={{ opacity: look.alpha, display: look.shown ? undefined : 'none', mixBlendMode: layer.blendMode === 'normal' ? undefined : layer.blendMode }}
     >
-      {layer.objectIds.map((oid) => (
-        <ObjectView key={oid} id={oid} />
-      ))}
+      {neon && <g dangerouslySetInnerHTML={{ __html: neonDefs(Math.min(width, height)) }} />}
+      <g filter={neon ? 'url(#neon-glow)' : undefined}>
+        {layer.objectIds.map((oid) => (
+          <ObjectView key={oid} id={oid} />
+        ))}
+      </g>
     </svg>
   );
 });

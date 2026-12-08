@@ -335,6 +335,10 @@ export interface VideoTheme {
   finishFx?: boolean;
   /** Glitter shapes twinkle, shine and pop stars when coloured (on unless false). */
   glitterFx?: boolean;
+  /** Neon: glowing lines and colours on a dark night board. */
+  neon?: boolean;
+  /** Neon: colour of the (dark) lines (default bright blue). */
+  neonLine?: string;
   /** Sound effects: a pencil scratch while each line draws. */
   scratchSfx?: boolean;
   /** Sound effects: a bubble pop when each part is fully coloured. */

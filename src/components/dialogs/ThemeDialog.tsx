@@ -6,7 +6,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { ThemeLogo, VideoTheme } from '@/types/document';
 import { useDocument } from '@/stores/hooks';
-import { colourBoxFor, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
+import { colourBoxFor, NEON_LINES, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
 import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play } from '@/engine/animation/playback';
 import * as cmd from '@/app/commands';
@@ -218,6 +218,17 @@ export function ThemeDialog() {
       <p className="muted small">Pick a look for your video. The page, the picture you export and the video all change.</p>
       <Section title="Draw on">
         <Choice testid="theme-board" items={BOARDS} value={theme.board} onPick={(board) => cmd.setTheme({ board })} thumb={(board) => themeThumb({ ...flat, board })} />
+      </Section>
+      <Section title="Neon glow">
+        <label className="check" data-testid="theme-neon">
+          <input type="checkbox" checked={!!theme.neon} onChange={(e) => cmd.setTheme({ neon: e.target.checked })} /> Glowing lines and colours on a dark night board (each part lights up when it is done)
+        </label>
+        {theme.neon && (
+          <div className="theme-row">
+            <span className="muted small">Line colour</span>
+            <Choice testid="neon-line" items={NEON_LINES} value={theme.neonLine ?? NEON_LINES[0][0]} onPick={(neonLine) => cmd.setTheme({ neonLine })} />
+          </div>
+        )}
       </Section>
       <Section title="Frame">
         <Choice testid="theme-frame" items={FRAMES} value={theme.frame} onPick={(frame) => cmd.setTheme({ frame })} thumb={(frame) => themeThumb({ ...theme, frame })} />

@@ -11,7 +11,7 @@ import { syncAnimated } from '../animation/keyframes';
 import { finishMarkup } from '../theme/fun';
 import { loopMix } from '../theme/loop';
 import { stickerFrom, stickerMarkup } from '../theme/stickers';
-import { boardColour, chalkObject, isChalk, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
+import { boardColour, chalkObject, changesInk, neonOn, neonWrap, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
 
@@ -189,7 +189,7 @@ export function objectMarkup(o: PathObject, extraAttrs = ''): string {
 
 /** objectMarkup for this document: on a chalkboard, dark lines are drawn in chalk. */
 export function markupFor(doc: Pick<ProjectDocument, 'theme'>): (o: PathObject, extraAttrs?: string) => string {
-  return isChalk(doc) ? (o, extra) => objectMarkup(chalkObject(doc, o), extra) : objectMarkup;
+  return changesInk(doc) ? (o, extra) => objectMarkup(chalkObject(doc, o), extra) : objectMarkup;
 }
 
 /** Standalone SVG of the whole document — vector objects stay vector. */
@@ -235,15 +235,18 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
     }
     if (l.type !== 'vector') continue;
     parts.push(`<g id="${esc(l.id)}" data-name="${esc(l.name)}"${alpha < 1 ? ` opacity="${alpha}"` : ''}>`);
-    if (opts.time !== undefined && hasDrawAnim(l)) parts.push(drawLayerMarkup(doc, l, opts.time, om, false));
+    const inner: string[] = [];
+    if (opts.time !== undefined && hasDrawAnim(l)) inner.push(drawLayerMarkup(doc, l, opts.time, om, false));
     else
       for (const oid of l.objectIds) {
         const o = doc.objects[oid];
         if (!o || !o.visible) continue;
         // Stickers move with the time, and show up when the picture is done (or when set).
-        if (o.sticker && opts.time !== undefined) parts.push(stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), opts.time, stickerFrom(o.sticker, (pictureDone ??= drawAnimTotal(doc)))));
-        else parts.push(om(o));
+        if (o.sticker && opts.time !== undefined) inner.push(stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), opts.time, stickerFrom(o.sticker, (pictureDone ??= drawAnimTotal(doc)))));
+        else inner.push(om(o));
       }
+    // Neon: the whole layer glows.
+    parts.push(neonOn(doc) ? neonWrap(doc, inner.join('')) : inner.join(''));
     parts.push('</g>');
   }
   if (opts.themeFront ?? !transparent) parts.push(themeFrontMarkup(doc));
