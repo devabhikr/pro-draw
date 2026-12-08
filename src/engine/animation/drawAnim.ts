@@ -239,13 +239,13 @@ export function fillMatchesBackground(o: PathObject, background: string | undefi
  * white) take 0: they just appear, unless `colourBackgroundShapes` is on or the
  * shape has its own colour time.
  */
-export function fillDuration(o: PathObject, a: DrawAnimation, background?: string): number {
+export function fillDuration(o: PathObject, a: DrawAnimation, background?: string, doc?: ProjectDocument): number {
   if (o.fill.kind === 'none') return 0;
   const ov = a.overrides[o.id]?.fill;
   if (ov !== undefined) return Math.max(0, ov);
   if (!a.colourBackgroundShapes && fillMatchesBackground(o, background)) return 0;
   // Brush at a steady speed: big shapes take longer, like painting by hand.
-  if (a.fillSpeed && a.fillStyle === 'brush') return Math.min(20, Math.max(0.6, scribbleFor(o).length / Math.max(20, a.fillSpeed)));
+  if (a.fillSpeed && a.fillStyle === 'brush') return Math.min(20, Math.max(0.6, (doc ? scribbleIn(doc, o) : scribbleFor(o)).length / Math.max(20, a.fillSpeed)));
   return Math.max(0, a.fillDuration);
 }
 
@@ -299,13 +299,13 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   };
   /** Colour time; a shape that is not drawn says its line while it is coloured. */
   const fillTime = (id: Id, pk: number, drawn: boolean) => {
-    const fd = fillDuration(doc.objects[id], a, bg);
+    const fd = fillDuration(doc.objects[id], a, bg, doc);
     return fd > 0 && !drawn ? Math.max(fd, voice(id) - pk) : fd;
   };
   // Guessing game: shapes whose colour is new (not the colour just used) are asked about first.
   const guessed = new Set<Id>();
   if (a.palette && pick > 0 && guessOn(doc)) {
-    const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg) > 0);
+    const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg, doc) > 0);
     const colours = coloured.map((id) => fillColor(doc.objects[id]).toLowerCase());
     if (colours.some((c) => !sameColour(c, colours[0], 28)))
       coloured.forEach((id, i) => {
@@ -316,7 +316,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   // Wrong-colour fun: the biggest few parts (not asked about) get a silly colour first.
   const silly = new Map<Id, { len: number; colour: string }>();
   if (a.palette && pick > 0 && sillyOn(doc)) {
-    const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg) > 0);
+    const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg, doc) > 0);
     const colours: string[] = [];
     for (const id of coloured) {
       const c = fillColor(doc.objects[id]).toLowerCase();
@@ -332,7 +332,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
         const right = fillColor(doc.objects[id]).toLowerCase();
         const others = colours.filter((c) => !sameColour(c, right, 60));
         if (!others.length) return;
-        silly.set(id, { len: sillyLen(fillDuration(doc.objects[id], a, bg)), colour: others[(n * 3 + 1) % others.length] });
+        silly.set(id, { len: sillyLen(fillDuration(doc.objects[id], a, bg, doc)), colour: others[(n * 3 + 1) % others.length] });
       });
     }
   }
@@ -341,7 +341,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   if (a.palette && pick > 0 && learnOn(doc)) {
     const seen: string[] = [];
     for (const id of ids) {
-      if (fillDuration(doc.objects[id], a, bg) <= 0) continue;
+      if (fillDuration(doc.objects[id], a, bg, doc) <= 0) continue;
       const c = fillColor(doc.objects[id]).toLowerCase();
       if (seen.some((x) => sameColour(x, c, 28))) continue;
       seen.push(c);
@@ -353,7 +353,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   if (countOn(doc)) {
     const groups: { c: string; ids: Id[] }[] = [];
     for (const id of ids) {
-      if (fillDuration(doc.objects[id], a, bg) <= 0) continue;
+      if (fillDuration(doc.objects[id], a, bg, doc) <= 0) continue;
       const c = fillColor(doc.objects[id]).toLowerCase();
       const g = groups.find((x) => sameColour(x.c, c, 28));
       if (g) g.ids.push(id);
@@ -392,7 +392,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
       const dd = drawTime(id);
-      const pk = fillDuration(doc.objects[id], a, bg) > 0 ? pickOf(id) : 0;
+      const pk = fillDuration(doc.objects[id], a, bg, doc) > 0 ? pickOf(id) : 0;
       const fd = fillTime(id, pk, dd > 0);
       // Shapes: wait after the line (or after the colour when it is not drawn) while the name shows.
       const kind = named(id);
@@ -422,7 +422,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     });
     let prevFilled: Id | undefined;
     for (const it of items) {
-      const pk0 = fillDuration(doc.objects[it.objectId], a, bg) > 0 ? pickOf(it.objectId) : 0;
+      const pk0 = fillDuration(doc.objects[it.objectId], a, bg, doc) > 0 ? pickOf(it.objectId) : 0;
       const fd = fillTime(it.objectId, pk0, !a.colourOnly && it.drawEnd > it.drawStart);
       if (fd > 0) {
         t += pauseBefore(prevFilled, it.objectId);
@@ -691,7 +691,7 @@ interface Piece {
  * regions: pieces on next rows that touch each other form one region, so the
  * brush can go back and forth through a region without leaving the shape.
  */
-function strokeRegions(rings: UV[][], band: number, rand: () => number): Piece[][] {
+function strokeRegions(rings: UV[][], band: number, rand: () => number, cover: UV[][][] = []): Piece[][] {
   let vMin = Infinity;
   let vMax = -Infinity;
   for (const r of rings)
@@ -704,7 +704,7 @@ function strokeRegions(rings: UV[][], band: number, rand: () => number): Piece[]
   let v = vMin + band * 0.6;
   while (v < vMax - band * 0.3) {
     const row: Piece[] = [];
-    for (const [a, b] of spansAt(rings, v)) {
+    for (const [a, b] of cutSpans(spansAt(rings, v), cover, v, band * 0.5)) {
       const margin = Math.min(band * (0.35 + rand() * 0.2), (b - a) * 0.3);
       if (b - margin > a + margin) row.push({ v, u0: a + margin, u1: b - margin });
     }
@@ -725,7 +725,62 @@ function strokeRegions(rings: UV[][], band: number, rand: () => number): Piece[]
   return regions;
 }
 
-const scribbleCache = new WeakMap<PathObject, Scribble>();
+/**
+ * Takes away from the inside pieces of a row the parts hidden under shapes on
+ * top. Each top shape is made a bit smaller first (by `shrink`), so the brush
+ * still paints right up to its edge (the bit under it is hidden anyway).
+ */
+function cutSpans(spans: [number, number][], cover: UV[][][], v: number, shrink: number): [number, number][] {
+  let out = spans;
+  for (const c of cover) {
+    for (const [ca, cb] of spansAt(c, v)) {
+      const a = ca + shrink;
+      const b = cb - shrink;
+      if (b <= a) continue;
+      const next: [number, number][] = [];
+      for (const [x, y] of out) {
+        if (b <= x || a >= y) next.push([x, y]);
+        else {
+          // A thin sliver left next to the top shape is not worth a stroke.
+          if (a - x > shrink * 2) next.push([x, a]);
+          if (y - b > shrink * 2) next.push([b, y]);
+        }
+      }
+      out = next;
+    }
+  }
+  return out;
+}
+
+/**
+ * Shapes on top of `o` (same layer, stacked above it, with a colour) that
+ * overlap it. The brush leaves out the parts of `o` they hide, because that
+ * paint would never be seen.
+ */
+export function brushCover(doc: ProjectDocument, o: PathObject): PathObject[] {
+  const layer = doc.layers[o.layerId];
+  if (!layer || !('objectIds' in layer)) return [];
+  const ids = (layer as { objectIds: Id[] }).objectIds;
+  const at = ids.indexOf(o.id);
+  if (at < 0) return [];
+  const b = worldBounds(o);
+  const out: PathObject[] = [];
+  for (let i = at + 1; i < ids.length; i++) {
+    const u = doc.objects[ids[i]] as PathObject | undefined;
+    if (!u || !u.visible || u.kind !== 'path' || u.sticker || u.fill.kind === 'none' || u.opacity < 0.95) continue;
+    const ub = worldBounds(u);
+    if (ub.minX > b.maxX || ub.maxX < b.minX || ub.minY > b.maxY || ub.maxY < b.minY) continue;
+    out.push(u);
+  }
+  return out;
+}
+
+/** The brush path of `o` that paints only the part you can see (shapes on top are left out). */
+export function scribbleIn(doc: ProjectDocument, o: PathObject): Scribble {
+  return scribbleFor(o, brushCover(doc, o));
+}
+
+const scribbleCache = new WeakMap<PathObject, { cover: PathObject[]; sc: Scribble }[]>();
 
 /** How much of the in-air move between two places counts as brush time (the brush moves fast in the air). */
 const AIR = 0.3;
@@ -739,9 +794,21 @@ const AIR = 0.3;
  * separate regions as possible, and between regions the brush lifts and moves
  * quickly. The painted area is clipped to the shape anyway.
  */
-export function scribbleFor(o: PathObject): Scribble {
-  let sc = scribbleCache.get(o);
-  if (sc) return sc;
+export function scribbleFor(o: PathObject, cover: PathObject[] = []): Scribble {
+  const cached = scribbleCache.get(o) ?? [];
+  const hit = cached.find((c) => c.cover.length === cover.length && c.cover.every((u, i) => u === cover[i]));
+  if (hit) return hit.sc;
+  let sc = scribbleWith(o, cover.map((u) => objectRings(u).map((r) => r.pts).filter((r) => r.length >= 3)).filter((r) => r.length));
+  // Nothing of the shape can be seen: paint it all, as before.
+  if (cover.length && sc.length < 1) sc = scribbleFor(o);
+  cached.push({ cover, sc });
+  if (cached.length > 4) cached.shift();
+  scribbleCache.set(o, cached);
+  return sc;
+}
+
+function scribbleWith(o: PathObject, coverRings: Vec2[][][]): Scribble {
+  let sc: Scribble;
   const worldRings = objectRings(o)
     .map((r) => r.pts)
     .filter((r) => r.length >= 3);
@@ -773,6 +840,7 @@ export function scribbleFor(o: PathObject): Scribble {
       const uy = Math.sin(ang);
       return {
         rings: worldRings.map((r) => r.map((p) => ({ u: (p.x - cx) * ux + (p.y - cy) * uy, v: -(p.x - cx) * uy + (p.y - cy) * ux }))),
+        cover: coverRings.map((c) => c.map((r) => r.map((p) => ({ u: (p.x - cx) * ux + (p.y - cy) * uy, v: -(p.x - cx) * uy + (p.y - cy) * ux })))),
         toWorld: (u: number, v: number) => ({ x: cx + u * ux - v * uy, y: cy + u * uy + v * ux }),
       };
     };
@@ -792,7 +860,9 @@ export function scribbleFor(o: PathObject): Scribble {
     width = band * 1.7;
     // 1. Around the edge, just inside the line (each point moved inward along the edge normal).
     const inset = band * 0.45;
-    const ring: Vec2[] = [];
+    // Hidden under a shape on top: the brush does not go there.
+    const covered = (p: Vec2) => coverRings.some((c) => insideRings(c, p));
+    const ring: (Vec2 | null)[] = [];
     // Same point twice in a row (e.g. the closing point) would give no edge direction.
     const edge = outline.filter((p, i) => {
       const q = outline[(i + 1) % outline.length];
@@ -818,20 +888,36 @@ export function scribbleFor(o: PathObject): Scribble {
       for (const k of [1, 0.5, 0.25]) {
         const c = { x: p.x + nx * inset * k, y: p.y + ny * inset * k };
         if (insideRings(worldRings, c)) {
-          ring.push(c);
+          ring.push(covered(c) ? null : c);
           break;
         }
       }
     }
     if (!ring.length) ring.push(...outline);
+    // Start the edge run just after a hidden part, so a visible stretch is not cut in two.
+    const gap = ring.indexOf(null);
+    const after = gap < 0 ? 0 : ring.findIndex((q, i) => i > gap && q);
+    const from = after >= 0 ? after : Math.max(0, ring.findIndex((q) => q));
     const step = Math.max(1, Math.floor(ring.length / 160));
-    for (let i = 0; i < ring.length; i += step) pts.push(ring[i]);
-    pts.push(ring[0]);
+    let lifted = false;
+    for (let k = 0; k < ring.length; k += step) {
+      const q = ring[(from + k) % ring.length];
+      if (!q) {
+        lifted = true;
+        continue;
+      }
+      if (lifted && pts.length) lifts.add(pts.length);
+      lifted = false;
+      pts.push(q);
+    }
+    // No hidden part: the edge run closes its loop, as before.
+    if (gap < 0 && ring[from]) pts.push(ring[from]!);
+    if (!pts.length) pts.push(...outline.slice(0, 1));
     // 2. Fill strokes. Try several directions; keep the one where the brush has to lift the fewest times.
-    const inside = (p: Vec2) => insideRings(worldRings, p);
+    const inside = (p: Vec2) => insideRings(worldRings, p) && !covered(p);
     const chordInside = (p: Vec2, q: Vec2) => [0.25, 0.5, 0.75].every((k) => inside({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k }));
     const fillPath = (f: ReturnType<typeof frame>, start: Vec2) => {
-      const regions = strokeRegions(f.rings, band, rng(`${o.id}:rows`)).filter((r) => r.length);
+      const regions = strokeRegions(f.rings, band, rng(`${o.id}:rows`), f.cover).filter((r) => r.length);
       const rand = rng(o.id);
       const out: Vec2[] = [];
       const air = new Set<number>();
@@ -907,7 +993,6 @@ export function scribbleFor(o: PathObject): Scribble {
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + (lifts.has(i) ? AIR : 1) * Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   const d = pts.map((p, i) => `${i === 0 || lifts.has(i) ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join('');
   sc = { d, pts: pts.length ? pts : [{ x: 0, y: 0 }], cum, length: cum[cum.length - 1] ?? 0, width, lifts };
-  scribbleCache.set(o, sc);
   return sc;
 }
 
@@ -1060,7 +1145,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const whole = `<rect x="${(fb.minX - 10).toFixed(1)}" y="${(fb.minY - 10).toFixed(1)}" width="${(fb.maxX - fb.minX + 20).toFixed(1)}" height="${(fb.maxY - fb.minY + 20).toFixed(1)}" fill="#fff"/>`;
         const sid = `silly-${esc(o.id)}`;
         if (ph.phase === 'paint' && a.fillStyle === 'brush') {
-          const sc = scribbleFor(o);
+          const sc = scribbleIn(doc, o);
           parts.push(`<mask id="${sid}" maskUnits="userSpaceOnUse"><path d="${paintedPath(sc, ph.f)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>${cut}</mask><g mask="url(#${sid})">${objectMarkup(fillOnly)}</g>`);
         } else if (ph.phase !== 'go') {
           const op = ph.phase === 'paint' ? ph.f : ph.phase === 'wipe' ? 1 - ph.f : 1;
@@ -1095,7 +1180,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       }
       else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill), '', 'cut'));
       else if (a.fillStyle === 'brush') {
-        const sc = scribbleFor(o);
+        const sc = scribbleIn(doc, o);
         // Only the part of the brush path already travelled, ending exactly at the brush tip.
         // (A dash on the whole path went wrong: browsers restart the dash at each
         // sub-path, so the fill strokes showed colour far ahead of the brush.)
@@ -1259,13 +1344,13 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const prev = idx > 0 ? colouring[idx - 1] : null;
           const well = pal.pos.get(curColor!)!;
           const dipAt = { x: well.x, y: well.y - pal.r * 0.2 };
-          const prevEnd = prev ? (a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[prev.objectId]), 1) : centerOf(doc.objects[prev.objectId])) : { x: well.x + pal.r * 4, y: well.y - pal.r * 6 };
-          const to = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), 0) : centerOf(doc.objects[cur.objectId]);
+          const prevEnd = prev ? (a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, doc.objects[prev.objectId]), 1) : centerOf(doc.objects[prev.objectId])) : { x: well.x + pal.r * 4, y: well.y - pal.r * 6 };
+          const to = a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, doc.objects[cur.objectId]), 0) : centerOf(doc.objects[cur.objectId]);
           const prevPaint = prev ? fillColor(doc.objects[prev.objectId]) : null;
           let p: Vec2;
           let paint: string | null = prevPaint;
           const sillyWell = sl && cur.sillyColour ? pal.pos.get(cur.sillyColour) : undefined;
-          const curEnd = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), 1) : centerOf(doc.objects[cur.objectId]);
+          const curEnd = a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, doc.objects[cur.objectId]), 1) : centerOf(doc.objects[cur.objectId]);
           if (sl && t >= sillyFrom && t < pickFrom && sillyWell) {
             // Wrong-colour fun: dip into a silly colour, paint the part with it, "Oops!", wipe it away.
             const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
@@ -1282,7 +1367,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
                 paint = cur.sillyColour!;
               }
             } else if (ph.phase === 'paint') {
-              p = a.fillStyle === 'brush' ? pointAlong(scribbleFor(doc.objects[cur.objectId]), ph.f) : centerOf(doc.objects[cur.objectId]);
+              p = a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, doc.objects[cur.objectId]), ph.f) : centerOf(doc.objects[cur.objectId]);
               paint = cur.sillyColour!;
             } else {
               // Shake "no, no!" above the part.
