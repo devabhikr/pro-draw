@@ -37,7 +37,9 @@ import { deleteKeyframesAt, keyAllProps, keyframesEnd, moveKeyframes, setEasingA
 import { animationStore } from '@/stores/animationStore';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, hasDrawAnim, orderByPreset } from '@/engine/animation/drawAnim';
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
-import type { DrawAnimation, DrawOrderPreset, RevealData, VideoTheme } from '@/types/document';
+import type { DrawAnimation, DrawOrderPreset, RevealData, VideoStyle, VideoTheme } from '@/types/document';
+import { storyOf } from '@/engine/story/story';
+import { lastStyle, rememberStyle } from '@/engine/theme/style';
 import { themeOf } from '@/engine/theme/theme';
 import { finishEnd } from '@/engine/theme/fun';
 import { importImageFile } from '@/services/importService';
@@ -105,7 +107,7 @@ export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, stri
  */
 export async function importProjectText(text: string, notes: string[] = [], ai: AiImportOptions & { guide?: (doc: ProjectDocument) => { layer: Layer; png: string } | null } = {}) {
   const data = parseLooseJson(text, notes);
-  let doc = isAiDrawing(data) ? aiDrawingToProject(data, notes, ai) : validateProject(data);
+  let doc = isAiDrawing(data) ? withStyle(aiDrawingToProject(data, notes, ai), lastStyle()) : validateProject(data);
   let rasters = isAiDrawing(data) ? undefined : (data as { rasterAssets?: Record<Id, string> }).rasterAssets;
   // The picture the AI traced, as a hidden sketch layer at the bottom (never in the video).
   const g = isAiDrawing(data) && ai.guide ? ai.guide(doc) : null;
@@ -122,7 +124,7 @@ export async function tracePictureFile(file: File) {
   const s = documentStore.getState();
   if (s.revision !== s.savedRevision) await saveNow(true);
   const { width, height } = doc().canvas;
-  await loadDocument(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }));
+  await loadDocument(withStyle(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }), lastStyle()));
   const id = await importImageFile(file, { big: true });
   sel().setActiveLayer(id);
   uiStore.getState().openDialog('trace');
@@ -139,18 +141,46 @@ export function projectFileBlob(): Blob {
   return new Blob([JSON.stringify({ ...d, rasterAssets })], { type: 'application/json' });
 }
 
-export function newProject(name = 'Untitled', width = 1920, height = 1080) {
-  void loadDocument(createDocument(name, { width, height, background: '#ffffff', transparent: false }));
+export function newProject(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle) {
+  const fresh = createDocument(name, { width, height, background: '#ffffff', transparent: false });
+  void loadDocument(style ? withStyle(fresh, style) : fresh);
   toast('New project created', 'success');
 }
 
 /** Clears the whole editor for a new picture: new page, no history, playhead at 0, Select tool. */
-export function startFresh(name = 'Untitled', width = 1920, height = 1080) {
+export function startFresh(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle) {
   animationStore.getState().setPlaying(false);
   animationStore.getState().setTime(0);
   toolStore.getState().setActive('select');
   uiStore.getState().setContextMenu(null);
-  newProject(name, width, height);
+  newProject(name, width, height, style);
+}
+
+/**
+ * Sets the kind of video and the settings it needs. Teaching turns the story
+ * voice on; Colour names turns "learn colours" on (with the colour box, which
+ * it needs). Other styles turn those off again. The traced picture stays the same.
+ */
+export function withStyle(d: ProjectDocument, style: VideoStyle): ProjectDocument {
+  let next: ProjectDocument = { ...d, style };
+  const theme = themeOf(d);
+  const names = style === 'colour-names';
+  if (names !== !!theme.learn) next = { ...next, theme: { ...theme, learn: names } };
+  if (names)
+    for (const id of next.layerOrder) {
+      const l = next.layers[id];
+      if (hasDrawAnim(l) && !l.drawAnim.palette && l.objectIds.some((o) => next.objects[o]?.fill.kind !== 'none')) next = updateLayer(next, id, { drawAnim: { ...l.drawAnim, palette: true } });
+    }
+  const teach = style === 'teaching';
+  if (teach) next = { ...next, story: { ...storyOf(d), on: true } };
+  else if (d.story?.on) next = { ...next, story: { ...d.story, on: false } };
+  return next;
+}
+
+/** Changes the kind of video (one undo step). */
+export function setVideoStyle(style: VideoStyle) {
+  rememberStyle(style);
+  apply('Video style', (d) => growTimeline(withStyle(d, style)));
 }
 
 export async function saveNow(silent = false): Promise<boolean> {
@@ -809,7 +839,7 @@ export async function outlineKeyPictureFile(file: File) {
   const s = documentStore.getState();
   if (s.revision !== s.savedRevision) await saveNow(true);
   const { width, height } = doc().canvas;
-  await loadDocument(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }));
+  await loadDocument(withStyle(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }), lastStyle()));
   const id = await importImageFile(file, { big: true });
   sel().setActiveLayer(id);
   uiStore.getState().openDialog('outlinekey');

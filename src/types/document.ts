@@ -372,6 +372,13 @@ export interface StorySettings {
   pc?: { ref?: { src: string; length: number }; expressive?: number };
 }
 
+/**
+ * Kind of video, picked when a new video starts (can be changed later: one traced picture makes all of them).
+ * draw-fill: lines draw, then colours fill. colour-only: the lines show from the start, only the colouring moves.
+ * teaching: a voice line for each step. colour-names: when a colour is picked, its name pops up (and is said).
+ */
+export type VideoStyle = 'draw-fill' | 'colour-only' | 'teaching' | 'colour-names';
+
 export interface ProjectDocument {
   format: 'prodraw';
   version: 1;
@@ -391,4 +398,6 @@ export interface ProjectDocument {
   story?: StorySettings;
   /** Video look (older projects have none: plain page, paint dishes at the bottom, brush). */
   theme?: VideoTheme;
+  /** Kind of video (older projects have none: draw then fill). */
+  style?: VideoStyle;
 }

@@ -2072,3 +2072,46 @@ kbd {
 .outline-parts li {
   margin: 2px 0;
 }
+
+/* Video style picker (New dialog and timeline "Style" button). */
+.new-step {
+  font-size: 14px;
+  margin: 12px 0 6px;
+}
+.style-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+.style-card {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border, #3a3b44);
+  background: var(--panel-2, #2a2b31);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.style-card.active {
+  border-color: var(--accent, #7c5cff);
+  box-shadow: 0 0 0 2px var(--accent, #7c5cff) inset;
+}
+.style-icon {
+  font-size: 24px;
+  line-height: 1;
+}
+.style-text {
+  display: grid;
+  gap: 2px;
+}
+.style-text span {
+  font-size: 13px;
+  opacity: 0.8;
+}
+.all-tools-btn {
+  white-space: nowrap;
+}

@@ -5,7 +5,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAllTools, useDocument, useSelection } from "@/stores/hooks";
+import { outlinesFromStart } from "@/engine/theme/style";
 import { toast } from "@/stores/uiStore";
+import { documentStore } from "@/stores/documentStore";
 import {
   DEFAULT_TRACE,
   type TracedShape,
@@ -119,7 +121,7 @@ export function TraceDialog() {
       addCartoonTrace(layerId, result, hideSource, animate ? (d, ids) => cmd.withCartoonAnim(d, ids.lines, ids.colours) : undefined, lineWidth);
       toast(
         shapes?.length
-          ? `Created ${lines.length} lines and ${shapes.length} colour shapes on two layers (Lines on top, Colours below).${animate ? " Press Play: lines draw first, then the colours." : ""}`
+          ? `Created ${lines.length} lines and ${shapes.length} colour shapes on two layers (Lines on top, Colours below).${animate ? (outlinesFromStart(documentStore.getState().doc) ? " Press Play: the lines are there, then the colours fill in." : " Press Play: lines draw first, then the colours.") : ""}`
           : `Created ${lines.length} lines on a Lines layer.${animate ? " Press Play to watch them draw." : ""} Change "Line thickness" in the right panel any time.`,
         "success",
       );

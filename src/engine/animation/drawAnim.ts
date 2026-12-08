@@ -24,6 +24,7 @@ import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPh
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
+import { outlinesFromStart } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { boardColour, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -248,7 +249,7 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   return Math.max(0, a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; style: ProjectDocument['style']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number }>();
 
 /** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
 function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
@@ -268,9 +269,11 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const after = afterEnd(doc, layer, seen);
   const cached = scheduleCache.get(layer);
   const bg = backgroundColour(doc);
-  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.theme === doc.theme && cached.bg === bg && cached.after === after) return cached;
+  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.theme === doc.theme && cached.style === doc.style && cached.bg === bg && cached.after === after) return cached;
   const a = layer.drawAnim;
   const ids = drawOrder(doc, layer);
+  // "Colour only" style: the lines are there from the very start; only colouring takes time.
+  const linesShown = outlinesFromStart(doc) && !a.colourOnly;
   const gap = Math.max(0, a.gap);
   const pick = a.palette ? Math.max(0, a.pickDuration ?? 0.7) : 0;
   let t = after + Math.max(0, a.startAt);
@@ -290,6 +293,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     return v > 0 ? v + VOICE_PAD : 0;
   };
   const drawTime = (id: Id) => {
+    if (linesShown) return 0;
     const dd = drawDuration(doc.objects[id], a);
     return dd > 0 ? Math.max(dd, voice(id)) : 0;
   };
@@ -362,7 +366,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     return c ? { count: c.n, countOf: c.of } : {};
   };
   // Guess the picture: the drawing stops after about 60% of the lines (on the main drawing layer).
-  const gpLen = guessPictureOn(doc) && !a.colourOnly && pictureLayerId(doc) === layer.id ? picturePauseLen(doc) : 0;
+  const gpLen = guessPictureOn(doc) && !a.colourOnly && !linesShown && pictureLayerId(doc) === layer.id ? picturePauseLen(doc) : 0;
   const drawnCount = gpLen ? ids.filter((id) => drawDuration(doc.objects[id], a) > 0).length : 0;
   const pauseAfter = drawnCount >= 2 ? Math.max(1, Math.round(drawnCount * PAUSE_AT)) : 0;
   let drawnSoFar = 0;
@@ -395,16 +399,17 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const sh = kind && (dd > 0 || fd > 0) ? SHAPE_HOLD : 0;
       const shapeAfterDraw = dd > 0;
       const d0 = t + dd + (shapeAfterDraw ? sh : 0);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
+      const ds = linesShown ? 0 : t;
+      items.push({ objectId: id, drawStart: ds, drawEnd: linesShown ? 0 : t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
       t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
       maybePause(dd);
     });
   } else {
     ids.forEach((id, i) => {
-      if (!a.colourOnly && i) t += pauseBefore(ids[i - 1], id);
+      if (!a.colourOnly && !linesShown && i) t += pauseBefore(ids[i - 1], id);
       const dd = drawTime(id);
-      items.push({ objectId: id, drawStart: t, drawEnd: t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
-      if (!a.colourOnly) {
+      items.push({ objectId: id, drawStart: linesShown ? 0 : t, drawEnd: linesShown ? 0 : t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
+      if (!a.colourOnly && !linesShown) {
         t += dd + gap;
         const kind = dd > 0 ? named(id) : undefined;
         if (kind) {
@@ -440,7 +445,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     }
   }
   const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
+  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;
 }
