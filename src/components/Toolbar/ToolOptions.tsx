@@ -228,6 +228,9 @@ function StepsOptions() {
       </div>
       {st.mode === 'draw' ? (
         <>
+          <button type="button" className={`chip ${st.snap !== false ? 'active' : ''}`} data-testid="steps-snap" aria-pressed={st.snap !== false} title="Smart tracing: your line snaps onto the picture's line under it, and an almost straight line becomes straight" onClick={() => set({ snap: st.snap === false })}>
+            Snap
+          </button>
           <NumberField label="Line" value={st.lineWidth} min={1} max={60} precision={0} suffix="px" onChange={(v) => set({ lineWidth: v })} title="Thickness of the next lines" />
           <label className="field color-field" title="Colour of the next lines">
             <input type="color" value={st.lineColor} aria-label="Line colour" onChange={(e) => set({ lineColor: e.target.value })} />

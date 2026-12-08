@@ -25,6 +25,8 @@ import { hitTestObject, worldBounds } from '@/engine/selection/geometry';
 import { colourName } from '@/engine/trace/cartoon';
 import { regionAt, regionToShape, strokeToGeometry } from '@/engine/steps/handSteps';
 import { BASE_DRAW, coloursAnim, linesAnim } from '@/engine/steps/stepsAnim';
+import { inkMask, mergeInk, snapToInk, straighten, type InkMask } from '@/engine/steps/snapLine';
+import { peekSurface } from '@/engine/raster/surfaces';
 import { animationTotal, flushLiveEdit, growTimeline, liveEdit } from './commands';
 
 const doc = () => documentStore.getState().doc;
@@ -104,6 +106,37 @@ function linePoints(d: ProjectDocument, linesId: Id | null): Vec2[] {
   return out;
 }
 
+/** The dark lines of the sketch and of shown pictures, in document pixels (null when there is no picture). */
+export function pictureInk(d: ProjectDocument): InkMask | null {
+  let ink: InkMask | null = null;
+  for (const id of d.layerOrder) {
+    const l = d.layers[id];
+    if (!l || (l.type !== 'reference' && l.type !== 'raster')) continue;
+    if (!l.guide && !l.visible) continue;
+    const c = peekSurface(id);
+    if (!c || !c.width || !c.height) continue;
+    const data = c.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, c.width, c.height).data;
+    const m = inkMask(data, c.width, c.height);
+    ink = ink && (ink.W !== m.W || ink.H !== m.H) ? ink : mergeInk(ink, m);
+  }
+  return ink;
+}
+
+/**
+ * Smart hand tracing: the hand line snaps onto the picture's line under it, and an
+ * almost straight line becomes straight. Off with the "Snap" switch.
+ */
+export function smartLine(d: ProjectDocument, points: Vec2[], zoom: number): Vec2[] {
+  if (toolStore.getState().steps.snap === false || points.length < 3) return points;
+  let pts = points;
+  const ink = pictureInk(d);
+  if (ink) {
+    const r = snapToInk(points, ink, Math.max(6, 22 / zoom));
+    if (r.snapped) pts = r.points;
+  }
+  return straighten(pts, Math.max(1.5, 5 / zoom)) ?? pts;
+}
+
 /**
  * Saves a hand-drawn line as the next step. `zoom` turns finger distances into
  * document distances (closing a shape and joining onto lines feel the same at any zoom).
@@ -111,6 +144,7 @@ function linePoints(d: ProjectDocument, linesId: Id | null): Vec2[] {
 export function addStepLine(points: Vec2[], zoom: number): Id | null {
   const d0 = doc();
   const { lines: existing } = stepLayers(d0);
+  points = smartLine(d0, points, zoom);
   const geom = strokeToGeometry(points, { closeDistance: 20 / zoom, snapDistance: 14 / zoom, snapPoints: linePoints(d0, existing) });
   if (!geom) return null;
   const s = toolStore.getState().steps;

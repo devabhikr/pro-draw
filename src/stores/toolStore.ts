@@ -54,6 +54,8 @@ export interface StepsSettings {
   mode: 'draw' | 'colour';
   lineWidth: number;
   lineColor: string;
+  /** Smart hand tracing: lines snap onto the picture's lines and almost-straight lines become straight (on unless false). */
+  snap?: boolean;
 }
 
 /** How the Fill tool paints a tapped shape: flat colour, a texture, or a pattern. */
