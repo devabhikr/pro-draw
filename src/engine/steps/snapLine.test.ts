@@ -65,4 +65,12 @@ describe('smart hand tracing', () => {
     expect(r.snapped).toBe(true);
     for (const p of r.points.slice(3, -3)) expect(Math.abs(Math.hypot(p.x - 200, p.y - 200) - 120)).toBeLessThan(2.5);
   });
+
+  it('goes round the edge of a solid black spot, not into its middle', () => {
+    const ink = picture(400, 400, (x, y) => Math.hypot(x - 200, y - 200) <= 80 || (y >= 20 && y <= 24));
+    const hand = wobbly((t) => ({ x: 200 + 88 * Math.cos(t * 1.8 * Math.PI), y: 200 + 88 * Math.sin(t * 1.8 * Math.PI) }), 160, 4);
+    const r = snapToInk(hand, ink, 22);
+    expect(r.snapped).toBe(true);
+    for (const p of r.points.slice(3, -3)) expect(Math.abs(Math.hypot(p.x - 200, p.y - 200) - 80)).toBeLessThan(5);
+  });
 });
