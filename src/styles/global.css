@@ -2197,3 +2197,10 @@ kbd {
   font-size: 13px;
   cursor: default;
 }
+
+/* Your own hand pictures (Theme panel) */
+.own-hand-frames { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 8px; }
+.own-hand-frame { position: relative; width: 110px; background: repeating-conic-gradient(#e9e9ee 0 25%, #fff 0 50%) 0 0 / 12px 12px; border: 1px solid var(--border, #ccc); border-radius: 6px; overflow: hidden; }
+.own-hand-frame:first-child { width: 170px; }
+.own-hand-frame img { width: 100%; height: 100%; display: block; pointer-events: none; }
+.own-hand-tip { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #ff2d55; border: 2px solid #fff; box-shadow: 0 0 0 1px #0006; pointer-events: none; }

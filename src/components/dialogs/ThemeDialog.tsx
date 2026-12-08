@@ -4,7 +4,9 @@
  * picture of how it looks; the canvas and the exported video change with it.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import type { ThemeLogo, VideoTheme } from '@/types/document';
+import type { OwnHand, ThemeLogo, VideoTheme } from '@/types/document';
+import { OWN_HAND_SPEEDS } from '@/engine/theme/ownHand';
+import { loadOwnHand, setOwnHandTip } from '@/services/ownHand';
 import { useDocument } from '@/stores/hooks';
 import { colourBoxFor, NEON_LINES, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
 import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
@@ -134,6 +136,69 @@ async function smallPicture(file: File): Promise<string> {
   return c.toDataURL('image/png');
 }
 
+/** Your own hand: pick pictures or a GIF, tap the pen tip, set size and shake speed. */
+function OwnHandPicker({ hand }: { hand: OwnHand | undefined }) {
+  const [busy, setBusy] = useState(false);
+  const pick = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setBusy(true);
+    try {
+      cmd.setTheme({ ownHand: await loadOwnHand([...files], hand) });
+    } catch {
+      /* not a picture */
+    }
+    setBusy(false);
+  };
+  const tapTip = async (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!hand) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const tip = { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+    cmd.setTheme({ ownHand: await setOwnHandTip(hand, tip) });
+  };
+  return (
+    <div className="own-hand" data-testid="own-hand">
+      <div className="theme-row">
+        <label className="btn small">
+          {busy ? 'Loading…' : hand ? 'Change pictures' : 'Pick hand pictures or a GIF'}
+          <input type="file" accept="image/png,image/gif,image/webp,image/svg+xml,image/jpeg" multiple hidden data-testid="own-hand-input" onChange={(e) => void pick(e.target.files)} />
+        </label>
+        {hand && (
+          <button className="btn small" data-testid="own-hand-remove" onClick={() => cmd.setTheme({ ownHand: undefined })}>
+            Remove
+          </button>
+        )}
+      </div>
+      {!hand && <p className="muted small">A hand holding a pen, with no background (PNG or GIF). Pick 2 or 3 slightly different pictures, or a GIF, and the hand will move a little while it draws.</p>}
+      {hand && (
+        <>
+          <label className="check" data-testid="own-hand-on">
+            <input type="checkbox" checked={hand.on} onChange={(e) => cmd.setTheme({ ownHand: { ...hand, on: e.target.checked } })} /> Use my hand instead of the cartoon hand ({hand.frames.length} {hand.frames.length === 1 ? 'picture' : 'pictures'})
+          </label>
+          <p className="muted small">Tap the pen tip in the picture.</p>
+          <div className="own-hand-frames">
+            {hand.frames.map((src, i) => (
+              <div key={i} className="own-hand-frame" onClick={i === 0 ? (e) => void tapTip(e) : undefined} data-testid={`own-hand-frame-${i}`} style={{ cursor: i === 0 ? 'crosshair' : undefined, aspectRatio: String(hand.aspect) }}>
+                <img src={src} alt={`hand ${i + 1}`} draggable={false} />
+                {hand.tips[i] && <span className="own-hand-tip" style={{ left: `${hand.tips[i].x * 100}%`, top: `${hand.tips[i].y * 100}%` }} />}
+              </div>
+            ))}
+          </div>
+          <div className="theme-row">
+            <span className="muted small">Size</span>
+            <input type="range" min={20} max={120} value={Math.round(hand.size * 100)} data-testid="own-hand-size" onChange={(e) => cmd.setTheme({ ownHand: { ...hand, size: Number(e.target.value) / 100 } })} />
+          </div>
+          {hand.frames.length > 1 && (
+            <div className="theme-row">
+              <span className="muted small">Hand moves</span>
+              <Choice testid="own-hand-speed" items={OWN_HAND_SPEEDS} value={String(hand.fps)} onPick={(v) => cmd.setTheme({ ownHand: { ...hand, fps: Number(v) } })} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Channel logo: pick a picture, its corner and its size. */
 function LogoPicker({ logo }: { logo: ThemeLogo | undefined }) {
   const pick = async (file: File | undefined) => {
@@ -258,6 +323,8 @@ export function ThemeDialog() {
             <input type="checkbox" checked={hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Cartoon hand holds the pen and the colouring tool
           </label>
         )}
+        <h4 className="muted small">Your own hand</h4>
+        <OwnHandPicker hand={theme.ownHand} />
         <div className="theme-row">
           <span className="muted small">Colour looks like</span>
           <Choice testid="colour-look" items={LOOKS} value={theme.colourLook ?? 'flat'} onPick={(colourLook) => cmd.setTheme({ colourLook })} />

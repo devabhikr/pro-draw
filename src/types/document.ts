@@ -320,6 +320,22 @@ export interface ThemeLogo {
   size?: number;
 }
 
+/** Your own hand: 1 or more pictures (PNG data URLs) shown one after another so the hand moves a little. */
+export interface OwnHand {
+  on: boolean;
+  frames: string[];
+  /** Width / height of the pictures. */
+  aspect: number;
+  /** The pen tip in each picture, as a fraction of its width and height. */
+  tips: Vec2[];
+  /** The pictures were made taller by this much to carry the arm off the page (the hand keeps its size). */
+  grow?: number;
+  /** Height of the hand, as a part of the canvas height (0.2 to 1.2). */
+  size: number;
+  /** Pictures per second (0 = no shaking). */
+  fps: number;
+}
+
 export interface VideoTheme {
   /** none: the page colour; the others draw a board behind the picture. */
   board: 'none' | 'paper' | 'notebook' | 'chalkboard' | 'easel';
@@ -335,6 +351,8 @@ export interface VideoTheme {
   finishFx?: boolean;
   /** Glitter shapes twinkle, shine and pop stars when coloured (on unless false). */
   glitterFx?: boolean;
+  /** Your own hand pictures, used instead of the cartoon pen, brush and hand. */
+  ownHand?: OwnHand;
   /** At the end, a rainbow of colours sweeps across the picture. */
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */
