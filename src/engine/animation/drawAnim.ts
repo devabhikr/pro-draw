@@ -27,6 +27,7 @@ import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { outlinesFromStart } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
+import { colourLookOf, crayonDefs, lookOverlay } from '../theme/colourLook';
 import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
 export const DEFAULT_DRAW_ANIM: DrawAnimation = {
@@ -1101,6 +1102,7 @@ function layerFrame(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
 
 function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, t: number, objectMarkup: ObjectMarkup): { body: string; tool: string } {
   const a = layer.drawAnim;
+  const look = colourLookOf(doc);
   const { items } = drawSchedule(doc, layer);
   const byId = new Map(items.map((i) => [i.objectId, i]));
   const parts: string[] = [];
@@ -1175,6 +1177,12 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const cut = occluders.map((u) => `<path d="${toSvgPathData(u.geometry)}" transform="${toSvgMatrix(fromTransform(u.transform))}" fill="#000" fill-rule="${u.fillRule}"/>`).join('');
       const fb = worldBounds(o);
       const maskRect = `<rect x="${(fb.minX - 10).toFixed(1)}" y="${(fb.minY - 10).toFixed(1)}" width="${(fb.maxX - fb.minX + 20).toFixed(1)}" height="${(fb.maxY - fb.minY + 20).toFixed(1)}" fill="#fff"/>`;
+      // Colour look: real crayon or marker over the flat colour (not over Real brush pictures).
+      const lookOv = (f: number) => {
+        if (look === 'flat' || ck || o.fill.kind === 'none') return '';
+        const sc = a.fillStyle === 'brush' ? scribbleIn(doc, o) : null;
+        return lookOverlay(look, o, fillColor(o), sc ? paintedPath(sc, f) : null, sc ? sc.width : Math.min(doc.canvas.width, doc.canvas.height) * 0.03);
+      };
       const masked = (body: string, white: string, key: string) => {
         if (!cut && !white) return body;
         const mid = `${key}-${esc(o.id)}`;
@@ -1182,7 +1190,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         return `<g mask="url(#${mid})">${body}</g>`;
       };
       if (fill >= 1) {
-        parts.push(masked(fillBody(), '', 'cut'));
+        parts.push(masked(fillBody() + lookOv(1), '', 'cut'));
         // Neon: a part lights up bright for a moment when it is done.
         const lit = neonOn(doc) ? t - item.fillEnd : -1;
         if (lit >= 0 && lit < NEON_FLASH) {
@@ -1196,14 +1204,14 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           glitterPops += fx.outside;
         }
       }
-      else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill), '', 'cut'));
+      else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill) + (look === 'flat' || o.fill.kind === 'none' ? '' : `<g opacity="${fill.toFixed(3)}">${lookOv(1)}</g>`), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleIn(doc, o);
         // Only the part of the brush path already travelled, ending exactly at the brush tip.
         // (A dash on the whole path went wrong: browsers restart the dash at each
         // sub-path, so the fill strokes showed colour far ahead of the brush.)
         const stroke = `<path d="${paintedPath(sc, fill)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
-        parts.push(masked(fillBody(), stroke, 'paint'));
+        parts.push(masked(fillBody() + lookOv(fill), stroke, 'paint'));
         tool = brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width, colourTool);
       } else {
         const b = geometryBounds(o.geometry);
@@ -1490,7 +1498,8 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       badges += badgeMarkup(centerOf(o), toolSize, i.count!, fillColor(o), t - i.fillEnd, end - i.fillEnd + COUNT_STAY, Math.min(b.maxX - b.minX, b.maxY - b.minY));
     }
   }
-  return { body: parts.join('') + glitterPops, tool: paletteMarkup + badges + shapeFx + tool };
+  const lookDefs = look === 'crayon' && parts.some((x) => x.includes('data-look="crayon"')) ? crayonDefs(Math.min(doc.canvas.width, doc.canvas.height)) : '';
+  return { body: lookDefs + parts.join('') + glitterPops, tool: paletteMarkup + badges + shapeFx + tool };
 }
 
 /** A wrong colour to try in the guessing game: another well of the colour box (always the same for a step). */

@@ -335,6 +335,8 @@ export interface VideoTheme {
   finishFx?: boolean;
   /** Glitter shapes twinkle, shine and pop stars when coloured (on unless false). */
   glitterFx?: boolean;
+  /** How the colour looks: flat (default), real crayon or real marker. */
+  colourLook?: 'flat' | 'crayon' | 'marker';
   /** Neon: glowing lines and colours on a dark night board. */
   neon?: boolean;
   /** Neon: colour of the (dark) lines (default bright blue). */

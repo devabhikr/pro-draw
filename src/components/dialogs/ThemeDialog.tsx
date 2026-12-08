@@ -50,6 +50,11 @@ const TOOLS: [VideoTheme['brush'], string][] = [
   ['marker', 'Marker'],
   ['circle', 'Round brush tip (no hand)'],
 ];
+const LOOKS: [NonNullable<VideoTheme['colourLook']>, string][] = [
+  ['flat', 'Flat (as now)'],
+  ['crayon', 'Real crayon'],
+  ['marker', 'Real marker'],
+];
 const WAITS: [string, string][] = [
   ['2', '2 s'],
   ['3', '3 s'],
@@ -253,6 +258,10 @@ export function ThemeDialog() {
             <input type="checkbox" checked={hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Cartoon hand holds the pen and the colouring tool
           </label>
         )}
+        <div className="theme-row">
+          <span className="muted small">Colour looks like</span>
+          <Choice testid="colour-look" items={LOOKS} value={theme.colourLook ?? 'flat'} onPick={(colourLook) => cmd.setTheme({ colourLook })} />
+        </div>
       </Section>
       <Section title="Lines and name">
         <label className="check" data-testid="theme-dashed">
