@@ -24,6 +24,8 @@ export interface UiState {
   orderHover: string | null;
   /** Sound clip picked in the Audio panel / timeline. */
   audioClipId: string | null;
+  /** Moving the colour name pop-up: drag it on the picture. */
+  moveName: boolean;
   openDialog(d: DialogId): void;
   toast(text: string, kind?: Toast['kind']): void;
   dismissToast(id: number): void;
@@ -43,6 +45,7 @@ export const uiStore = createStore<UiState>((set, get) => ({
   showOrderNumbers: true,
   orderHover: null,
   audioClipId: null,
+  moveName: false,
   openDialog(d) {
     set({ dialog: d });
   },

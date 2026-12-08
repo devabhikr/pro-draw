@@ -8,7 +8,7 @@ import { audibleClips } from '../audio/audioMix';
 import { storySteps } from '../story/story';
 import { templateLines } from '../story/templates';
 import { DEFAULT_THEME } from './theme';
-import { LEARN_HOLD, learnName, recapLen, recapMarkup, recapPer } from './learn';
+import { LEARN_HOLD, learnName, nameMarkup, nameSpot, recapLen, recapMarkup, recapPer } from './learn';
 import { dipTime, finishEnd, finishStart, holdTime, learnedColours, recapOf } from './fun';
 
 const style = (color: string) => ({ fill: { kind: 'solid' as const, color }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } });
@@ -75,5 +75,20 @@ describe('learn colours', () => {
     expect(lines).toMatch(/red/i);
     expect(lines).toMatch(/blue/i);
     expect(storySteps(d).every((s) => s.learn)).toBe(true);
+  });
+
+  it('puts the colour name where the person moved it (kept on the page), else next to the colour box', () => {
+    const d = doc(['#ff0000'], true);
+    const well = { x: 500, y: 1000 };
+    const near = nameSpot(d, well, 50, 'Red');
+    expect(near.x).toBe(500);
+    const moved = { ...d, theme: { ...d.theme!, namePos: { x: 300, y: 200 } } };
+    expect(nameSpot(moved, well, 50, 'Red')).toEqual({ x: 300, y: 200 });
+    expect(nameMarkup(moved, well, 50, 1, 2, '#ff0000')).toContain('translate(300.0 200.0)');
+    // Off the page: pulled back in.
+    const off = { ...d, theme: { ...d.theme!, namePos: { x: -100, y: 99999 } } };
+    const p = nameSpot(off, well, 50, 'Red');
+    expect(p.x).toBeGreaterThan(0);
+    expect(p.y).toBeLessThan(d.canvas.height);
   });
 });
