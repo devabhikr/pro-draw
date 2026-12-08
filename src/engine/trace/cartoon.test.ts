@@ -107,6 +107,48 @@ describe('traceCartoon: one shape per part', () => {
   });
 });
 
+/** A small sun: yellow face, black ring, two dot eyes and four short diagonal rays. */
+function sun(): TraceImage {
+  const W = 140;
+  const H = 140;
+  const data = new Uint8ClampedArray(W * H * 4);
+  const seg = (x: number, y: number, ax: number, ay: number, bx: number, by: number) => {
+    const vx = bx - ax;
+    const vy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy)));
+    return Math.hypot(x - ax - t * vx, y - ay - t * vy);
+  };
+  const rays = [
+    [40, 40, 30, 30],
+    [100, 40, 110, 30],
+    [40, 100, 30, 110],
+    [100, 100, 110, 110],
+  ];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const d = Math.hypot(x + 0.5 - 70, y + 0.5 - 70);
+      let c = [255, 255, 255];
+      if (d < 30) c = [250, 210, 60];
+      if (d >= 30 && d < 33) c = [15, 15, 15];
+      if (Math.hypot(x + 0.5 - 60, y + 0.5 - 64) < 3.2 || Math.hypot(x + 0.5 - 80, y + 0.5 - 64) < 3.2) c = [15, 15, 15];
+      if (rays.some(([ax, ay, bx, by]) => seg(x + 0.5, y + 0.5, ax, ay, bx, by) < 1.6)) c = [15, 15, 15];
+      data.set([...c, 255], (y * W + x) * 4);
+    }
+  return { data, width: W, height: H };
+}
+
+describe('traceCartoon: small details', () => {
+  const r = traceCartoon(sun(), { ...DEFAULT_TRACE, mode: 'cartoon' });
+  const near = (x: number, y: number) => r.lines.some((l) => l.anchors.some((a) => Math.hypot(a.x - x, a.y - y) < 6));
+  it('keeps short diagonal lines (sun rays)', () => {
+    for (const [x, y] of [[32, 32], [108, 32], [32, 108], [108, 108]]) expect(near(x, y)).toBe(true);
+  });
+  it('keeps dots (eyes) as short thick lines', () => {
+    expect(near(60, 64)).toBe(true);
+    expect(near(80, 64)).toBe(true);
+  });
+});
+
 describe('hasOutlines', () => {
   it('finds black outlines in a cartoon, but not in flat colour areas', () => {
     expect(hasOutlines(picture())).toBe(true);
