@@ -125,8 +125,6 @@ export interface OrderItem {
   open?: boolean;
   /** Some points along it, to measure how close two parts really are (else their boxes are used). */
   pts?: Vec2[];
-  /** Line width: lines closer than about this touch. */
-  w?: number;
 }
 
 /**
@@ -180,8 +178,7 @@ export function smartOrder(items: OrderItem[]): Id[] {
       const g = gap(it, p);
       // A shape must touch. A line touching it belongs to it even when long (the walls under
       // a roof); a short line (a sun ray) may stand a little apart, about its own length.
-      const touch = Math.max(3, 1.5 * Math.max(it.w ?? 0, p.w ?? 0));
-      const near = !it.open ? touch : p.area < it.area * 3 ? touch : Math.min(0.2 * size(p), Math.max(4, 1.5 * size(it)));
+      const near = !it.open ? 3 : p.area < it.area * 3 ? 3 : Math.min(0.2 * size(p), Math.max(4, 1.5 * size(it)));
       if (g <= near && g < bestGap) {
         best = p;
         bestGap = g;
@@ -248,7 +245,7 @@ export function smartOrder(items: OrderItem[]): Id[] {
       // Long lines stuck to the shape finish its outline (walls under a roof), so they go first.
       const long = (x: OrderItem) => stuck.has(x.id) && !!x.open && size(x) >= 0.5 * size(p);
       // Lines inside that grow out of the outline (a chimney on a roof) are drawn with the shapes.
-      const grows = (x: OrderItem) => !stuck.has(x.id) && !!x.open && size(x) >= 0.15 * size(p) && gap(x, p) <= Math.max(3, 1.5 * Math.max(x.w ?? 0, p.w ?? 0));
+      const grows = (x: OrderItem) => !stuck.has(x.id) && !!x.open && size(x) >= 0.15 * size(p) && gap(x, p) <= 3;
       const group = (outside: boolean, open: boolean) =>
         reading(list.filter((x) => !long(x) && stuck.has(x.id) === outside && (!!x.open && !grows(x)) === open));
       ordered = [...reading(list.filter(long)), ...group(true, false), ...group(false, false), ...group(true, true), ...group(false, true)];
@@ -290,8 +287,7 @@ export function orderByPreset(doc: ProjectDocument, ids: Id[], preset: DrawOrder
     const flat = o.geometry ? flattenGeometry(o.geometry, 1) : [];
     const step = Math.max(1, Math.ceil(flat.length / 64));
     const pts = flat.filter((_, i) => i % step === 0 || i === flat.length - 1).map((p) => applyToPoint(m, p));
-    const w = o.stroke.paint.kind !== 'none' ? o.stroke.width * Math.hypot(m[0], m[1]) : 0;
-    return { id, b, area: Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY)), open: isOpenLine(o), pts, w };
+    return { id, b, area: Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY)), open: isOpenLine(o), pts };
   });
   if (preset === 'smart') return smartOrder(info);
   const cmp: Record<Exclude<DrawOrderPreset, 'stack' | 'smart'>, (a: (typeof info)[0], b: (typeof info)[0]) => number> = {
