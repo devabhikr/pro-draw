@@ -358,6 +358,8 @@ export interface OwnHand {
   size: number;
   /** Pictures per second (0 = no shaking). */
   fps: number;
+  /** Colour hand: the tip gets the colour being painted, a blob this big (part of the picture height; 0 = off). */
+  tipPaint?: number;
 }
 
 export interface VideoTheme {
@@ -377,6 +379,8 @@ export interface VideoTheme {
   glitterFx?: boolean;
   /** Your own hand pictures, used instead of the cartoon pen, brush and hand. */
   ownHand?: OwnHand;
+  /** Your own hand for colouring (brush, crayon, marker). Empty: the hand above colours too. */
+  ownColourHand?: OwnHand;
   /** At the end, a rainbow of colours sweeps across the picture. */
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */
@@ -385,6 +389,8 @@ export interface VideoTheme {
   colourLook?: 'flat' | 'crayon' | 'marker';
   /** Neon: glowing lines and colours on a dark night board. */
   neon?: boolean;
+  /** Neon: what is behind the picture (default night sky with stars; 'board' = the board picked above). */
+  neonBoard?: 'night' | 'black' | 'blue' | 'purple' | 'board';
   /** Neon: colour of the (dark) lines (default bright blue). */
   neonLine?: string;
   /** Sound effects: a pencil scratch while each line draws. */

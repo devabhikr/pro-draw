@@ -42,7 +42,10 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   console.log('hand', JSON.stringify(hand));
   assert.ok(hand.on && hand.n >= 1, 'hand pictures loaded');
   assert.equal(hand.fps, 2, 'slow by default');
-  await page.locator('[data-testid=own-hand]').scrollIntoViewIfNeeded();
+  // A second hand for colouring (an orange marker).
+  await page.setInputFiles('[data-testid=colour-hand-input]', [1, 2, 3].map((i) => path.join(__dirname, `fixtures/colour-hand-${i}.png`)));
+  await page.waitForSelector('[data-testid=colour-hand-frame-2]', { timeout: 20000 });
+  await page.locator('[data-testid=colour-hand]').scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'e2e/hand-panel.png' });
   await page.click('.modal footer .btn.primary');
 
@@ -77,7 +80,10 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
     console.log('duration', info.duration.toFixed(1), 'picture done', info.total.toFixed(1), 'first colour', info.firstFill.toFixed(1));
   await page.evaluate((t) => window.prodraw.animationStore.getState().setTime(t), info.firstFill + 2);
   await page.waitForTimeout(300);
-  assert.ok(await page.evaluate(() => !!document.querySelector('.workspace [data-own-hand]')), 'canvas shows my hand');
+  assert.ok(await page.evaluate(() => !!document.querySelector('.workspace [data-own-hand^=colour]')), 'colour hand colours');
+  await page.evaluate((t) => window.prodraw.animationStore.getState().setTime(t), 3);
+  await page.waitForTimeout(300);
+  assert.ok(await page.evaluate(() => !!document.querySelector('.workspace [data-own-hand^=line]')), 'line hand draws');
   await page.screenshot({ path: 'e2e/hand-canvas.png' });
 
   const mp4Ok = await page.evaluate(async () => typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, avc: { format: 'avc' } })).supported);

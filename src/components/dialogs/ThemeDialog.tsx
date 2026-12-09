@@ -5,10 +5,10 @@
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import type { OwnHand, ThemeLogo, VideoTheme } from '@/types/document';
-import { OWN_HAND_SPEEDS } from '@/engine/theme/ownHand';
+import { DEFAULT_TIP_PAINT, OWN_HAND_SPEEDS } from '@/engine/theme/ownHand';
 import { loadOwnHand, setOwnHandTip } from '@/services/ownHand';
 import { useDocument } from '@/stores/hooks';
-import { colourBoxFor, NEON_LINES, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
+import { colourBoxFor, NEON_BOARDS, NEON_LINES, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
 import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play } from '@/engine/animation/playback';
 import * as cmd from '@/app/commands';
@@ -137,13 +137,14 @@ async function smallPicture(file: File): Promise<string> {
 }
 
 /** Your own hand: pick pictures or a GIF, tap the pen tip, set size and shake speed. */
-function OwnHandPicker({ hand }: { hand: OwnHand | undefined }) {
+function OwnHandPicker({ hand, slot }: { hand: OwnHand | undefined; slot: 'ownHand' | 'ownColourHand' }) {
+  const tid = slot === 'ownHand' ? 'own-hand' : 'colour-hand';
   const [busy, setBusy] = useState(false);
   const pick = async (files: FileList | null) => {
     if (!files?.length) return;
     setBusy(true);
     try {
-      cmd.setTheme({ ownHand: await loadOwnHand([...files], hand) });
+      cmd.setTheme({ [slot]: await loadOwnHand([...files], hand) });
     } catch {
       /* not a picture */
     }
@@ -153,17 +154,17 @@ function OwnHandPicker({ hand }: { hand: OwnHand | undefined }) {
     if (!hand) return;
     const r = e.currentTarget.getBoundingClientRect();
     const tip = { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
-    cmd.setTheme({ ownHand: await setOwnHandTip(hand, tip) });
+    cmd.setTheme({ [slot]: await setOwnHandTip(hand, tip) });
   };
   return (
-    <div className="own-hand" data-testid="own-hand">
+    <div className="own-hand" data-testid={tid}>
       <div className="theme-row">
         <label className="btn small">
           {busy ? 'Loading…' : hand ? 'Change pictures' : 'Pick hand pictures or a GIF'}
-          <input type="file" accept="image/png,image/gif,image/webp,image/svg+xml,image/jpeg" multiple hidden data-testid="own-hand-input" onChange={(e) => void pick(e.target.files)} />
+          <input type="file" accept="image/png,image/gif,image/webp,image/svg+xml,image/jpeg" multiple hidden data-testid={`${tid}-input`} onChange={(e) => void pick(e.target.files)} />
         </label>
         {hand && (
-          <button className="btn small" data-testid="own-hand-remove" onClick={() => cmd.setTheme({ ownHand: undefined })}>
+          <button className="btn small" data-testid={`${tid}-remove`} onClick={() => cmd.setTheme({ [slot]: undefined })}>
             Remove
           </button>
         )}
@@ -171,13 +172,13 @@ function OwnHandPicker({ hand }: { hand: OwnHand | undefined }) {
       {!hand && <p className="muted small">A hand holding a pen, with no background (PNG or GIF). Pick 2 or 3 slightly different pictures, or a GIF, and the hand will move a little while it draws.</p>}
       {hand && (
         <>
-          <label className="check" data-testid="own-hand-on">
-            <input type="checkbox" checked={hand.on} onChange={(e) => cmd.setTheme({ ownHand: { ...hand, on: e.target.checked } })} /> Use my hand instead of the cartoon hand ({hand.frames.length} {hand.frames.length === 1 ? 'picture' : 'pictures'})
+          <label className="check" data-testid={`${tid}-on`}>
+            <input type="checkbox" checked={hand.on} onChange={(e) => cmd.setTheme({ [slot]: { ...hand, on: e.target.checked } })} /> {slot === 'ownHand' ? 'Use this hand' : 'Use this hand for colouring'} ({hand.frames.length} {hand.frames.length === 1 ? 'picture' : 'pictures'})
           </label>
           <p className="muted small">Tap the pen tip in the picture.</p>
           <div className="own-hand-frames">
             {hand.frames.map((src, i) => (
-              <div key={i} className="own-hand-frame" onClick={i === 0 ? (e) => void tapTip(e) : undefined} data-testid={`own-hand-frame-${i}`} style={{ cursor: i === 0 ? 'crosshair' : undefined, aspectRatio: String(hand.aspect) }}>
+              <div key={i} className="own-hand-frame" onClick={i === 0 ? (e) => void tapTip(e) : undefined} data-testid={`${tid}-frame-${i}`} style={{ cursor: i === 0 ? 'crosshair' : undefined, aspectRatio: String(hand.aspect) }}>
                 <img src={src} alt={`hand ${i + 1}`} draggable={false} />
                 {hand.tips[i] && <span className="own-hand-tip" style={{ left: `${hand.tips[i].x * 100}%`, top: `${hand.tips[i].y * 100}%` }} />}
               </div>
@@ -185,12 +186,18 @@ function OwnHandPicker({ hand }: { hand: OwnHand | undefined }) {
           </div>
           <div className="theme-row">
             <span className="muted small">Size</span>
-            <input type="range" min={20} max={120} value={Math.round(hand.size * 100)} data-testid="own-hand-size" onChange={(e) => cmd.setTheme({ ownHand: { ...hand, size: Number(e.target.value) / 100 } })} />
+            <input type="range" min={20} max={120} value={Math.round(hand.size * 100)} data-testid={`${tid}-size`} onChange={(e) => cmd.setTheme({ [slot]: { ...hand, size: Number(e.target.value) / 100 } })} />
           </div>
+          {slot === 'ownColourHand' && (
+            <div className="theme-row">
+              <span className="muted small">Paint on the tip</span>
+              <input type="range" min={0} max={10} step={0.5} value={(hand.tipPaint ?? DEFAULT_TIP_PAINT) * 100} data-testid={`${tid}-tip-paint`} onChange={(e) => cmd.setTheme({ [slot]: { ...hand, tipPaint: Number(e.target.value) / 100 } })} title="A picture can't change colour, so the tip gets a blob of the colour being painted. 0 = off." />
+            </div>
+          )}
           {hand.frames.length > 1 && (
             <div className="theme-row">
               <span className="muted small">Hand moves</span>
-              <Choice testid="own-hand-speed" items={OWN_HAND_SPEEDS} value={String(hand.fps)} onPick={(v) => cmd.setTheme({ ownHand: { ...hand, fps: Number(v) } })} />
+              <Choice testid={`${tid}-speed`} items={OWN_HAND_SPEEDS} value={String(hand.fps)} onPick={(v) => cmd.setTheme({ [slot]: { ...hand, fps: Number(v) } })} />
             </div>
           )}
         </>
@@ -296,6 +303,12 @@ export function ThemeDialog() {
         </label>
         {theme.neon && (
           <div className="theme-row">
+            <span className="muted small">Background</span>
+            <Choice testid="neon-board" items={NEON_BOARDS} value={theme.neonBoard ?? 'night'} onPick={(neonBoard) => cmd.setTheme({ neonBoard })} />
+          </div>
+        )}
+        {theme.neon && (
+          <div className="theme-row">
             <span className="muted small">Line colour</span>
             <Choice testid="neon-line" items={NEON_LINES} value={theme.neonLine ?? NEON_LINES[0][0]} onPick={(neonLine) => cmd.setTheme({ neonLine })} />
           </div>
@@ -323,8 +336,10 @@ export function ThemeDialog() {
             <input type="checkbox" checked={hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Cartoon hand holds the pen and the colouring tool
           </label>
         )}
-        <h4 className="muted small">Your own hand</h4>
-        <OwnHandPicker hand={theme.ownHand} />
+        <h4 className="muted small">Your own hand: drawing lines (and colouring, if no colour hand)</h4>
+        <OwnHandPicker hand={theme.ownHand} slot="ownHand" />
+        <h4 className="muted small">Your own hand: colouring (brush, crayon or marker)</h4>
+        <OwnHandPicker hand={theme.ownColourHand} slot="ownColourHand" />
         <div className="theme-row">
           <span className="muted small">Colour looks like</span>
           <Choice testid="colour-look" items={LOOKS} value={theme.colourLook ?? 'flat'} onPick={(colourLook) => cmd.setTheme({ colourLook })} />

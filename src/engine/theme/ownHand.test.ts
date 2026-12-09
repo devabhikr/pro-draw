@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ProjectDocument } from '@/types/document';
 import { createDocument, createPathObject } from '@/services/projectService';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
@@ -57,5 +58,19 @@ describe('own hand', () => {
     const t2 = followTip(a, b, tip);
     expect(Math.abs(t2.x * 100 - 14.5)).toBeLessThanOrEqual(1);
     expect(Math.abs(t2.y * 100 - 76.5)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('two own hands', () => {
+  it('the colour hand colours, the line hand draws; with no colour hand the line hand does both', () => {
+    const d = doc(true);
+    const colour = { ...hand, frames: ['data:colour'], tips: [{ x: 0.2, y: 0.9 }] };
+    const both = { ...d, theme: { ...d.theme, ownColourHand: colour } };
+    const it0 = drawSchedule(both, both.layers[both.layerOrder[0]] as never).items[0];
+    const at = (x: ProjectDocument, t: number) => drawToolsMarkup(x, t, objectMarkup, () => true);
+    expect(at(both, (it0.drawStart + it0.drawEnd) / 2)).toContain('data-own-hand="line-');
+    expect(at(both, (it0.fillStart + it0.fillEnd) / 2)).toContain('href="data:colour"');
+    expect(at(d, (it0.fillStart + it0.fillEnd) / 2)).toContain('data-own-hand="colour-');
+    expect(at(d, (it0.fillStart + it0.fillEnd) / 2)).not.toContain('data:colour');
   });
 });

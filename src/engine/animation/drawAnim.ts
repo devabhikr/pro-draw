@@ -1202,7 +1202,8 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   const a = layer.drawAnim;
   const look = colourLookOf(doc);
   // Your own hand pictures replace the cartoon pen, brush and hand.
-  const ownHand = !!ownHandOf(doc);
+  const ownHand = !!ownHandOf(doc, 'line');
+  const ownColour = !!ownHandOf(doc, 'colour');
   const { items } = drawSchedule(doc, layer);
   const byId = new Map(items.map((i) => [i.objectId, i]));
   const parts: string[] = [];
@@ -1333,7 +1334,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         // sub-path, so the fill strokes showed colour far ahead of the brush.)
         const stroke = `<path d="${paintedPath(sc, fill)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
         parts.push(masked(fillBody() + lookOv(fill), stroke, 'paint'));
-        tool = ownHand ? ownHandMarkup(doc, pointAlong(sc, fill), t) : brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width, colourTool);
+        tool = ownColour ? ownHandMarkup(doc, pointAlong(sc, fill), t, 'colour', fillColor(o)) : brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width, colourTool);
       } else {
         const b = geometryBounds(o.geometry);
         const pad = 2;
@@ -1586,7 +1587,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               paint = curColor;
             }
           }
-          tool = ownHand ? ownHandMarkup(doc, p, t) : brushMarkup(a, p, toolSize, paint, undefined, colourTool);
+          tool = ownColour ? ownHandMarkup(doc, p, t, 'colour', paint) : brushMarkup(a, p, toolSize, paint, undefined, colourTool);
         }
         tool += game;
       }

@@ -28,6 +28,16 @@ export const NEON_LINES: [string, string][] = [
   ['#ffe94f', 'Yellow'],
   ['#ffffff', 'White'],
 ];
+export const NEON_BOARDS: [NonNullable<VideoTheme['neonBoard']>, string][] = [
+  ['night', 'Night sky'],
+  ['black', 'Black'],
+  ['blue', 'Dark blue'],
+  ['purple', 'Purple'],
+  ['board', 'Board above'],
+];
+const NEON_PLAIN: Record<string, string> = { black: '#050507', blue: '#071a3a', purple: '#24093d' };
+/** Neon on a dark background of its own (not the normal board). */
+const neonDark = (doc: Pick<ProjectDocument, 'theme'>) => neonOn(doc) && doc.theme?.neonBoard !== 'board';
 export const neonLine = (doc: Pick<ProjectDocument, 'theme'>) => doc.theme?.neonLine ?? NEON_LINES[0][0];
 
 /** Glow filter for neon (in document units: `u` is the short side of the canvas). */
@@ -49,7 +59,7 @@ export function neonWrap(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, inner: 
 
 /** The colour behind the picture: the board's colour, or null for the page colour. */
 export function boardColour(doc: Pick<ProjectDocument, 'theme'>): string | null {
-  if (neonOn(doc)) return NEON_NIGHT;
+  if (neonDark(doc)) return NEON_PLAIN[doc.theme?.neonBoard ?? ''] ?? NEON_NIGHT;
   const b = themeOf(doc).board;
   return b === 'none' ? null : BOARD_COLOUR[b];
 }
@@ -121,7 +131,8 @@ export function themeBackMarkup(doc: Pick<ProjectDocument, 'theme' | 'canvas'>):
   const { width: W, height: H } = doc.canvas;
   const u = Math.min(W, H);
   const rand = rng(7);
-  if (neonOn(doc)) {
+  if (neonDark(doc) && doc.theme?.neonBoard && doc.theme.neonBoard !== 'night') return `<rect width="${W}" height="${H}" fill="${boardColour(doc)}"/>`;
+  if (neonDark(doc)) {
     // Night sky: dark blue-purple with a soft light in the middle and tiny stars.
     let stars = '';
     for (let i = 0; i < 70; i++) stars += `<circle cx="${n2(rand() * W)}" cy="${n2(rand() * H)}" r="${n2(u * (0.0015 + rand() * 0.0025))}" opacity="${(0.25 + rand() * 0.5).toFixed(2)}"/>`;
