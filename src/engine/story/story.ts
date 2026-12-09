@@ -34,7 +34,7 @@ export function voiceTag(story: Pick<StorySettings, 'voice' | 'pc'>): string {
 export function voiceReady(story: Pick<StorySettings, 'voice' | 'pc'>, line: StoryLine | undefined): boolean {
   const a = line?.audio;
   if (!a || !(a.length > 0)) return false;
-  return a.from === 'mic' || a.key === voiceKey(voiceTag(story), line!.text);
+  return a.from === 'mic' || a.from === 'file' || a.key === voiceKey(voiceTag(story), line!.text);
 }
 
 /** Seconds of voice for a shape's step (0 when there is none or the story is off). */
@@ -82,7 +82,7 @@ export function storySteps(doc: ProjectDocument): StoryStep[] {
       if (!o || !o.visible) continue;
       const colour = o.fill.kind === 'none' ? null : colorOfPaint(o.fill, '#888888').toLowerCase();
       if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name, shape: it.shape });
-      else if (it.fillEnd > it.fillStart) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape, silly: it.sillyColour });
+      else if (it.fillEnd > it.fillStart && !it.ink) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape, silly: it.sillyColour });
     }
   }
   return out.sort((a, b) => a.start - b.start);

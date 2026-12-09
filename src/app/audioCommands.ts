@@ -118,7 +118,8 @@ export function addDrawingSounds(): number {
     if (l.drawAnim.pen === 'marker') marker = true;
     for (const it of drawSchedule(d, l).items) {
       if (it.drawEnd > it.drawStart) lines.push([it.drawStart, it.drawEnd]);
-      if (it.fillEnd > it.fillStart && l.drawAnim.fillStyle !== 'fade') paint.push([it.fillStart, it.fillEnd]);
+      if (it.ink && it.fillEnd > it.fillStart) lines.push([it.fillStart, it.fillEnd]);
+      else if (it.fillEnd > it.fillStart && l.drawAnim.fillStyle !== 'fade') paint.push([it.fillStart, it.fillEnd]);
     }
   }
   if (!lines.length && !paint.length) {
