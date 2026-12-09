@@ -68,11 +68,14 @@ describe('built-in sounds', () => {
       const [l, r] = s.make(8000);
       expect(Math.abs(l.length - s.length * 8000)).toBeLessThanOrEqual(1);
       expect(r.length).toBe(l.length);
+      // One check per sound, not one per sample (millions of expect calls made CI time out).
       let peak = 0;
+      let finite = true;
       for (const v of l) {
-        expect(Number.isFinite(v)).toBe(true);
+        if (!Number.isFinite(v)) finite = false;
         peak = Math.max(peak, Math.abs(v));
       }
+      expect(finite, s.id).toBe(true);
       expect(peak).toBeGreaterThan(0.1);
       expect(peak).toBeLessThanOrEqual(1);
     }
