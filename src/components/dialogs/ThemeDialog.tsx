@@ -50,6 +50,11 @@ const TOOLS: [VideoTheme['brush'], string][] = [
   ['marker', 'Marker'],
   ['circle', 'Round brush tip (no hand)'],
 ];
+const LOOKS: [NonNullable<VideoTheme['colourLook']>, string][] = [
+  ['flat', 'Flat (as now)'],
+  ['crayon', 'Real crayon'],
+  ['marker', 'Real marker'],
+];
 const WAITS: [string, string][] = [
   ['2', '2 s'],
   ['3', '3 s'],
@@ -253,6 +258,10 @@ export function ThemeDialog() {
             <input type="checkbox" checked={hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Cartoon hand holds the pen and the colouring tool
           </label>
         )}
+        <div className="theme-row">
+          <span className="muted small">Colour looks like</span>
+          <Choice testid="colour-look" items={LOOKS} value={theme.colourLook ?? 'flat'} onPick={(colourLook) => cmd.setTheme({ colourLook })} />
+        </div>
       </Section>
       <Section title="Lines and name">
         <label className="check" data-testid="theme-dashed">
@@ -283,6 +292,12 @@ export function ThemeDialog() {
         </label>
         <label className="check" data-testid="fun-glitter">
           <input type="checkbox" checked={theme.glitterFx !== false} onChange={(e) => cmd.setTheme({ glitterFx: e.target.checked })} /> Glitter shapes twinkle, shine and pop stars (pick the Glitter finish when you colour)
+        </label>
+        <label className="check" data-testid="fun-bounce">
+          <input type="checkbox" checked={!!theme.bounceFx} onChange={(e) => cmd.setTheme({ bounceFx: e.target.checked })} /> Each part bounces when it is coloured
+        </label>
+        <label className="check" data-testid="fun-rainbow">
+          <input type="checkbox" checked={!!theme.rainbowFx} onChange={(e) => cmd.setTheme({ rainbowFx: e.target.checked })} /> At the end: a rainbow sweeps across the picture
         </label>
         <span className="muted small">Sound effects</span>
         <label className="check" data-testid="sfx-scratch">

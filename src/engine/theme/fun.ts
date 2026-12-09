@@ -100,8 +100,67 @@ export const finishEnd = (doc: ProjectDocument) => {
   const total = drawAnimTotal(doc);
   const cards = cardsLen(doc);
   const c = cheerAt(doc);
-  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN);
+  const rb = rainbowStart(doc);
+  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN, rb === null ? 0 : rb + RAINBOW_LEN);
 };
+
+// ---------------------------------------------------------------- rainbow sweep and bounce
+
+/** Seconds the rainbow takes to cross the picture. */
+export const RAINBOW_LEN = 2.4;
+/** Seconds a finished part bounces. */
+export const BOUNCE_LEN = 0.55;
+const RAINBOW = ['#ff3b3b', '#ff9a1f', '#ffe11f', '#3fd13f', '#1fa2ff', '#7a4bff', '#e04bff'];
+
+/** When the rainbow starts: with the end show, or just after the picture (and end cards) is done; null when off. */
+export function rainbowStart(doc: ProjectDocument): number | null {
+  if (!themeOf(doc).rainbowFx) return null;
+  const total = drawAnimTotal(doc);
+  if (total <= 0) return null;
+  return finishStart(doc) ?? total + FINISH_DELAY + cardsLen(doc);
+}
+
+/** Size of a part's bounce at `k` seconds after it is done (1 = normal size). */
+export function bounceScale(k: number): number {
+  if (k < 0 || k >= BOUNCE_LEN) return 1;
+  const p = k / BOUNCE_LEN;
+  // Up, a little down, settle.
+  return 1 + 0.14 * Math.sin(p * Math.PI * 2.2) * (1 - p) ** 1.6;
+}
+
+/** The rainbow: a band of colours moving across the coloured parts of the picture. */
+export function rainbowMarkup(doc: ProjectDocument, t: number): string {
+  const s = rainbowStart(doc);
+  if (s === null || t < s || t > s + RAINBOW_LEN) return '';
+  const p = (t - s) / RAINBOW_LEN;
+  const { width: W, height: H } = doc.canvas;
+  // Only over the coloured shapes.
+  let shapes = '';
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const oid of l.objectIds) {
+      const o = doc.objects[oid];
+      if (!o || !o.visible || o.fill.kind === 'none' || o.sticker) continue;
+      shapes += `<path d="${toSvgPathData(o.geometry)}" transform="${toSvgMatrix(fromTransform(o.transform))}" fill-rule="${o.fillRule}"/>`;
+    }
+  }
+  if (!shapes) return '';
+  const band = W * 0.55;
+  const x = -band + p * (W + band * 2) - band / 2;
+  const fade = Math.min(1, p / 0.12, (1 - p) / 0.12);
+  const stops = RAINBOW
+    .map((c, i, a) => `<stop offset="${(i / (a.length - 1)).toFixed(3)}" stop-color="${c}"/>`)
+    .join('');
+  return (
+    `<g class="fun-rainbow" pointer-events="none"><defs>` +
+    `<linearGradient id="fun-rainbow-g" gradientUnits="userSpaceOnUse" x1="${n2(x)}" y1="0" x2="${n2(x + band)}" y2="${n2(band * 0.35)}">` +
+    `<stop offset="0" stop-color="${RAINBOW[0]}" stop-opacity="0"/>${stops}<stop offset="1" stop-color="${RAINBOW[6]}" stop-opacity="0"/></linearGradient>` +
+    `<mask id="fun-rainbow-m" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><g fill="#fff">${shapes}</g></mask></defs>` +
+    `<rect width="${W}" height="${H}" fill="url(#fun-rainbow-g)" mask="url(#fun-rainbow-m)" opacity="${(0.62 * fade).toFixed(3)}" style="mix-blend-mode:color"/>` +
+    `<rect width="${W}" height="${H}" fill="url(#fun-rainbow-g)" mask="url(#fun-rainbow-m)" opacity="${(0.18 * fade).toFixed(3)}" style="mix-blend-mode:screen"/></g>`
+  );
+}
 
 // ---------------------------------------------------------------- sound effects
 
@@ -290,7 +349,7 @@ export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const gp = picturePause(doc);
-  return nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
+  return rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
 }
 
 function shapeCard(doc: ProjectDocument, t: number): string {
