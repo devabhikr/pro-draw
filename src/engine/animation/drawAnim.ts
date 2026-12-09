@@ -203,6 +203,10 @@ export interface DrawItem {
   /** Wrong-colour fun: seconds of silly colouring before the real pick, and the silly colour. */
   silly?: number;
   sillyColour?: string;
+  /** A small black part filled in with the pen during the line step (no palette, no brush). */
+  ink?: boolean;
+  /** Lines layer: black parts are filled in right after this line, until `end`; `id` is the last one. */
+  inkAfter?: { end: number; id: Id };
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -250,15 +254,75 @@ export function fillDuration(o: PathObject, a: DrawAnimation, background?: strin
   return Math.max(0, a.fillDuration);
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; style: ProjectDocument['style']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number }>();
+/** Darkest channel limit and size limits (share of the canvas) of a black part drawn with the lines. */
+const INK_MAX = 70;
+const INK_AREA = 0.015;
+const INK_SIDE = 0.2;
 
-/** End of the layer this one waits for (0 when it waits for nothing; cycles are ignored). */
-function afterEnd(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): number {
+/** A small solid black (very dark) shape: on a colour-only layer it is filled in while the lines are drawn. */
+export function isInkPart(doc: ProjectDocument, o: PathObject): boolean {
+  if (o.fill.kind !== 'solid' || o.sticker) return false;
+  const c = hexRgb(o.fill.color);
+  if (!c || Math.max(...c) > INK_MAX) return false;
+  const b = worldBounds(o);
+  const w = b.maxX - b.minX;
+  const h = b.maxY - b.minY;
+  const { width: W, height: H } = doc.canvas;
+  return w * h <= W * H * INK_AREA && Math.max(w, h) <= Math.min(W, H) * INK_SIDE;
+}
+
+/**
+ * Black parts of the colour-only layers that wait for `lines`, each put right
+ * after the line it sits on: the line whose box touches it (the smallest such
+ * line, so a pupil goes with its eye, not the face), else the nearest line.
+ */
+function inkPlan(doc: ProjectDocument, lines: Layer & { drawAnim: DrawAnimation }, lineIds: Id[]): Map<Id, Id[]> {
+  const out = new Map<Id, Id[]>();
+  if (lines.drawAnim.colourOnly) return out;
+  const boxes = lineIds.filter((id) => drawDuration(doc.objects[id], lines.drawAnim) > 0).map((id) => [id, worldBounds(doc.objects[id])] as const);
+  if (!boxes.length) return out;
+  for (const l of Object.values(doc.layers)) {
+    if (!hasDrawAnim(l) || !l.drawAnim.colourOnly || l.drawAnim.startAfter !== lines.id || l.drawAnim.blackWithLines === false || !layerShown(doc, l)) continue;
+    for (const id of drawOrder(doc, l)) {
+      const o = doc.objects[id];
+      if (!o || !isInkPart(doc, o)) continue;
+      const b = worldBounds(o);
+      let best: Id | null = null;
+      let bestGap = Infinity;
+      let bestArea = Infinity;
+      for (const [lid, q] of boxes) {
+        const gap = Math.hypot(Math.max(0, q.minX - b.maxX, b.minX - q.maxX), Math.max(0, q.minY - b.maxY, b.minY - q.maxY));
+        const area = (q.maxX - q.minX) * (q.maxY - q.minY);
+        if (gap < bestGap - 0.5 || (gap <= bestGap + 0.5 && area < bestArea)) [best, bestGap, bestArea] = [lid, gap, area];
+      }
+      if (best) out.set(best, [...(out.get(best) ?? []), id]);
+    }
+  }
+  return out;
+}
+
+/** The colour layer a black part belongs to. */
+function inkOwner(doc: ProjectDocument, id: Id) {
+  const l = Object.values(doc.layers).find((x) => x.objectIds.includes(id));
+  return hasDrawAnim(l) ? l : undefined;
+}
+
+/** Seconds the pen takes to fill in a black part (quick: it is small). */
+function inkDuration(o: PathObject, lines: DrawAnimation, colours: DrawAnimation | undefined): number {
+  const ov = colours?.overrides[o.id]?.fill;
+  if (ov !== undefined) return Math.max(0, ov);
+  return Math.min(1.5, Math.max(0.4, scribbleFor(o).length / Math.max(50, lines.drawSpeed)));
+}
+
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; layers: ProjectDocument['layers']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; style: ProjectDocument['style']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number; ink?: Map<Id, [number, number]> }>();
+
+/** Schedule of the layer this one waits for (null when it waits for nothing; cycles are ignored). */
+function afterOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>) {
   const id = layer.drawAnim.startAfter;
   const other = id ? doc.layers[id] : undefined;
-  if (!hasDrawAnim(other) || seen.has(other.id) || !layerShown(doc, other)) return 0;
+  if (!hasDrawAnim(other) || seen.has(other.id) || !layerShown(doc, other)) return null;
   seen.add(other.id);
-  return scheduleOf(doc, other, seen).total;
+  return scheduleOf(doc, other, seen);
 }
 
 /** Timeline placement of every shape's draw and colour phases. */
@@ -266,15 +330,21 @@ export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: Dr
   return scheduleOf(doc, layer, new Set([layer.id]));
 }
 
-function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number; pause?: number } {
-  const after = afterEnd(doc, layer, seen);
+function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number; pause?: number; ink?: Map<Id, [number, number]> } {
+  const before = afterOf(doc, layer, seen);
+  const after = before?.total ?? 0;
   const cached = scheduleCache.get(layer);
   const bg = backgroundColour(doc);
-  if (cached && cached.doc === doc.objects && cached.story === doc.story && cached.theme === doc.theme && cached.style === doc.style && cached.bg === bg && cached.after === after) return cached;
+  if (cached && cached.doc === doc.objects && cached.layers === doc.layers && cached.story === doc.story && cached.theme === doc.theme && cached.style === doc.style && cached.bg === bg && cached.after === after) return cached;
   const a = layer.drawAnim;
-  const ids = drawOrder(doc, layer);
+  // Black parts the lines layer fills in with the pen are not coloured again with the brush.
+  const inkFromLines = a.colourOnly ? before?.ink : undefined;
+  const ids = drawOrder(doc, layer).filter((id) => !inkFromLines?.has(id));
   // "Colour only" style: the lines are there from the very start; only colouring takes time.
   const linesShown = outlinesFromStart(doc) && !a.colourOnly;
+  // Lines layer: small black parts of the colour layer are filled in right after their line.
+  const plan = a.colourOnly ? new Map<Id, Id[]>() : inkPlan(doc, layer, ids);
+  const inkAt = new Map<Id, [number, number]>();
   const gap = Math.max(0, a.gap);
   const pick = a.palette ? Math.max(0, a.pickDuration ?? 0.7) : 0;
   let t = after + Math.max(0, a.startAt);
@@ -381,6 +451,21 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       t += gpLen;
     }
   };
+  /** Fills in the black parts that go with line `id`, from time t (call after the line's time is added). */
+  const addInk = (id: Id, it: DrawItem) => {
+    const parts = plan.get(id);
+    if (!parts) return;
+    for (const pid of parts) {
+      if (linesShown) {
+        inkAt.set(pid, [0, 0]);
+        continue;
+      }
+      const d = inkDuration(doc.objects[pid], a, inkOwner(doc, pid)?.drawAnim);
+      inkAt.set(pid, [t, t + d]);
+      t += d + gap;
+    }
+    if (!linesShown) it.inkAfter = { end: t - gap, id: parts[parts.length - 1] };
+  };
   const shapeIds = shapesOn(doc) ? shapePlan(doc) : null;
   const named = (id: Id) => shapeIds?.get(id);
   const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
@@ -403,6 +488,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const ds = linesShown ? 0 : t;
       items.push({ objectId: id, drawStart: ds, drawEnd: linesShown ? 0 : t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
       t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
+      addInk(id, items[items.length - 1]);
       maybePause(dd);
     });
   } else {
@@ -418,8 +504,9 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
           items[items.length - 1].shapeAt = t - gap;
           t += SHAPE_HOLD;
         }
+        addInk(id, items[items.length - 1]);
         maybePause(dd);
-      }
+      } else addInk(id, items[items.length - 1]);
     });
     let prevFilled: Id | undefined;
     for (const it of items) {
@@ -445,8 +532,15 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       }
     }
   }
-  const total = items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0;
-  const res = { doc: doc.objects, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
+  // Black parts filled in during the line step: no palette trip, no brush.
+  if (inkFromLines)
+    for (const id of drawOrder(doc, layer)) {
+      const at = inkFromLines.get(id);
+      if (at) items.push({ objectId: id, drawStart: at[0], drawEnd: at[0], pickStart: at[0], fillStart: at[0], fillEnd: at[1], ink: true });
+    }
+  const inkEnd = Math.max(0, ...[...inkAt.values()].map((x) => x[1]));
+  const total = Math.max(inkEnd, items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0);
+  const res = { doc: doc.objects, layers: doc.layers, ink: inkAt.size ? inkAt : undefined, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;
 }
@@ -1043,7 +1137,7 @@ function paletteFor(doc: ProjectDocument, items: DrawItem[]): PaletteLayout {
   };
   for (const it of [...items].sort((a, b) => a.fillStart - b.fillStart)) {
     const o = doc.objects[it.objectId];
-    if (!o || it.fillEnd <= it.fillStart) continue;
+    if (!o || it.fillEnd <= it.fillStart || it.ink) continue;
     const c = fillColor(o).toLowerCase();
     if (alias.has(c)) continue;
     const same = colors.find((x) => near(x, c));
@@ -1170,7 +1264,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     if (fill > 0) {
       const fillOnly: PathObject = { ...o, stroke: { ...o.stroke, paint: { kind: 'none' } } };
       // Real brush: the painted colour picture of this shape, when it is ready.
-      const ck = colourKey(doc, o);
+      const ck = item.ink ? null : colourKey(doc, o);
       const fillBody = (opacity = o.opacity, extra = '') =>
         (ck && artImage(ck, `${opacity < 1 ? ` opacity="${opacity.toFixed(3)}"` : ''}${extra ? ` ${extra}` : ''}`)) || objectMarkup(opacity === o.opacity ? fillOnly : { ...fillOnly, opacity }, extra || undefined);
       const occluders = occludersOf(o, t);
@@ -1209,7 +1303,15 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           glitterPops += fx.outside;
         }
       }
-      else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill) + (look === 'flat' || o.fill.kind === 'none' ? '' : `<g opacity="${fill.toFixed(3)}">${lookOv(1)}</g>`), '', 'cut'));
+      else if (item.ink) {
+        // A black part filled in with the pen while the lines are drawn.
+        const sc = scribbleIn(doc, o);
+        const stroke = `<path d="${paintedPath(sc, fill)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+        parts.push(masked(fillBody(), stroke, 'ink'));
+        const lines = a.startAfter ? doc.layers[a.startAfter] : undefined;
+        const pa = hasDrawAnim(lines) ? lines.drawAnim : a;
+        if (pa.pencil) tool = penMarkup(pa, pointAlong(sc, fill), toolSize);
+      } else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill) + (look === 'flat' || o.fill.kind === 'none' ? '' : `<g opacity="${fill.toFixed(3)}">${lookOv(1)}</g>`), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleIn(doc, o);
         // Only the part of the brush path already travelled, ending exactly at the brush tip.
@@ -1289,13 +1391,18 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const prev = seq[i - 1];
       const next = seq[i];
       if (t < prev.drawEnd || t >= next.drawStart) continue;
+      // Black parts after this line: the colour layer shows the pen filling them in.
+      const ink = prev.inkAfter;
+      if (ink && t < ink.end) break;
+      const inkObj = ink ? doc.objects[ink.id] : undefined;
       const pr = objectRings(doc.objects[prev.objectId]);
       const nr = objectRings(doc.objects[next.objectId]);
       if (!pr.length || !nr.length) break;
-      const from = pointAlong(pr[pr.length - 1], 1);
+      const from = inkObj ? pointAlong(scribbleIn(doc, inkObj), 1) : pointAlong(pr[pr.length - 1], 1);
       const to = pointAlong(nr[0], 0);
+      const lineEnd = ink ? ink.end : prev.drawEnd;
       // A long wait (like "guess the picture"): the pen rests, then moves at the end.
-      const moveFrom = next.drawStart - prev.drawEnd > 1.5 ? next.drawStart - 0.8 : prev.drawEnd;
+      const moveFrom = next.drawStart - lineEnd > 1.5 ? next.drawStart - 0.8 : lineEnd;
       const f = ease(clamp01((t - moveFrom) / (next.drawStart - moveFrom)));
       // A small lift in the middle of the move.
       const p = lerp(from, to, f);
@@ -1307,7 +1414,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   // Palette and the brush going to pick each colour (drawn with the tools, above the frame).
   let paletteMarkup = '';
   if (a.palette) {
-    const colouring = items.filter((i) => i.fillEnd > i.fillStart).sort((x, y) => x.pickStart - y.pickStart);
+    const colouring = items.filter((i) => i.fillEnd > i.fillStart && !i.ink).sort((x, y) => x.pickStart - y.pickStart);
     if (colouring.length) {
       const first = colouring[0].pickStart;
       const last = colouring[colouring.length - 1].fillEnd;
