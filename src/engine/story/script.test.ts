@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { parseScript, parseTime, placeScript, stepListText, trimQuiet } from './script';
+
+describe('voice file script', () => {
+  it('reads times', () => {
+    expect(parseTime('3')).toBe(3);
+    expect(parseTime('0:03')).toBe(3);
+    expect(parseTime('1:02.5')).toBe(62.5);
+    expect(parseTime('00:01:02,500')).toBe(62.5);
+    expect(parseTime('abc')).toBeNull();
+  });
+
+  it('reads plain lines, step numbers and skips other text', () => {
+    const s = parseScript('My sun video\n0:00 First draw a big circle\n[0:04] - Now the rays\n0:09 #5 Colour it yellow\n0:12 Step 2: Eyes\n0:15 3) Smile\n1. Draw (red)\n');
+    expect(s).toEqual([
+      { start: 0, text: 'First draw a big circle' },
+      { start: 4, text: 'Now the rays' },
+      { start: 9, step: 5, text: 'Colour it yellow' },
+      { start: 12, step: 2, text: 'Eyes' },
+      { start: 15, step: 3, text: 'Smile' },
+    ]);
+  });
+
+  it('reads subtitle files', () => {
+    const s = parseScript('1\n00:00:01,000 --> 00:00:03,500\nDraw a circle\n\n2\n00:00:04,000 --> 00:00:06,000\nNow the rays\nso pretty\n');
+    expect(s).toEqual([
+      { start: 1, end: 3.5, text: 'Draw a circle' },
+      { start: 4, end: 6, text: 'Now the rays so pretty' },
+    ]);
+  });
+
+  it('puts lines on draw steps in order, numbered lines on their step', () => {
+    const steps = [{ phase: 'draw' }, { phase: 'draw' }, { phase: 'colour' }, { phase: 'draw' }] as const;
+    const { pieces, unused } = placeScript(parseScript('0:00 a\n0:02 3. b\n0:05 c\n0:07 d\n0:09 e'), [...steps], 10);
+    expect(pieces.map((p) => [p.step, p.start, p.end, p.text])).toEqual([
+      [0, 0, 2, 'a'],
+      [2, 2, 5, 'b'],
+      [1, 5, 7, 'c'],
+      [3, 7, 9, 'd'],
+    ]);
+    expect(unused).toBe(1);
+    // A numbered line keeps its step even when it comes later.
+    const later = placeScript(parseScript('0:00 a\n0:02 b\n0:05 #1 c'), [...steps], 10).pieces;
+    expect(later.map((p) => [p.step, p.text])).toEqual([
+      [1, 'a'],
+      [3, 'b'],
+      [0, 'c'],
+    ]);
+  });
+
+  it('drops lines after the end of the voice', () => {
+    const { pieces, unused } = placeScript(parseScript('0:00 a\n0:20 b'), [{ phase: 'draw' }, { phase: 'draw' }], 8);
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0].end).toBe(8);
+    expect(unused).toBe(1);
+  });
+
+  it('makes a step list to copy', () => {
+    expect(stepListText([{ phase: 'draw', colour: '#ff0000', name: 'Sun' }, { phase: 'colour', colour: '#ffd700', name: 'Blue 3' }])).toBe('1. Draw (red) - Sun\n2. Colour yellow');
+  });
+
+  it('trims quiet bits', () => {
+    const pcm = new Float32Array(1000);
+    for (let i = 400; i < 600; i++) pcm[i] = 0.5;
+    const [a, b] = trimQuiet(pcm, 100, 0, 1000);
+    expect(a).toBe(394);
+    expect(b).toBe(606);
+  });
+});

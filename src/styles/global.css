@@ -2197,3 +2197,25 @@ kbd {
   font-size: 13px;
   cursor: default;
 }
+
+/* Own voice file with a timed script */
+.voice-file {
+  border: 1px solid var(--border, #333);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin: 6px 0;
+}
+.voice-file > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.voice-file > .story-text {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0;
+}
+.voice-file .script-box {
+  font-family: ui-monospace, monospace;
+}

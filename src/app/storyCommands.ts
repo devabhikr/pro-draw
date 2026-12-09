@@ -8,6 +8,7 @@ import { picturePause } from '@/engine/animation/drawAnim';
 import { pictureAnswer } from '@/engine/theme/picture';
 import { loadSource, readAudioBlob } from '@/services/audio/audioSources';
 import { defaultVoice, speak, voiceInfo, wavBlob, type Progress } from '@/services/story/piper';
+import { parseScript, placeScript, trimQuiet } from '@/engine/story/script';
 import { growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
@@ -28,7 +29,7 @@ function filled(s: StorySettings, d: ProjectDocument): StorySettings {
   const gp = picturePause(d);
   const made = templateLines(storySteps(d), d.name, s.lang, gp ? { pictureAt: gp.at, answer: pictureAnswer(d) } : {});
   const lines: Record<Id, StoryLine> = {};
-  for (const [id, line] of Object.entries(s.lines)) if (line.own || line.audio?.from === 'mic') lines[id] = line;
+  for (const [id, line] of Object.entries(s.lines)) if (line.own || line.audio?.from === 'mic' || line.audio?.from === 'file') lines[id] = line;
   for (const [id, text] of made) if (!lines[id]) lines[id] = { ...s.lines[id], text, own: false };
   return { ...s, lines };
 }
@@ -64,7 +65,7 @@ export function setLineText(id: Id, text: string) {
   if ((cur?.text ?? '') === text) return;
   setStory('Story line', (s) => {
     const old = s.lines[id];
-    if (!text.trim() && old?.audio?.from !== 'mic') return withLine(s, id, null);
+    if (!text.trim() && old?.audio?.from !== 'mic' && old?.audio?.from !== 'file') return withLine(s, id, null);
     return withLine(s, id, { ...old, text, own: true });
   });
 }
@@ -164,4 +165,68 @@ export async function makeVoices(onProgress?: (msg: string, frac: number) => voi
   } finally {
     busy = false;
   }
+}
+
+/** Mono copy of a sound at a lower rate (keeps the project small). */
+function monoAt(buf: AudioBuffer, rate: number): Float32Array {
+  const src = new Float32Array(buf.length);
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < buf.length; i++) src[i] += d[i] / buf.numberOfChannels;
+  }
+  if (buf.sampleRate === rate) return src;
+  const k = buf.sampleRate / rate;
+  const out = new Float32Array(Math.floor(buf.length / k));
+  for (let i = 0; i < out.length; i++) {
+    // Average the samples this one stands for (a simple low-pass), then pick.
+    const a = Math.floor(i * k);
+    const b = Math.max(a + 1, Math.min(buf.length, Math.floor((i + 1) * k)));
+    let sum = 0;
+    for (let j = a; j < b; j++) sum += src[j];
+    out[i] = sum / (b - a);
+  }
+  return out;
+}
+
+const PIECE_RATE = 24000;
+
+/**
+ * Your own voice file and its timed script: cuts the voice at the script's times
+ * and puts each piece on its step (the step then waits for it). One undo step.
+ * Lines with a step number go to that step; the rest go to the draw steps in order.
+ */
+export async function applyVoiceFile(voice: { src: string }, script: string): Promise<{ placed: number; unused: number }> {
+  const lines = parseScript(script);
+  if (!lines.length) throw new Error('No times found in the script. Write each line like: 0:03 First draw a big circle');
+  const buf = await loadSource(voice.src);
+  const d = doc();
+  const steps = storySteps(d);
+  if (!steps.length) throw new Error('This picture has no steps yet.');
+  const { pieces, unused } = placeScript(lines, steps, buf.duration);
+  if (!pieces.length) throw new Error('The script times are after the end of the voice file.');
+  const pcm = monoAt(buf, PIECE_RATE);
+  const made: Record<Id, StoryLine> = {};
+  for (const p of pieces) {
+    const [a, b] = trimQuiet(pcm, PIECE_RATE, Math.round(p.start * PIECE_RATE), Math.min(pcm.length, Math.round(p.end * PIECE_RATE)));
+    if (b - a < PIECE_RATE * 0.1) continue;
+    const { src, length } = await readAudioBlob(wavBlob(pcm.slice(a, b), PIECE_RATE));
+    made[steps[p.step].id] = { text: p.text, own: true, audio: { src, length, from: 'file' } };
+  }
+  setStory('Use my voice file', (s) => {
+    // Pieces from an older voice file are replaced, and ready-made lines with no voice go
+    // (so only your voice talks). Your own lines and recordings stay.
+    const kept: Record<Id, StoryLine> = {};
+    for (const [id, l] of Object.entries(s.lines)) if (l.audio?.from !== 'file' && (l.own || l.audio)) kept[id] = l;
+    return { ...s, on: true, lines: { ...kept, ...made } };
+  });
+  return { placed: Object.keys(made).length, unused: unused + pieces.length - Object.keys(made).length };
+}
+
+/** Removes every piece that came from your voice file. */
+export function clearVoiceFile() {
+  setStory('Remove my voice file', (s) => {
+    const lines: Record<Id, StoryLine> = {};
+    for (const [id, l] of Object.entries(s.lines)) if (l.audio?.from !== 'file') lines[id] = l;
+    return { ...s, lines };
+  });
 }
