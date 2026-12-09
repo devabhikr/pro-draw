@@ -1313,7 +1313,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         parts.push(masked(fillBody(), stroke, 'ink'));
         const lines = a.startAfter ? doc.layers[a.startAfter] : undefined;
         const pa = hasDrawAnim(lines) ? lines.drawAnim : a;
-        if (pa.pencil) tool = penMarkup(pa, pointAlong(sc, fill), toolSize);
+        if (pa.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(sc, fill), t) : penMarkup(pa, pointAlong(sc, fill), toolSize);
       } else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill) + (look === 'flat' || o.fill.kind === 'none' ? '' : `<g opacity="${fill.toFixed(3)}">${lookOv(1)}</g>`), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleIn(doc, o);
