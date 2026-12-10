@@ -218,6 +218,24 @@ export interface DrawAnimation {
   /** Extra pause (s) before a new part of the picture: a shape that does not touch the one before it. */
   partPause?: number;
   overrides: Record<Id, { draw?: number; fill?: number }>;
+  /**
+   * Colour from picture: every shape is coloured with its own part of this
+   * coloured picture (shading, shine and glitter included) instead of its flat colour.
+   * The flat colour stays for the colour box and colour names.
+   */
+  picture?: ColourPicture;
+}
+
+/** A coloured picture placed on the page (document px). */
+export interface ColourPicture {
+  /** Data URL (downscaled on import). */
+  src: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Each part twinkles and shines when it is coloured. */
+  shine?: boolean;
 }
 
 /** Brush settings captured with each reveal stroke so replay is exact. */

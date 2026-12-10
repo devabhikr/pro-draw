@@ -92,6 +92,34 @@ export function resolveArt(markup: string, mode: 'blob' | 'data'): string {
   });
 }
 
+const pictureKeys = new Map<string, string>();
+
+/**
+ * Token for a whole picture (Colour from picture), so live frames carry a short
+ * blob URL instead of the big data URL, and export gets the data URL back.
+ */
+export function pictureToken(src: string): string {
+  let key = pictureKeys.get(src);
+  if (!key) {
+    key = `P|${pictureKeys.size}`;
+    pictureKeys.set(src, key);
+    let blob = src;
+    try {
+      const m = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(src);
+      if (m && typeof URL !== 'undefined' && URL.createObjectURL) {
+        const raw = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        blob = URL.createObjectURL(new Blob([bytes], { type: m[1] }));
+      }
+    } catch {
+      blob = src;
+    }
+    arts.set(key, { x: 0, y: 0, w: 0, h: 0, data: src, blob });
+  }
+  return tokenFor(key);
+}
+
 /** `<image>` markup of a shape's art. */
 export function artImage(key: string, extra = ''): string | null {
   const a = arts.get(key);

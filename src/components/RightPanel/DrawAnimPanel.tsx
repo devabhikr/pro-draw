@@ -228,6 +228,7 @@ export function DrawAnimLayerSection() {
       <label className="check">
         <input type="checkbox" checked={!!a.palette} onChange={(e) => set({ palette: e.target.checked })} /> Show colour palette (brush picks each colour)
       </label>
+      <ColourPictureBlock layerId={layer.id} a={a} />
       {a.palette && <NumberField label="Pick time" value={a.pickDuration ?? 0.7} min={0.1} max={5} step={0.1} precision={1} suffix="s" onChange={(v) => set({ pickDuration: v })} title="Time for the brush to go to the palette and back" />}
       {!a.colourOnly && !linesShown && (
         <label className="check">
@@ -257,6 +258,49 @@ export function DrawAnimLayerSection() {
         </button>
       </div>
     </Section>
+  );
+}
+
+/**
+ * Colour from picture: each shape is coloured with its own part of a coloured
+ * picture (shading, shine and glitter too), revealed by the brush.
+ */
+function ColourPictureBlock({ layerId, a }: { layerId: Id; a: DrawAnimation }) {
+  const p = a.picture;
+  return (
+    <div className="colour-picture" data-testid="colour-picture">
+      <span className="muted small">Colour from picture {p ? '(on)' : ''}</span>
+      <p className="note">The brush uncovers a coloured picture part by part, with all its shading, shine and glitter.</p>
+      <div className="row">
+        <button type="button" className="btn small" data-testid="colour-picture-traced" onClick={() => cmd.colourFromTracedPicture(layerId)} title="Use the picture these shapes were traced from">
+          Use traced picture
+        </button>
+        <label className="btn small" title="A coloured version of the same drawing (for example made by AI)">
+          Pick coloured picture…
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            data-testid="colour-picture-file"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void cmd.colourFromPictureFile(layerId, f);
+            }}
+          />
+        </label>
+      </div>
+      {p && (
+        <>
+          <label className="check">
+            <input type="checkbox" data-testid="colour-picture-shine" checked={!!p.shine} onChange={(e) => cmd.setDrawAnim(layerId, { picture: { ...p, shine: e.target.checked } })} /> Each part twinkles and shines when done
+          </label>
+          <button type="button" className="btn small" data-testid="colour-picture-off" onClick={() => cmd.removeColourPicture(layerId)}>
+            Back to flat colours
+          </button>
+        </>
+      )}
+    </div>
   );
 }
 

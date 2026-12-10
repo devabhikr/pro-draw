@@ -47,6 +47,7 @@ import { buildShape } from '@/engine/paths/primitives';
 import { themeOf } from '@/engine/theme/theme';
 import { finishEnd } from '@/engine/theme/fun';
 import { importImageFile } from '@/services/importService';
+import { pictureFromFile, tracedPicture } from '@/services/colourPicture';
 import { editPicture } from '@/engine/tools/PictureTool';
 
 const doc = () => documentStore.getState().doc;
@@ -760,6 +761,37 @@ export function setDrawAnim(layerId: Id, patch: Partial<DrawAnimation>) {
     if (patch.orderPreset && patch.orderPreset !== 'custom') next.order = orderByPreset(x, l.objectIds, patch.orderPreset);
     return growTimeline(updateLayer(x, layerId, { drawAnim: next }));
   });
+}
+
+/** Colour from picture: the shapes of this layer show their part of the traced picture. */
+export function colourFromTracedPicture(layerId: Id) {
+  const doc = documentStore.getState().doc;
+  const p = tracedPicture(doc);
+  if (!p) {
+    toast('No picture found to colour from. Import the coloured picture first, or pick a file.', 'error');
+    return;
+  }
+  const l = doc.layers[layerId];
+  setDrawAnim(layerId, { picture: { ...p, shine: hasDrawAnim(l) ? l.drawAnim.picture?.shine : undefined } });
+  toast('Colours now come from the picture', 'success');
+}
+
+/** Colour from picture: a coloured picture file (like a coloured version of the line picture). */
+export async function colourFromPictureFile(layerId: Id, file: Blob) {
+  const doc = documentStore.getState().doc;
+  try {
+    const p = await pictureFromFile(doc, layerId, file);
+    const l = documentStore.getState().doc.layers[layerId];
+    setDrawAnim(layerId, { picture: { ...p, shine: hasDrawAnim(l) ? l.drawAnim.picture?.shine : undefined } });
+    toast('Colours now come from the picture', 'success');
+  } catch (e) {
+    toast((e as Error).message, 'error');
+  }
+}
+
+/** Back to flat colours. */
+export function removeColourPicture(layerId: Id) {
+  setDrawAnim(layerId, { picture: undefined });
 }
 
 /** Moves a shape earlier (-1) or later (+1) in the drawing order. */

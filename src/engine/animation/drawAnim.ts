@@ -27,6 +27,7 @@ import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
 import { outlinesFromStart } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
+import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
 import { ownHandMarkup, ownHandOf } from '../theme/ownHand';
 import { colourLookOf, crayonDefs, lookOverlay } from '../theme/colourLook';
 import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -1225,6 +1226,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   const glitter = glitterOn(doc);
   let glitterPops = '';
   const dashedOn = !!themeOf(doc).dashed;
+  // Colour from picture: shapes show their part of a coloured picture.
+  const pic = colourPictureOf(layer);
+  let picUsed = false;
   for (const id of layer.objectIds) {
     const o = doc.objects[id];
     const item = byId.get(id);
@@ -1268,15 +1272,19 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const fillOnly: PathObject = { ...o, stroke: { ...o.stroke, paint: { kind: 'none' } } };
       // Real brush: the painted colour picture of this shape, when it is ready.
       const ck = item.ink ? null : colourKey(doc, o);
+      const usePic = !!pic && !ck && !item.ink && o.fill.kind !== 'none';
+      if (usePic) picUsed = true;
       const fillBody = (opacity = o.opacity, extra = '') =>
-        (ck && artImage(ck, `${opacity < 1 ? ` opacity="${opacity.toFixed(3)}"` : ''}${extra ? ` ${extra}` : ''}`)) || objectMarkup(opacity === o.opacity ? fillOnly : { ...fillOnly, opacity }, extra || undefined);
+        (ck && artImage(ck, `${opacity < 1 ? ` opacity="${opacity.toFixed(3)}"` : ''}${extra ? ` ${extra}` : ''}`)) ||
+        (usePic && pictureFill(layer.id, o, `${opacity < 1 ? `opacity="${opacity.toFixed(3)}"` : ''}${extra ? ` ${extra}` : ''}`.trim())) ||
+        objectMarkup(opacity === o.opacity ? fillOnly : { ...fillOnly, opacity }, extra || undefined);
       const occluders = occludersOf(o, t);
       const cut = occluders.map((u) => `<path d="${toSvgPathData(u.geometry)}" transform="${toSvgMatrix(fromTransform(u.transform))}" fill="#000" fill-rule="${u.fillRule}"/>`).join('');
       const fb = worldBounds(o);
       const maskRect = `<rect x="${(fb.minX - 10).toFixed(1)}" y="${(fb.minY - 10).toFixed(1)}" width="${(fb.maxX - fb.minX + 20).toFixed(1)}" height="${(fb.maxY - fb.minY + 20).toFixed(1)}" fill="#fff"/>`;
       // Colour look: real crayon or marker over the flat colour (not over Real brush pictures).
       const lookOv = (f: number) => {
-        if (look === 'flat' || ck || o.fill.kind === 'none') return '';
+        if (look === 'flat' || ck || usePic || o.fill.kind === 'none') return '';
         const sc = a.fillStyle === 'brush' ? scribbleIn(doc, o) : null;
         return lookOverlay(look, o, fillColor(o), sc ? paintedPath(sc, f) : null, sc ? sc.width : Math.min(doc.canvas.width, doc.canvas.height) * 0.03);
       };
@@ -1299,9 +1307,10 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const k = 1 - lit / NEON_FLASH;
           parts.push(masked(objectMarkup({ ...fillOnly, fill: { kind: 'solid', color: '#ffffff' }, opacity: o.opacity * 0.7 * k * k }), '', 'lit'));
         }
-        // Glitter shapes twinkle, shine once and pop stars.
-        if (glitter && isGlitter(o)) {
-          const fx = glitterFx(o, item.fillEnd, t);
+        // Glitter shapes (and shiny picture parts) twinkle, shine once and pop stars.
+        const shineAt = glitter && isGlitter(o) ? item.fillEnd : usePic && pic?.shine ? item.fillEnd : null;
+        if (shineAt !== null) {
+          const fx = glitterFx(o, shineAt, t);
           if (fx.inside) parts.push(masked(fx.inside, '', 'glcut'));
           glitterPops += fx.outside;
         }
@@ -1614,7 +1623,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     }
   }
   const lookDefs = look === 'crayon' && parts.some((x) => x.includes('data-look="crayon"')) ? crayonDefs(Math.min(doc.canvas.width, doc.canvas.height)) : '';
-  return { body: lookDefs + parts.join('') + glitterPops, tool: paletteMarkup + badges + shapeFx + tool };
+  return { body: lookDefs + (picUsed && pic ? pictureDefs(layer.id, pic) : '') + parts.join('') + glitterPops, tool: paletteMarkup + badges + shapeFx + tool };
 }
 
 /** A wrong colour to try in the guessing game: another well of the colour box (always the same for a step). */
