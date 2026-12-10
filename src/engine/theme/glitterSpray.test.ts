@@ -35,10 +35,12 @@ describe('glitter spray', () => {
     expect(p.items[0].at).toBeGreaterThan(base);
     expect(p.items[1].at).toBeGreaterThan(p.items[0].at);
     expect(drawAnimTotal(d)).toBeCloseTo(p.end);
-    // Blobs show while spraying, go past the lines (thick stroke), and are gone after the snap.
+    // Glitter bits fly while spraying (the can shows), and are gone after the snap.
     const mid = sprayMarkup(d, p.items[1].at + 0.3);
-    expect(mid.match(/data-spray=/g)).toHaveLength(2);
-    expect(mid).toMatch(/stroke-width="[1-9]/);
+    expect((mid.match(/<circle/g) ?? []).length).toBeGreaterThan(80);
+    expect(mid).toContain('rotate(');
+    const done = sprayMarkup(d, p.snapAt - 0.01);
+    expect((done.match(/<circle/g) ?? []).length).toBeGreaterThan((mid.match(/<circle/g) ?? []).length);
     expect(sprayMarkup(d, p.snapAt + SPRAY_SNAP + 0.01)).toBe('');
     expect(sprayMarkup(d, base)).toBe('');
     // After the snap the parts are glitter, under everything else.

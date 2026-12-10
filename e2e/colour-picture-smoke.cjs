@@ -10,6 +10,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const BASE = process.env.BASE_URL || 'http://localhost:4173';
+// NUMBER=1: a number outline filled with a photo of balls (no spray).
+const NUMBER = !!process.env.NUMBER;
+const LINES = NUMBER ? 'number-one.svg' : 'turtle-flat.svg';
+const COLOURED = NUMBER ? 'ball-pile.svg' : 'turtle-shiny.svg';
+const OUT = NUMBER ? 'colour-picture-number' : 'colour-picture';
 
 const png = (page, file) =>
   page.evaluate(async (svg) => {
@@ -34,7 +39,7 @@ const png = (page, file) =>
   await page.waitForTimeout(400);
 
   // Trace the flat turtle.
-  await page.setInputFiles('[data-testid=import-image]', { name: 'turtle.png', mimeType: 'image/png', buffer: Buffer.from(await png(page, 'turtle-flat.svg'), 'base64') });
+  await page.setInputFiles('[data-testid=import-image]', { name: 'turtle.png', mimeType: 'image/png', buffer: Buffer.from(await png(page, LINES), 'base64') });
   await page.waitForTimeout(800);
   await page.click('text=Trace image…');
   await page.waitForFunction(() => /Create [1-9]/.test(document.querySelector('.modal footer .btn.primary')?.textContent || ''), null, { timeout: 30000 });
@@ -51,18 +56,18 @@ const png = (page, file) =>
     return l.id;
   });
   await page.waitForSelector('[data-testid=colour-picture]');
-  await page.setInputFiles('[data-testid=colour-picture-file]', { name: 'turtle-shiny.png', mimeType: 'image/png', buffer: Buffer.from(await png(page, 'turtle-shiny.svg'), 'base64') });
+  await page.setInputFiles('[data-testid=colour-picture-file]', { name: 'turtle-shiny.png', mimeType: 'image/png', buffer: Buffer.from(await png(page, COLOURED), 'base64') });
   await page.waitForSelector('[data-testid=colour-picture-shine]');
-  await page.check('[data-testid=colour-picture-shine]');
+  if (!NUMBER) await page.check('[data-testid=colour-picture-shine]');
   const pic = await page.evaluate((id) => {
     const p = window.prodraw.documentStore.getState().doc.layers[id].drawAnim.picture;
     return { x: p.x, y: p.y, w: p.w, h: p.h, shine: p.shine, size: p.src.length };
   }, colours);
   console.log('picture placed at', Math.round(pic.x), Math.round(pic.y), Math.round(pic.w), 'x', Math.round(pic.h), 'shine', pic.shine);
-  assert.ok(pic.w > 100 && pic.h > 100 && pic.shine);
+  assert.ok(pic.w > 100 && pic.h > 100 && (NUMBER || pic.shine));
 
   // Glitter spray at the end (Theme → Fun).
-  await page.evaluate(() => {
+  if (!NUMBER) await page.evaluate(() => {
     const { documentStore } = window.prodraw;
     documentStore.getState().apply('spray', (d) => ({ ...d, theme: { ...d.theme, glitterSpray: true } }));
   });
@@ -104,7 +109,7 @@ const png = (page, file) =>
       const c = await renderComposite(documentStore.getState().doc, { time: t, transparent: false, noCache: true });
       return c.toDataURL('image/png').split(',')[1];
     }, t);
-    fs.writeFileSync(path.join(__dirname, `colour-picture-${name}.png`), Buffer.from(b64, 'base64'));
+    fs.writeFileSync(path.join(__dirname, `${OUT}-${name}.png`), Buffer.from(b64, 'base64'));
   };
 
   await setT(info.firstFill + 0.4);
@@ -115,20 +120,23 @@ const png = (page, file) =>
   await frame('3-coloured', info.colourEnd + 0.2);
 
   // The spray: blobs past the lines, then snapped inside.
+  if (!NUMBER) {
   await setT(info.colourEnd + 2);
   h = await scene();
   assert.ok(h.includes('glitter-spray'), 'glitter blobs show');
   await frame('4-spray', info.colourEnd + 2);
+  await frame('4b-spray', info.colourEnd + 4.5);
   const after = await page.evaluate(() => {
     const { documentStore } = window.prodraw;
     const d = documentStore.getState().doc;
     return d.timeline.duration;
   });
-  await frame('5-sparkle', info.colourEnd + 6);
-  await setT(info.colourEnd + 6);
+  await frame('5-sparkle', info.colourEnd + 10);
+  await setT(info.colourEnd + 10);
   h = await scene();
   assert.ok(!h.includes('glitter-spray') && h.includes('-spray'), 'glitter snapped inside the parts');
   console.log('timeline', after.toFixed(1));
+  }
 
   if (process.env.DEMO) {
     const mp4Ok = await page.evaluate(async () => typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, avc: { format: 'avc' } })).supported);
@@ -138,7 +146,7 @@ const png = (page, file) =>
     await page.selectOption('label:has-text("Resolution") select', '720');
     await page.selectOption('label:has-text("File type") select', type);
     const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.click('[data-testid=export-video]')]);
-    const out = path.join(__dirname, `colour-picture-demo.${type}`);
+    const out = path.join(__dirname, `${OUT}-demo.${type}`);
     fs.copyFileSync(await dl.path(), out);
     console.log('video', out);
   }
