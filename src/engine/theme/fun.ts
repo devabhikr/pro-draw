@@ -13,6 +13,7 @@ import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeK
 import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
 import { nameTraceMarkup } from './nameTrace';
+import { sprayMarkup, sprayPlan, SPRAY_SNAP } from './glitterSpray';
 import { learnLang, learnOn, recapLen, recapMarkup, recapPer } from './learn';
 import { colourVoice, sayNamesOn } from './colourVoice';
 import { colorOfPaint } from '@/stores/toolStore';
@@ -349,7 +350,7 @@ export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const gp = picturePause(doc);
-  return rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
+  return sprayMarkup(doc, t) + rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
 }
 
 function shapeCard(doc: ProjectDocument, t: number): string {
@@ -490,8 +491,11 @@ export const glitterOn = (doc: Pick<ProjectDocument, 'theme'>) => doc.theme?.gli
 
 /** Times glitter shapes finish colouring (for the sparkle sound). */
 export function glitterTimes(doc: ProjectDocument): number[] {
-  if (!glitterOn(doc)) return [];
   const out: number[] = [];
+  // Glitter spray: a sparkle as the glitter snaps inside.
+  const sp = sprayPlan(doc);
+  if (sp) out.push(sp.snapAt + SPRAY_SNAP * 0.5);
+  if (!glitterOn(doc)) return out.sort((a, b) => a - b);
   for (const id of doc.layerOrder) {
     const l = doc.layers[id];
     if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;

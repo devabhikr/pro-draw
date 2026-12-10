@@ -218,6 +218,24 @@ export interface DrawAnimation {
   /** Extra pause (s) before a new part of the picture: a shape that does not touch the one before it. */
   partPause?: number;
   overrides: Record<Id, { draw?: number; fill?: number }>;
+  /**
+   * Colour from picture: every shape is coloured with its own part of this
+   * coloured picture (shading, shine and glitter included) instead of its flat colour.
+   * The flat colour stays for the colour box and colour names.
+   */
+  picture?: ColourPicture;
+}
+
+/** A coloured picture placed on the page (document px). */
+export interface ColourPicture {
+  /** Data URL (downscaled on import). */
+  src: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Each part twinkles and shines when it is coloured. */
+  shine?: boolean;
 }
 
 /** Brush settings captured with each reveal stroke so replay is exact. */
@@ -363,6 +381,8 @@ export interface VideoTheme {
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */
   bounceFx?: boolean;
+  /** At the end: glitter sprays over each part (past the lines), then snaps inside and the whole picture sparkles. */
+  glitterSpray?: boolean;
   /** How the colour looks: flat (default), real crayon or real marker. */
   colourLook?: 'flat' | 'crayon' | 'marker';
   /** Neon: glowing lines and colours on a dark night board. */

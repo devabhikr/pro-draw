@@ -360,6 +360,9 @@ export function ThemeDialog() {
         <label className="check" data-testid="fun-glitter">
           <input type="checkbox" checked={theme.glitterFx !== false} onChange={(e) => cmd.setTheme({ glitterFx: e.target.checked })} /> Glitter shapes twinkle, shine and pop stars (pick the Glitter finish when you colour)
         </label>
+        <label className="check" data-testid="fun-spray">
+          <input type="checkbox" checked={!!theme.glitterSpray} onChange={(e) => cmd.setTheme({ glitterSpray: e.target.checked })} /> At the end: glitter sprays over each part, then snaps inside and the picture sparkles
+        </label>
         <label className="check" data-testid="fun-bounce">
           <input type="checkbox" checked={!!theme.bounceFx} onChange={(e) => cmd.setTheme({ bounceFx: e.target.checked })} /> Each part bounces when it is coloured
         </label>
