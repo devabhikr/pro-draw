@@ -211,3 +211,32 @@ describe('smartOrder', () => {
     expect(smartOrder(items)).toEqual(['head', 'eyeL', 'pupilL', 'eyeR', 'mouth', 'body', 'paw']);
   });
 });
+
+describe('shiny black eyes', () => {
+  /** A thin black outline circle with a solid black eye inside it; the eye has a small white shine. */
+  function eye(): TraceImage {
+    const W = 200;
+    const H = 200;
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const d = Math.hypot(x - 100, y - 100);
+        let c = [255, 255, 255];
+        if (d >= 80 && d < 85) c = [10, 10, 10];
+        if (Math.hypot(x - 100, y - 110) < 22) c = [10, 10, 10];
+        if (Math.hypot(x - 108, y - 102) < 6) c = [255, 255, 255];
+        data.set([...c, 255], (y * W + x) * 4);
+      }
+    return { data, width: W, height: H };
+  }
+
+  it('keeps the eye as a solid black shape with its white shine on top, not a ring of line', () => {
+    const r = traceCartoon(eye(), DEFAULT_TRACE);
+    expect(r.lines).toHaveLength(1); // only the big outline circle
+    const dark = r.fills.filter((f) => parseInt(f.color.slice(1, 3), 16) < 60);
+    expect(dark).toHaveLength(1);
+    const shine = r.fills.find((f) => parseInt(f.color.slice(1, 3), 16) > 200 && f.outer.every((a) => Math.hypot(a.x - 108, a.y - 102) < 10));
+    expect(shine).toBeTruthy();
+    expect(r.fills.indexOf(shine!)).toBeGreaterThan(r.fills.indexOf(dark[0]));
+  });
+});

@@ -676,6 +676,15 @@ export function joinDoubleLines(ink: Uint8Array, W: number, H: number, gap: numb
   }
 }
 
+/** Most common half width on the skeleton (sorted): the real lines, even when big dark areas add long, wide skeleton runs. */
+function lineHalf(sorted: number[]): number {
+  const bins = new Map<number, number>();
+  for (const v of sorted) { const b = Math.round(v); bins.set(b, (bins.get(b) ?? 0) + 1); }
+  let best = 1, n = -1;
+  for (const [b, c] of bins) if (b >= 1 && c > n) [best, n] = [b, c];
+  return best;
+}
+
 /**
  * Ink → centre-line strokes. Solid areas far thicker than a line (pupils, a
  * black nose) are returned as a mask instead, to become filled shapes.
@@ -697,7 +706,39 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
   const onSkel: number[] = [];
   for (let p = 0; p < N; p++) if (skel[p]) onSkel.push(dist[p]);
   onSkel.sort((a, b) => a - b);
-  const half = Math.max(1, onSkel.length ? onSkel[Math.floor(onSkel.length / 2)] : 1);
+  // Usually the median. But when big dark areas (a dark blue body, black
+  // ears) make the median far wider than the most common line, the lines are
+  // the most common width: otherwise every small part (an eye shine, a beak)
+  // counts as "too small" and is lost, and a black eye becomes a ring of line.
+  const median = onSkel.length ? onSkel[Math.floor(onSkel.length / 2)] : 1;
+  const common = onSkel.length ? lineHalf(onSkel) : 1;
+  const half = Math.max(1, median > 2 * common && median - common > 3 ? common : median);
+  // Shines: small light spots fully inside ink (the white dots in a black eye).
+  // For finding solid areas they count as ink, so a shiny black eye is one
+  // solid shape (with the shine on top), not a ring of line around the dot.
+  const shine = new Uint8Array(N);
+  {
+    const cc = components(ink, W, H, false, (v) => v === 0);
+    const edge = new Uint8Array(cc.sizes.length);
+    for (let x = 0; x < W; x++) edge[cc.label[x]] = edge[cc.label[(H - 1) * W + x]] = 1;
+    for (let y = 0; y < H; y++) edge[cc.label[y * W]] = edge[cc.label[y * W + W - 1]] = 1;
+    const most = Math.PI * (3 * half) ** 2;
+    // A shine is light (near white), not a coloured part such as an orange beak.
+    const dim = new Uint8Array(cc.sizes.length);
+    for (let p = 0; p < N; p++) {
+      const c = cc.label[p];
+      if (c < 0 || dim[c]) continue;
+      const [r, g, b] = rgb(img.data, p);
+      if (Math.min(r, g, b) < 170 && Math.max(r, g, b) - Math.min(r, g, b) > 40) dim[c] = 1;
+    }
+    for (let p = 0; p < N; p++) {
+      const c = cc.label[p];
+      if (c >= 0 && !edge[c] && !dim[c] && cc.sizes[c] <= most) shine[p] = 1;
+    }
+  }
+  const solid = new Uint8Array(N);
+  for (let p = 0; p < N; p++) solid[p] = ink[p] | shine[p];
+  const sdist = distanceInside(solid, W, H);
   // 3. Solid dark areas: much thicker than a line.
   const thick = Math.max(2.4 * half, half + 3);
   const blob = new Uint8Array(N);
@@ -705,9 +746,9 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
     const q: number[] = [];
     const reachLeft = new Float32Array(N).fill(-1);
     for (let p = 0; p < N; p++)
-      if (dist[p] > thick) {
+      if (sdist[p] > thick) {
         blob[p] = 1;
-        reachLeft[p] = dist[p] + 0.5;
+        reachLeft[p] = sdist[p] + 0.5;
         q.push(p);
       }
     // Grow each thick core back out by its own radius, staying on ink.
@@ -721,7 +762,7 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
         if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
         const r = yy * W + xx;
         const left = reachLeft[p] - 1;
-        if (!ink[r] || left <= 0 || reachLeft[r] >= left) continue;
+        if (!solid[r] || left <= 0 || reachLeft[r] >= left) continue;
         reachLeft[r] = left;
         blob[r] = 1;
         q.push(r);
@@ -731,7 +772,7 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
     // A solid area is round-ish (a pupil). A long thick part is just a bolder line
     // (a thick roof edge): it stays a line, so the line is not cut there.
     const deepest = new Float32Array(cc.sizes.length);
-    for (let p = 0; p < N; p++) if (blob[p] && dist[p] > deepest[cc.label[p]]) deepest[cc.label[p]] = dist[p];
+    for (let p = 0; p < N; p++) if (blob[p] && sdist[p] > deepest[cc.label[p]]) deepest[cc.label[p]] = sdist[p];
     // Width of the line(s) leaving each solid area: when that is nearly as thick
     // as the area itself, the "area" is only the corner or bend of a bold line.
     const leaving = Array.from({ length: cc.sizes.length }, () => [] as number[]);
@@ -755,6 +796,34 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
     };
     const isBlob = (c: number) => cc.sizes[c] >= Math.max(noise, half * half * 12) && cc.sizes[c] <= 16 * deepest[c] * deepest[c] && !boldLine(c);
     for (let p = 0; p < N; p++) if (blob[p] && !isBlob(cc.label[p])) blob[p] = 0;
+    // Shines stay their own colour, on top of the solid shape; other shines are not special.
+    // A shine is a small dot in a big dark shape. A light area that is a big
+    // part of the "solid" shape is just a gap between lines (lines stay lines).
+    const shineIn = new Float32Array(cc.sizes.length);
+    for (let p = 0; p < N; p++) if (blob[p] && shine[p]) shineIn[cc.label[p]]++;
+    for (let p = 0; p < N; p++) if (blob[p] && shineIn[cc.label[p]] > 0.25 * cc.sizes[cc.label[p]]) blob[p] = 0;
+    for (let p = 0; p < N; p++) if (shine[p] && !blob[p]) shine[p] = 0;
+    // The thin ink around a shine belongs to the solid shape too (no line remnant there).
+    const near = new Float32Array(N).fill(-1);
+    const q2: number[] = [];
+    for (let p = 0; p < N; p++) if (shine[p]) { near[p] = thick; q2.push(p); }
+    for (let i = 0; i < q2.length; i++) {
+      const p = q2[i];
+      const x = p % W;
+      const y = (p - x) / W;
+      for (let k = 0; k < 8; k += 2) {
+        const xx = x + NX[k];
+        const yy = y + NY[k];
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const r = yy * W + xx;
+        const left = near[p] - 1;
+        if (!ink[r] || left <= 0 || near[r] >= left) continue;
+        near[r] = left;
+        blob[r] = 1;
+        q2.push(r);
+      }
+    }
+    for (let p = 0; p < N; p++) if (shine[p]) blob[p] = 0;
   }
   for (let p = 0; p < N; p++) if (blob[p]) skel[p] = 0;
   // Re-skeletonize lines that touched a blob so their ends are clean.
@@ -837,7 +906,7 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
       if (anchors.length >= 2) lines.push({ anchors, closed: false, width: Math.max(1, 2 * r) * place.scale, color: toHex(inkColor) });
     }
   }
-  return { lines, blob, half, inkColor };
+  return { lines, blob, half, inkColor, shine };
 }
 
 /**
@@ -894,7 +963,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   const noise = Math.max(4, o.noise);
   // 1–4. Ink → centre lines (and solid dark areas).
   const ink = cartoonInk(img, Math.max(20, Math.min(230, o.threshold)));
-  const { lines, blob, half } = centreLines(img, ink, o, place, onProgress);
+  const { lines, blob, half, shine } = centreLines(img, ink, o, place, onProgress);
   const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   onProgress?.(0.55);
 
@@ -983,7 +1052,12 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
       const c = cc.label[p];
       if (c >= 0 && offs.every((d) => cc.label[p + d] === c)) core[c]++;
     }
-  const keep = (c: number) => cc.sizes[c] >= minArea && core[c] >= Math.max(4, minArea / 6);
+  // A shine in a solid black eye is small, but it is a real part of the picture.
+  const shiny = new Array<number>(cc.sizes.length).fill(0);
+  for (let p = 0; p < N; p++) if (shine[p] && cc.label[p] >= 0) shiny[cc.label[p]]++;
+  // (Only light areas: the in-between colours on the shine's soft edge are not kept.)
+  const isShine = (c: number) => shiny[c] >= cc.sizes[c] * 0.5 && cc.sizes[c] >= noise && Math.min(...centers[cc.values[c]]) > 170;
+  const keep = (c: number) => (cc.sizes[c] >= minArea && core[c] >= Math.max(4, minArea / 6)) || isShine(c);
   const region = new Int32Array(N).fill(-1);
   const queue = new Int32Array(N);
   let qh = 0;
@@ -1035,7 +1109,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
     const local: Placement = { scale: place.scale, offset: { x: place.offset.x + x0 * place.scale, y: place.offset.y + y0 * place.scale } };
     for (const loop of contours(m, bw, bh)) {
       const area = signedArea(loop);
-      if (area < minArea) continue; // holes (negative) are filled: inner shapes stack on top.
+      if (area < (isShine(r) ? noise : minArea)) continue; // holes (negative) are filled: inner shapes stack on top.
       const outer = fitLoop(smoothClosed(loop, iterations), o, local);
       if (outer.length < 2) continue;
       found.push({ shape: { outer, holes: [], color: toHex(centers[cc.values[r]]), level: 0 }, area });
