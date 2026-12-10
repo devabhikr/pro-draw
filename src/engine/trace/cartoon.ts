@@ -1082,7 +1082,20 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
       queue[qt++] = q;
     }
   }
-  mergeSameColour(region, cc.values, W, H, ink, isBg, Math.max(4, Math.round(half * 3)), o.noMergeAt);
+  // A colouring page (black lines on white, almost no other colour): every
+  // white area is its own part (cap, band, body, heart), so it can be coloured
+  // or revealed on its own. Merging them made the whole page one white shape.
+  let inside = 0;
+  let coloured = 0;
+  for (let p = 0; p < N; p++) {
+    const r = region[p];
+    if (r < 0 || isBg(r) || ink[p]) continue;
+    inside++;
+    if (cc.values[r] !== bgClass) coloured++;
+  }
+  const colouringPage = inside > 0 && coloured < inside * 0.03;
+  const keepApart = colouringPage ? (r: number) => isBg(r) || cc.values[r] === bgClass : isBg;
+  mergeSameColour(region, cc.values, W, H, ink, keepApart, Math.max(4, Math.round(half * 3)), o.noMergeAt);
   onProgress?.(0.7);
   // Bounding boxes, so every region is traced on a small crop.
   const box = new Map<number, number[]>();

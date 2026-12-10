@@ -72,6 +72,17 @@ describe('traceCartoon: one shape per part', () => {
     expect(r.lines.length).toBeGreaterThan(5);
   });
 
+  it('keeps every white part of a black-and-white colouring page as its own shape', () => {
+    // A white lipstick-like outline: cap, band and body, split by black lines.
+    const img = paint(200, 260, (x, y) => {
+      const inBox = x >= 50 && x < 150 && y >= 20 && y < 240;
+      const edge = inBox && (x < 54 || x >= 146 || y < 24 || y >= 236 || (y >= 90 && y < 94) || (y >= 130 && y < 134));
+      return edge ? [20, 20, 20] : [255, 255, 255];
+    });
+    const r = traceCartoon(img, { ...DEFAULT_TRACE });
+    expect(r.fills).toHaveLength(3);
+  });
+
   it('keeps a faint thin line (lighter than the line darkness) instead of skipping it', () => {
     // Black ring, and a grey 2 px line across it that is never darker than 140.
     const img = paint(160, 160, (x, y) => {

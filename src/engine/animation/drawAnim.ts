@@ -243,14 +243,16 @@ export function fillMatchesBackground(o: PathObject, background: string | undefi
 
 /**
  * Seconds to colour in a shape. Shapes coloured like the background (white on
- * white) take 0: they just appear, unless `colourBackgroundShapes` is on or the
+ * white) take 0: they just appear, unless `colourBackgroundShapes` is on, the
+ * layer colours from a picture, or the
  * shape has its own colour time.
  */
 export function fillDuration(o: PathObject, a: DrawAnimation, background?: string, doc?: ProjectDocument): number {
   if (o.fill.kind === 'none') return 0;
   const ov = a.overrides[o.id]?.fill;
   if (ov !== undefined) return Math.max(0, ov);
-  if (!a.colourBackgroundShapes && fillMatchesBackground(o, background)) return 0;
+  // With a colour picture, a white shape still uncovers its coloured part.
+  if (!a.colourBackgroundShapes && !a.picture?.src && fillMatchesBackground(o, background)) return 0;
   // Brush at a steady speed: big shapes take longer, like painting by hand.
   if (a.fillSpeed && a.fillStyle === 'brush') return Math.min(20, Math.max(0.6, (doc ? scribbleIn(doc, o) : scribbleFor(o, [], a.brushSize ?? 1)).length / Math.max(20, a.fillSpeed)));
   return Math.max(0, a.fillDuration);

@@ -75,6 +75,9 @@ describe('draw & colour animation', () => {
     // Toggle off: animate it anyway.
     const l = { ...layer, drawAnim: { ...layer.drawAnim!, colourBackgroundShapes: true } };
     expect(drawSchedule(doc, l as never).total).toBeCloseTo(4, 1);
+    // Colour from picture: the white square uncovers its part of the picture.
+    const pic = { ...layer, drawAnim: { ...layer.drawAnim!, picture: { src: 'data:image/png;base64,AA', x: 0, y: 0, w: 10, h: 10 } } };
+    expect(drawSchedule(doc, pic as never).total).toBeCloseTo(4, 1);
   });
 
   it('supports shape-by-shape sequencing and per-shape overrides', () => {
