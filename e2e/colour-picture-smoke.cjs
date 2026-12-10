@@ -1,8 +1,7 @@
 /**
- * Colour from picture + glitter spray: trace a flat turtle, then pick a shiny
- * coloured version of it ("Pick coloured picture…"). The brush uncovers the shiny
- * picture part by part. Then the glitter spray goes over each part, past the lines,
- * and snaps back inside. Saves frames as e2e/colour-picture-*.png; with DEMO=1 it
+ * Colour from picture: trace a flat turtle, then pick a shiny coloured version
+ * of it ("Pick coloured picture…"). The brush uncovers the shiny picture part
+ * by part, and each part twinkles when done. Saves frames as e2e/colour-picture-*.png; with DEMO=1 it
  * also exports a short video e2e/colour-picture-demo.mp4 (or .webm).
  */
 const { chromium } = require('playwright');
@@ -10,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const BASE = process.env.BASE_URL || 'http://localhost:4173';
-// NUMBER=1: a number outline filled with a photo of balls (no spray).
+// NUMBER=1: a number outline filled with a photo of balls.
 const NUMBER = !!process.env.NUMBER;
 const LINES = NUMBER ? 'number-one.svg' : 'turtle-flat.svg';
 const COLOURED = NUMBER ? 'ball-pile.svg' : 'turtle-shiny.svg';
@@ -66,12 +65,6 @@ const png = (page, file) =>
   console.log('picture placed at', Math.round(pic.x), Math.round(pic.y), Math.round(pic.w), 'x', Math.round(pic.h), 'shine', pic.shine);
   assert.ok(pic.w > 100 && pic.h > 100 && (NUMBER || pic.shine));
 
-  // Glitter spray at the end (Theme → Fun).
-  if (!NUMBER) await page.evaluate(() => {
-    const { documentStore } = window.prodraw;
-    documentStore.getState().apply('spray', (d) => ({ ...d, theme: { ...d.theme, glitterSpray: true } }));
-  });
-
   if (process.env.DEMO) {
     await page.evaluate(() => {
       const { documentStore } = window.prodraw;
@@ -118,25 +111,6 @@ const png = (page, file) =>
   await frame('1-colouring', info.firstFill + 0.4);
   await frame('2-half', (info.firstFill + info.colourEnd) / 2);
   await frame('3-coloured', info.colourEnd + 0.2);
-
-  // The spray: blobs past the lines, then snapped inside.
-  if (!NUMBER) {
-  await setT(info.colourEnd + 2);
-  h = await scene();
-  assert.ok(h.includes('glitter-spray'), 'glitter blobs show');
-  await frame('4-spray', info.colourEnd + 2);
-  await frame('4b-spray', info.colourEnd + 4.5);
-  const after = await page.evaluate(() => {
-    const { documentStore } = window.prodraw;
-    const d = documentStore.getState().doc;
-    return d.timeline.duration;
-  });
-  await frame('5-sparkle', info.colourEnd + 10);
-  await setT(info.colourEnd + 10);
-  h = await scene();
-  assert.ok(!h.includes('glitter-spray') && h.includes('-spray'), 'glitter snapped inside the parts');
-  console.log('timeline', after.toFixed(1));
-  }
 
   if (process.env.DEMO) {
     const mp4Ok = await page.evaluate(async () => typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, avc: { format: 'avc' } })).supported);

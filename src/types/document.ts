@@ -381,8 +381,6 @@ export interface VideoTheme {
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */
   bounceFx?: boolean;
-  /** At the end: glitter sprays over each part (past the lines), then snaps inside and the whole picture sparkles. */
-  glitterSpray?: boolean;
   /** How the colour looks: flat (default), real crayon or real marker. */
   colourLook?: 'flat' | 'crayon' | 'marker';
   /** Neon: glowing lines and colours on a dark night board. */

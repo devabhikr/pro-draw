@@ -28,7 +28,6 @@ import { outlinesFromStart } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
-import { sprayDoneAt, sprayFinal, sprayLength } from '../theme/glitterSpray';
 import { ownHandMarkup, ownHandOf } from '../theme/ownHand';
 import { colourLookOf, crayonDefs, lookOverlay } from '../theme/colourLook';
 import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -616,14 +615,8 @@ export function picturePause(doc: ProjectDocument): { drawFrom: number; at: numb
   return { drawFrom: drawn.length ? Math.min(...drawn.map((i) => i.drawStart)) : s.pause, at: s.pause };
 }
 
-/** End time of all draw animations in the document (with the glitter spray at the end, when on). */
+/** End time of all draw animations in the document. */
 export function drawAnimTotal(doc: ProjectDocument): number {
-  const base = colouringTotal(doc);
-  return base > 0 ? base + sprayLength(doc) : base;
-}
-
-/** When all drawing and colouring is done (before the glitter spray). */
-export function colouringTotal(doc: ProjectDocument): number {
   let total = 0;
   for (const id of doc.layerOrder) {
     const l = doc.layers[id];
@@ -1314,12 +1307,8 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const k = 1 - lit / NEON_FLASH;
           parts.push(masked(objectMarkup({ ...fillOnly, fill: { kind: 'solid', color: '#ffffff' }, opacity: o.opacity * 0.7 * k * k }), '', 'lit'));
         }
-        // Glitter spray at the end: the part turns to glitter when the spray snaps inside.
-        const sf = sprayFinal(doc, o, t, objectMarkup, usePic);
-        if (sf) parts.push(masked(sf, '', 'spcut'));
         // Glitter shapes (and shiny picture parts) twinkle, shine once and pop stars.
-        const sd = sf ? sprayDoneAt(doc, o.id) : null;
-        const shineAt = sd !== null && t >= sd ? sd : glitter && isGlitter(o) ? item.fillEnd : usePic && pic?.shine ? item.fillEnd : null;
+        const shineAt = glitter && isGlitter(o) ? item.fillEnd : usePic && pic?.shine ? item.fillEnd : null;
         if (shineAt !== null) {
           const fx = glitterFx(o, shineAt, t);
           if (fx.inside) parts.push(masked(fx.inside, '', 'glcut'));
