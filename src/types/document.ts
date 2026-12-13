@@ -360,6 +360,26 @@ export interface OwnHand {
   fps: number;
 }
 
+/** A hand drawn in code that holds a pen in the colour being used (see engine/theme/realHand.ts). */
+export interface RealHand {
+  on: boolean;
+  /** Skin colour. */
+  skin: string;
+  /** Pen that draws the lines. */
+  linePen: 'pencil' | 'marker' | 'felt' | 'crayon' | 'brush' | 'gel';
+  /** Pen that colours the shapes ('auto': the one that fits "Colour with"). */
+  colourPen?: 'auto' | RealHand['linePen'];
+  /** Hand size (1 = normal). */
+  size: number;
+  /** Your picture (PNG data URL) standing on the far end of the pen, like a pencil topper. */
+  topper?: string;
+  topperAspect?: number;
+  /** Topper size (1 = normal). */
+  topperSize?: number;
+  /** Your picture used as the whole pen: tip and far end as fractions of the picture. */
+  penPicture?: { src: string; width: number; height: number; tip: Vec2; end: Vec2 };
+}
+
 export interface VideoTheme {
   /** none: the page colour; the others draw a board behind the picture. */
   board: 'none' | 'paper' | 'notebook' | 'chalkboard' | 'easel';
@@ -377,6 +397,8 @@ export interface VideoTheme {
   glitterFx?: boolean;
   /** Your own hand pictures, used instead of the cartoon pen, brush and hand. */
   ownHand?: OwnHand;
+  /** A real-looking hand drawn in code, holding a pen in the colour being used. */
+  realHand?: RealHand;
   /** At the end, a rainbow of colours sweeps across the picture. */
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */
