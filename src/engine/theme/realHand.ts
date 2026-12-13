@@ -64,7 +64,7 @@ export function shade(c: string, k: number): string {
 // ---------------------------------------------------------------- pens (along +x, tip at 0,0)
 
 /** How long each pen is (the topper sits at this end). */
-export const PEN_LEN: Record<RealPen, number> = { pencil: 250, marker: 236, felt: 226, crayon: 205, brush: 285, gel: 240 };
+export const PEN_LEN: Record<RealPen, number> = { pencil: 250, marker: 236, felt: 226, crayon: 150, brush: 285, gel: 240 };
 const PEN_W: Record<RealPen, number> = { pencil: 8, marker: 11, felt: 10, crayon: 10, brush: 6, gel: 7 };
 
 /** A round body from x0 to x1, half-width w, coloured c with a light top and dark bottom. */
@@ -149,101 +149,150 @@ export function penBody(pen: RealPen, c: string, id: string, lead = c): string {
 const PEN_ANGLE = -50;
 const DIR = { x: Math.cos((PEN_ANGLE * Math.PI) / 180), y: Math.sin((PEN_ANGLE * Math.PI) / 180) };
 const NRM = { x: -DIR.y, y: DIR.x };
-/** A point `s` along the pen from its tip and `o` to the lower right of it. */
+/** A point `s` along the pen from its tip and `o` to the right of it (towards the hand). */
 const at = (s: number, o: number): Vec2 => ({ x: s * DIR.x + o * NRM.x, y: s * DIR.y + o * NRM.y });
 const f1 = (v: number) => v.toFixed(1);
-const P = (x: number, y: number): Vec2 => ({ x, y });
 
-/** A smooth curve through the points (closed, or open when `open`). */
-function curve(pts: Vec2[], open = false): string {
-  const n = pts.length;
-  const get = (i: number) => (open ? pts[Math.max(0, Math.min(n - 1, i))] : pts[(i + n) % n]);
-  let d = `M${f1(pts[0].x)} ${f1(pts[0].y)}`;
-  for (let i = 0; i < (open ? n - 1 : n); i++) {
-    const p0 = get(i - 1);
-    const p1 = get(i);
-    const p2 = get(i + 1);
-    const p3 = get(i + 2);
-    d += ` C${f1(p1.x + (p2.x - p0.x) / 6)} ${f1(p1.y + (p2.y - p0.y) / 6)} ${f1(p2.x - (p3.x - p1.x) / 6)} ${f1(p2.y - (p3.y - p1.y) / 6)} ${f1(p2.x)} ${f1(p2.y)}`;
-  }
-  return open ? d : d + 'Z';
+interface Tone {
+  lit: string;
+  mid: string;
+  dk: string;
+  edge: string;
+  nail: string;
 }
 
-const ellipse = (c: Vec2, rx: number, ry: number, deg: number, attrs: string) =>
-  `<ellipse cx="${f1(c.x)}" cy="${f1(c.y)}" rx="${f1(rx)}" ry="${f1(ry)}" transform="rotate(${deg} ${f1(c.x)} ${f1(c.y)})" ${attrs}/>`;
+/**
+ * One round piece of a finger from a to b (radius ra to rb), shaded like a
+ * cylinder lit from the top left.
+ */
+function bone(a: Vec2, b: Vec2, ra: number, rb: number, tone: Tone, id: string): string {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const d = Math.hypot(dx, dy) || 1;
+  let nx = -dy / d;
+  let ny = dx / d;
+  // the lit side faces up and left
+  if (nx + ny > 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const r = (ra + rb) / 2;
+  const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const g =
+    `<linearGradient id="${id}" x1="${f1(m.x + nx * r)}" y1="${f1(m.y + ny * r)}" x2="${f1(m.x - nx * r)}" y2="${f1(m.y - ny * r)}" gradientUnits="userSpaceOnUse">` +
+    `<stop offset="0" stop-color="${tone.mid}"/><stop offset="0.25" stop-color="${tone.lit}"/><stop offset="0.6" stop-color="${tone.mid}"/><stop offset="1" stop-color="${tone.dk}"/></linearGradient>`;
+  const p1 = { x: a.x + nx * ra, y: a.y + ny * ra };
+  const p2 = { x: b.x + nx * rb, y: b.y + ny * rb };
+  const p3 = { x: b.x - nx * rb, y: b.y - ny * rb };
+  const p4 = { x: a.x - nx * ra, y: a.y - ny * ra };
+  const sweepB = nx * dy - ny * dx > 0 ? 1 : 0;
+  return (
+    `<defs>${g}</defs><path d="M${f1(p1.x)} ${f1(p1.y)} L${f1(p2.x)} ${f1(p2.y)} A${f1(rb)} ${f1(rb)} 0 0 ${sweepB} ${f1(p3.x)} ${f1(p3.y)} L${f1(p4.x)} ${f1(p4.y)} A${f1(ra)} ${f1(ra)} 0 0 ${sweepB} ${f1(p1.x)} ${f1(p1.y)} Z" ` +
+    `fill="url(#${id})" stroke="${tone.edge}" stroke-width="0.9" stroke-opacity="0.45"/>`
+  );
+}
 
-/** How far up the pen the fingers hold it (a brush is held on its handle, above the bristles). */
-const GRIP: Record<RealPen, number> = { pencil: 0, marker: 12, felt: 10, crayon: 0, brush: 40, gel: 6 };
+/** A finger: joints from the tip to the knuckle, radii at each joint, a nail at the tip, creases at the joints. */
+function finger(pts: Vec2[], rs: number[], tone: Tone, id: string, nail = true): string {
+  let out = '';
+  // knuckle first, so the tip end is on top
+  for (let i = pts.length - 2; i >= 0; i--) out += bone(pts[i + 1], pts[i], rs[i + 1], rs[i], tone, `${id}${i}`);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1];
+    const b = pts[i + 1];
+    const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / d;
+    const ny = (b.x - a.x) / d;
+    const r = rs[i] * 0.75;
+    const p = pts[i];
+    out += `<path d="M${f1(p.x + nx * r)} ${f1(p.y + ny * r)} Q${f1(p.x + (b.x - a.x) / d * 2.5)} ${f1(p.y + (b.y - a.y) / d * 2.5)} ${f1(p.x - nx * r)} ${f1(p.y - ny * r)}" fill="none" stroke="${tone.edge}" stroke-width="0.8" opacity="0.3"/>`;
+  }
+  if (nail) {
+    const a = pts[0];
+    const b = pts[1];
+    const d = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const ux = (b.x - a.x) / d;
+    const uy = (b.y - a.y) / d;
+    const r = rs[0];
+    const c = { x: a.x + ux * r * 0.75, y: a.y + uy * r * 0.75 };
+    const ang = (Math.atan2(uy, ux) * 180) / Math.PI;
+    out +=
+      `<ellipse cx="${f1(c.x)}" cy="${f1(c.y)}" rx="${f1(r * 0.95)}" ry="${f1(r * 0.62)}" transform="rotate(${ang.toFixed(1)} ${f1(c.x)} ${f1(c.y)})" fill="${tone.nail}" stroke="${tone.edge}" stroke-width="0.7" stroke-opacity="0.55"/>` +
+      `<ellipse cx="${f1(c.x - ux * 1.5 - 1.5)}" cy="${f1(c.y - uy * 1.5 - 1.5)}" rx="${f1(r * 0.45)}" ry="${f1(r * 0.18)}" transform="rotate(${ang.toFixed(1)} ${f1(c.x)} ${f1(c.y)})" fill="#ffffff" opacity="0.6"/>`;
+  }
+  return out;
+}
+
+/** Bends a list of finger joints about the knuckle (last point) by `deg`. */
+function bend(pts: Vec2[], deg: number): Vec2[] {
+  const k = pts[pts.length - 1];
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return pts.map((p) => ({ x: k.x + (p.x - k.x) * c - (p.y - k.y) * s, y: k.y + (p.x - k.x) * s + (p.y - k.y) * c }));
+}
+
+const smooth = (pts: Vec2[]) => {
+  // closed Catmull-Rom curve through the points
+  let d = `M${f1(pts[0].x)} ${f1(pts[0].y)}`;
+  for (let i = 0; i < pts.length; i++) {
+    const p0 = pts[(i - 1 + pts.length) % pts.length];
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % pts.length];
+    const p3 = pts[(i + 2) % pts.length];
+    d += ` C${f1(p1.x + (p2.x - p0.x) / 6)} ${f1(p1.y + (p2.y - p0.y) / 6)} ${f1(p2.x - (p3.x - p1.x) / 6)} ${f1(p2.y - (p3.y - p1.y) / 6)} ${f1(p2.x)} ${f1(p2.y)}`;
+  }
+  return d + 'Z';
+};
 
 /**
- * A right hand holding a pen that leans up and to the right (tip at 0,0), seen
- * from the thumb side: the index finger lies on the pen, the thumb pinches it
- * from the front, the middle finger holds it from below, the ring and little
- * fingers curl under, and the wrist and arm go off to the right.
- * `press` (0..1) moves the thumb and finger a little.
+ * The hand, around a pen that leans up and to the right (tip at 0,0): index
+ * finger on the pen, thumb in front, middle finger under it, ring and little
+ * finger curled, the back of the hand and the arm going down and to the right.
+ * `press` (0..1) moves the fingers a little.
  */
-function handParts(skin: string, u: string, press: number): { back: string; front: string } {
-  const lit = shade(skin, 0.32);
-  const mid = skin;
-  const dk = shade(skin, -0.22);
-  const line = shade(skin, -0.55);
-  const nail = shade(shade(skin, 0.55), -0.04);
-  const pr = press * 1.4;
+function handParts(skin: string, u: string, press: number): { back: string; under: string; front: string } {
+  const tone: Tone = { lit: shade(skin, 0.3), mid: skin, dk: shade(skin, -0.28), edge: shade(skin, -0.5), nail: shade(skin, 0.5) };
+  const ptone: Tone = { ...tone, lit: shade(skin, 0.12), mid: shade(skin, -0.08), dk: shade(skin, -0.36) };
+  const pr = press * 1.6;
+  // Arm and wrist: down and to the right, out of the picture.
+  const wristA = { x: 244, y: -128 };
+  const wristB = { x: 182, y: -46 };
+  const armDir = { x: 0.78, y: 0.62 };
+  const far = 1400;
+  const armA2 = { x: wristA.x + armDir.x * far + 20, y: wristA.y + armDir.y * far - 30 };
+  const armB2 = { x: wristB.x + armDir.x * far - 20, y: wristB.y + armDir.y * far + 30 };
+  const sx = (wristA.x + wristB.x) / 2;
+  const sy = (wristA.y + wristB.y) / 2;
   const defs =
-    `<linearGradient id="${u}a" x1="262" y1="-130" x2="228" y2="-20" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${lit}"/><stop offset="0.45" stop-color="${mid}"/><stop offset="1" stop-color="${dk}"/></linearGradient>` +
-    `<linearGradient id="${u}h" x1="0" y1="-150" x2="0" y2="12" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${lit}"/><stop offset="0.45" stop-color="${mid}"/><stop offset="1" stop-color="${dk}"/></linearGradient>` +
-    `<linearGradient id="${u}t" x1="0" y1="-64" x2="0" y2="-12" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${lit}"/><stop offset="0.5" stop-color="${mid}"/><stop offset="1" stop-color="${dk}"/></linearGradient>` +
-    `<linearGradient id="${u}i" x1="${f1(at(90, -20).x)}" y1="${f1(at(90, -20).y)}" x2="${f1(at(90, 12).x)}" y2="${f1(at(90, 12).y)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${mid}"/><stop offset="0.3" stop-color="${lit}"/><stop offset="0.7" stop-color="${mid}"/><stop offset="1" stop-color="${dk}"/></linearGradient>` +
-    `<filter id="${u}s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="7"/></filter>` +
-    `<filter id="${u}b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.5"/></filter>`;
-  const arm = `M206 -124 C380 -100 560 -60 2200 470 L2150 620 C560 90 400 12 232 -22 Z`;
-  const handPts = [P(96, -140), P(132, -144), P(174, -136), P(214, -126), P(244, -108), P(254, -70), P(244, -30), P(214, -14), P(188, -2), P(164, 6), P(140, 9), P(114, 11), P(88, 9), P(58, 5), P(32, 1), P(16, -4), P(12, -13), P(24, -24), P(52, -52), P(74, -92)];
-  const hand = curve(handPts);
-  // outline of the hand, but not across the wrist (the hand and arm are one piece of skin)
-  const handEdge = curve([...handPts.slice(7), ...handPts.slice(0, 4), P(236, -120)], true);
-  const edge = `stroke="${line}" stroke-width="1.2" stroke-opacity="0.45"`;
+    `<linearGradient id="${u}a" x1="${f1(wristB.x)}" y1="${f1(wristB.y)}" x2="${f1(wristA.x)}" y2="${f1(wristA.y)}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${tone.dk}"/><stop offset="0.3" stop-color="${tone.mid}"/><stop offset="0.62" stop-color="${tone.lit}"/><stop offset="1" stop-color="${tone.dk}"/></linearGradient>` +
+    `<radialGradient id="${u}k" cx="130" cy="-130" r="140" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="${tone.lit}"/><stop offset="0.5" stop-color="${tone.mid}"/><stop offset="1" stop-color="${tone.dk}"/></radialGradient>` +
+    `<filter id="${u}s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="10"/></filter>` +
+    `<filter id="${u}b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3"/></filter>`;
+  const backPts = [{ x: 60, y: -98 }, { x: 96, y: -128 }, { x: 150, y: -146 }, { x: 210, y: -146 }, wristA, { x: 226, y: -84 }, wristB, { x: 150, y: -28 }, { x: 112, y: -38 }, { x: 80, y: -62 }];
+  const armPath = `M${f1(wristA.x)} ${f1(wristA.y)} L${f1(armA2.x)} ${f1(armA2.y)} L${f1(armB2.x)} ${f1(armB2.y)} L${f1(wristB.x)} ${f1(wristB.y)} Z`;
+  const shadow = `<g transform="translate(22 26)" filter="url(#${u}s)" opacity="0.25"><path d="${armPath}" fill="#000"/><path d="${smooth(backPts)}" fill="#000"/></g>`;
+  const arm = `<path d="${armPath}" fill="url(#${u}a)" stroke="${tone.edge}" stroke-width="1" stroke-opacity="0.4"/>`;
   const back =
-    `<defs>${defs}</defs>` +
-    // soft shadow on the paper
-    `<g transform="translate(10 16)" opacity="0.2" filter="url(#${u}s)"><path d="${arm}" fill="#000"/><path d="${hand}" fill="#000"/></g>` +
-    `<path d="${arm}" fill="url(#${u}a)" ${edge}/>` +
-    `<path d="${hand}" fill="url(#${u}h)"/>` +
-    `<path d="${handEdge}" fill="none" ${edge}/>` +
-    // the wrist bends: a soft crease and the light along the back of the hand
-    `<path d="M236 -112 C244 -90 246 -60 240 -34" fill="none" stroke="${dk}" stroke-width="4" opacity="0.35" filter="url(#${u}b)"/>` +
-    `<path d="M120 -136 C160 -134 200 -124 236 -108" fill="none" stroke="${lit}" stroke-width="6" stroke-linecap="round" opacity="0.55" filter="url(#${u}b)"/>` +
-    // curled little and ring fingers: their folds along the bottom
-    `<path d="M186 -2 C182 -12 172 -16 160 -14 M162 6 C160 -4 150 -8 138 -6 M114 10 C112 2 104 -2 92 0" fill="none" stroke="${line}" stroke-width="1.1" opacity="0.45"/>` +
-    `<path d="M150 4 C156 0 166 0 172 2 M124 8 C130 4 140 4 146 6" fill="none" stroke="${lit}" stroke-width="2.5" stroke-linecap="round" opacity="0.5" filter="url(#${u}b)"/>` +
-    // middle finger under the pen, with its nail near the tip
-    ellipse(P(22, -8), 7, 3.2, -22, `fill="${nail}" stroke="${line}" stroke-width="0.7" stroke-opacity="0.5"`) +
-    `<path d="M30 -2 C50 0 70 2 92 0" fill="none" stroke="${dk}" stroke-width="3" opacity="0.4" filter="url(#${u}b)"/>`;
-  // Index finger: lies along the pen, its big knuckle over the pen.
-  const idx = curve([at(22, -3), at(28, -10), at(45, -13), at(70, -15.5), at(92, -14), at(112, -18), at(138, -17), at(160, -13), P(128, -143), P(122, -126), at(160, 12), at(140, 12), at(115, 8.5), at(85, 6.5), at(55, 5.5), at(32, 4.5), at(24, 1.5)]);
-  const crease = (s0: number) => `M${f1(at(s0, -15).x)} ${f1(at(s0, -15).y)} Q${f1(at(s0 + 3, -5).x)} ${f1(at(s0 + 3, -5).y)} ${f1(at(s0, 5).x)} ${f1(at(s0, 5).y)}`;
-  const index =
-    `<g transform="translate(${f1(NRM.x * pr)} ${f1(NRM.y * pr)})">` +
-    // the finger's shadow on the pen and thumb
-    `<path d="${curve([at(30, 8), at(80, 10), at(130, 14), at(160, 16)], true)}" fill="none" stroke="#000" stroke-width="5" opacity="0.22" filter="url(#${u}b)"/>` +
-    `<path d="${idx}" fill="url(#${u}i)" ${edge}/>` +
-    ellipse(at(31, -7.5), 8.5, 3.6, PEN_ANGLE, `fill="${nail}" stroke="${line}" stroke-width="0.7" stroke-opacity="0.5"`) +
-    ellipse(at(32, -9), 5, 1.2, PEN_ANGLE, `fill="#ffffff" opacity="0.65"`) +
-    `<path d="${crease(62)} ${crease(104)}" fill="none" stroke="${line}" stroke-width="1" opacity="0.4"/>` +
-    ellipse(at(150, -6), 13, 8, PEN_ANGLE, `fill="${lit}" opacity="0.5" filter="url(#${u}b)"`) +
-    `</g>`;
-  // Thumb: pinches the pen from the front, its tip just behind the index tip.
-  const th = [P(26, -26), P(36, -38), P(60, -47), P(84, -55), P(112, -61), P(144, -63), P(176, -59), P(206, -48), P(216, -30), P(190, -24), P(156, -22), P(120, -20), P(88, -16), P(58, -12), P(36, -12), P(26, -18)];
-  const thumb =
-    `<g transform="translate(${f1(-DIR.x * pr * 1.5)} ${f1(-DIR.y * pr * 1.5)})">` +
-    `<path d="${curve(th)}" fill="url(#${u}t)"/>` +
-    // outline only where the thumb is not joined to the hand
-    `<path d="${curve([P(132, -21), P(120, -20), P(88, -16), P(58, -12), P(36, -12), P(26, -18), P(26, -26), P(36, -38), P(60, -47), P(84, -55), P(112, -61), P(144, -63), P(170, -60)], true)}" fill="none" ${edge}/>` +
-    ellipse(P(39, -31), 9.5, 4.6, -24, `fill="${nail}" stroke="${line}" stroke-width="0.7" stroke-opacity="0.5"`) +
-    ellipse(P(38, -33), 5.5, 1.3, -24, `fill="#ffffff" opacity="0.65"`) +
-    `<path d="M86 -54 Q80 -38 88 -17" fill="none" stroke="${line}" stroke-width="1" opacity="0.35"/>` +
-    `<path d="M50 -44 C80 -54 120 -60 160 -60" fill="none" stroke="${lit}" stroke-width="4" stroke-linecap="round" opacity="0.5" filter="url(#${u}b)"/>` +
-    `</g>`;
-  return { back, front: index + thumb };
+    `<path d="${smooth(backPts)}" fill="url(#${u}k)" stroke="${tone.edge}" stroke-width="1" stroke-opacity="0.4"/>` +
+    // soft blend where the hand meets the arm, tendons and knuckle shine
+    `<ellipse cx="${f1(sx)}" cy="${f1(sy)}" rx="56" ry="26" transform="rotate(${f1(Math.atan2(wristA.y - wristB.y, wristA.x - wristB.x) * 180 / Math.PI)} ${f1(sx)} ${f1(sy)})" fill="${tone.mid}" filter="url(#${u}b)"/>` +
+    `<path d="M84 -104 L196 -136 M104 -70 L200 -100 M130 -46 L204 -72" stroke="${tone.lit}" stroke-width="5" stroke-linecap="round" opacity="0.35" filter="url(#${u}b)"/>`;
+  // Curled little and ring fingers (seen from the side, under the hand).
+  const pinky = finger(bend([at(130, 108), at(116, 104), at(118, 90), at(142, 78)], -pr), [7.5, 8, 8.5, 9], ptone, `${u}p`, false);
+  const ring = finger(bend([at(106, 94), at(90, 86), at(94, 70), at(126, 58)], -pr), [8.5, 9, 9.5, 10.5], ptone, `${u}r`, false);
+  // Middle finger: under the pen, near the tip, holding it up.
+  const middle = finger(bend([at(14, 12), at(36, 30), at(70, 44), at(112, 50)], pr * 0.6), [9, 9.5, 10.5, 11.5], ptone, `${u}m`);
+  // Thumb: in front of the pen, tip near the index tip.
+  const thumb = finger(bend([at(34, 18), at(64, 34), at(104, 58), at(150, 82)], -pr * 1.2), [10.5, 12, 14, 17], tone, `${u}t`);
+  // Index finger: lies on the pen, pressing on it.
+  const index = finger(bend([at(16, -9), at(42, -13), at(74, -14), at(114, -4)], pr), [9.5, 10.5, 11.5, 13], tone, `${u}i`);
+  // The knuckle of the index finger and the ball of the thumb cover the finger ends (same shading as the back).
+  const cover =
+    `<path d="${smooth([{ x: 56, y: -100 }, { x: 80, y: -114 }, { x: 104, y: -104 }, { x: 102, y: -82 }, { x: 80, y: -72 }, { x: 62, y: -82 }])}" fill="url(#${u}k)"/>` +
+    `<path d="${smooth([{ x: 140, y: -70 }, { x: 170, y: -84 }, { x: 196, y: -72 }, { x: 190, y: -50 }, { x: 162, y: -44 }, { x: 144, y: -54 }])}" fill="url(#${u}k)"/>` +
+    `<path d="M66 -104 C76 -110 88 -110 98 -104" fill="none" stroke="${tone.lit}" stroke-width="3" stroke-linecap="round" opacity="0.6" filter="url(#${u}b)"/>`;
+  return { back: `<defs>${defs}</defs>${shadow}${arm}${back}${pinky}${ring}`, under: middle, front: thumb + index + cover };
 }
 
 /** A picture placed on the far end of the pen (a topper), standing up from the end. */
@@ -285,17 +334,15 @@ export function realHandMarkup(h: RealHand, p: Vec2, size: number, pen: RealPen,
   const L = own ? own.len : PEN_LEN[pen];
   const press = 0.5 + 0.5 * Math.sin(t * 7.3);
   const rock = Math.sin(t * 2.1) * 1.6 + Math.sin(t * 5.7) * 0.6;
-  const { back, front } = handParts(hex(h.skin, SKINS[1][0]), u, press);
-  // The hand holds a brush on its handle: move the hand up the pen.
-  const g = own ? 0 : GRIP[pen];
-  const hold = g ? `translate(${f1(DIR.x * g)} ${f1(DIR.y * g)})` : '';
+  const { back, under, front } = handParts(hex(h.skin, SKINS[1][0]), u, press);
   const body = own ? own.body : lines && pen === 'pencil' ? penBody(pen, '#f6b42c', u, c) : penBody(pen, c, u);
   const scale = (size / 100) * 1.5 * Math.max(0.3, h.size || 1);
   return (
     `<g transform="translate(${p.x.toFixed(2)} ${p.y.toFixed(2)}) rotate(${rock.toFixed(2)}) scale(${scale.toFixed(4)})" pointer-events="none" data-real-hand="${pen}">` +
-    `<g transform="${hold}">${back}</g>` +
+    back +
+    under +
     `<g transform="rotate(${PEN_ANGLE})">${body}${topperMarkup(h, L)}</g>` +
-    `<g transform="${hold}">${front}</g>` +
+    front +
     `</g>`
   );
 }
