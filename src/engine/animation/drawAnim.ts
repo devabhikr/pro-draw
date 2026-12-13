@@ -29,7 +29,6 @@ import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
 import { ownHandMarkup, ownHandOf } from '../theme/ownHand';
-import { colourPenOf, realHandMarkup, realHandOf } from '../theme/realHand';
 import { colourLookOf, crayonDefs, lookOverlay } from '../theme/colourLook';
 import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
 
@@ -1226,12 +1225,6 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   };
   const toolSize = Math.max(40, doc.canvas.width / 22);
   const colourTool = themeOf(doc).brush;
-  // The hand that draws: your own hand pictures, the real hand made in code, or the cartoon pen and brush.
-  const real = ownHand ? null : realHandOf(doc);
-  const penAt = (pa: DrawAnimation, p: Vec2) =>
-    ownHand ? ownHandMarkup(doc, p, t) : real ? realHandMarkup(real, p, toolSize, real.linePen, inkColour(doc, pa.lineColor), t, true) : penMarkup(pa, p, toolSize);
-  const colourAt = (p: Vec2, paint: string | null, tipWidth?: number) =>
-    ownHand ? ownHandMarkup(doc, p, t) : real ? realHandMarkup(real, p, toolSize, colourPenOf(doc, real), paint, t) : brushMarkup(a, p, toolSize, paint, tipWidth, colourTool);
   const glitter = glitterOn(doc);
   let glitterPops = '';
   const dashedOn = !!themeOf(doc).dashed;
@@ -1331,7 +1324,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         parts.push(masked(fillBody(), stroke, 'ink'));
         const lines = a.startAfter ? doc.layers[a.startAfter] : undefined;
         const pa = hasDrawAnim(lines) ? lines.drawAnim : a;
-        if (pa.pencil) tool = penAt(pa, pointAlong(sc, fill));
+        if (pa.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(sc, fill), t) : penMarkup(pa, pointAlong(sc, fill), toolSize);
       } else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill) + (look === 'flat' || o.fill.kind === 'none' ? '' : `<g opacity="${fill.toFixed(3)}">${lookOv(1)}</g>`), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleIn(doc, o);
@@ -1340,7 +1333,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         // sub-path, so the fill strokes showed colour far ahead of the brush.)
         const stroke = `<path d="${paintedPath(sc, fill)}" fill="none" stroke="#fff" stroke-width="${sc.width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
         parts.push(masked(fillBody() + lookOv(fill), stroke, 'paint'));
-        tool = colourAt(pointAlong(sc, fill), fillColor(o), sc.width);
+        tool = ownHand ? ownHandMarkup(doc, pointAlong(sc, fill), t) : brushMarkup(a, pointAlong(sc, fill), toolSize, fillColor(o), sc.width, colourTool);
       } else {
         const b = geometryBounds(o.geometry);
         const pad = 2;
@@ -1377,7 +1370,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const f = Math.min(1, remaining / (r.length || 1));
         remaining -= r.length;
         reveal += `<path d="${r.d}" transform="${matrix}" fill="none" stroke="#fff" stroke-width="${wide}" stroke-linecap="butt" stroke-linejoin="round" pathLength="1" stroke-dasharray="${f.toFixed(5)} 2"/>`;
-        if (f < 1 && a.pencil) tool = penAt(a, pointAlong(r, f));
+        if (f < 1 && a.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(r, f), t) : penMarkup(a, pointAlong(r, f), toolSize);
       }
       const mid = `rbl-${esc(o.id)}`;
       parts.push(`<mask id="${mid}" maskUnits="userSpaceOnUse">${reveal}</mask><g mask="url(#${mid})">${lineArt}</g>`);
@@ -1401,7 +1394,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const f = Math.min(1, remaining / (r.length || 1));
       remaining -= r.length;
       parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" ${strokeAttrs} pathLength="1" stroke-dasharray="${f.toFixed(5)} 2"/>`);
-      if (f < 1 && a.pencil) tool = penAt(a, pointAlong(r, f));
+      if (f < 1 && a.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(r, f), t) : penMarkup(a, pointAlong(r, f), toolSize);
     }
   }
 
@@ -1427,7 +1420,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const f = ease(clamp01((t - moveFrom) / (next.drawStart - moveFrom)));
       // A small lift in the middle of the move.
       const p = lerp(from, to, f);
-      tool = penAt(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 });
+      tool = ownHand ? ownHandMarkup(doc, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, t) : penMarkup(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, toolSize);
       break;
     }
   }
@@ -1593,7 +1586,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               paint = curColor;
             }
           }
-          tool = colourAt(p, paint);
+          tool = ownHand ? ownHandMarkup(doc, p, t) : brushMarkup(a, p, toolSize, paint, undefined, colourTool);
         }
         tool += game;
       }

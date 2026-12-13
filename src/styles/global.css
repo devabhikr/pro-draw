@@ -2225,6 +2225,3 @@ kbd {
 .voice-file .script-box {
   font-family: ui-monospace, monospace;
 }
-.skin-dot { display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 1px solid #0003; vertical-align: middle; margin-right: 4px; }
-.real-hand-topper { height: 36px; width: auto; border-radius: 4px; background: repeating-conic-gradient(#e9e9ee 0 25%, #fff 0 50%) 0 0 / 10px 10px; }
-.real-hand .own-hand-frame { width: 200px; }

@@ -4,9 +4,7 @@
  * picture of how it looks; the canvas and the exported video change with it.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import type { OwnHand, RealHand, ThemeLogo, VideoTheme } from '@/types/document';
-import { DEFAULT_REAL_HAND, REAL_PENS, realHandMarkup, SKINS, colourPenOf, type RealPen } from '@/engine/theme/realHand';
-import { loadPenPicture, loadTopper, tapPenTip } from '@/services/realHand';
+import type { OwnHand, ThemeLogo, VideoTheme } from '@/types/document';
 import { OWN_HAND_SPEEDS } from '@/engine/theme/ownHand';
 import { loadOwnHand, setOwnHandTip } from '@/services/ownHand';
 import { useDocument } from '@/stores/hooks';
@@ -136,104 +134,6 @@ async function smallPicture(file: File): Promise<string> {
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close();
   return c.toDataURL('image/png');
-}
-
-const COLOUR_PENS: [NonNullable<RealHand['colourPen']>, string][] = [['auto', 'Same as "Colour with"'], ...REAL_PENS];
-
-/** A small picture of the real hand holding a pen. */
-function realHandThumb(h: RealHand, pen: RealPen, colour: string): string {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TW} ${TH}"><rect width="${TW}" height="${TH}" fill="#fbf7ee"/>${realHandMarkup({ ...h, size: 1 }, { x: TW * 0.3, y: TH * 0.8 }, 58, pen, colour, 0)}</svg>`;
-}
-
-/** The real hand made in code: skin, which pens, size, and your own pictures on or as the pen. */
-function RealHandPicker({ hand, theme, ownOn }: { hand: RealHand | undefined; theme: VideoTheme; ownOn: boolean }) {
-  const h = hand ?? { ...DEFAULT_REAL_HAND, on: false };
-  const set = (patch: Partial<RealHand>) => cmd.setTheme({ realHand: { ...h, ...patch } });
-  const pickTopper = async (files: FileList | null) => {
-    if (files?.[0]) set(await loadTopper(files[0]).catch(() => ({})));
-  };
-  const pickPen = async (files: FileList | null) => {
-    if (files?.[0]) set({ penPicture: await loadPenPicture(files[0]).catch(() => undefined) });
-  };
-  const tapTip = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!h.penPicture) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    set({ penPicture: tapPenTip(h.penPicture, { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }) });
-  };
-  const pp = h.penPicture;
-  return (
-    <div className="real-hand" data-testid="real-hand">
-      <label className="check" data-testid="real-hand-on">
-        <input type="checkbox" checked={h.on} onChange={(e) => set({ on: e.target.checked })} /> Real hand: a hand made in code holds the pen, and the pen has the colour being used
-      </label>
-      {h.on && ownOn && <p className="muted small">Your own hand pictures are on, so they are used. Switch them off to see the real hand.</p>}
-      {h.on && (
-        <>
-          <div className="theme-row">
-            <span className="muted small">Skin</span>
-            <div className="theme-choices text" data-testid="real-hand-skin">
-              {SKINS.map(([c, label]) => (
-                <button key={c} type="button" className={`theme-card ${c === h.skin ? 'active' : ''}`} aria-pressed={c === h.skin} title={label} data-value={c} onClick={() => set({ skin: c })}>
-                  <span className="skin-dot" style={{ background: c }} />
-                  <span className="theme-label">{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <h4 className="muted small">Pen for the lines</h4>
-          <Choice testid="real-hand-line-pen" items={REAL_PENS} value={h.linePen} onPick={(linePen) => set({ linePen })} thumb={(pen) => realHandThumb(h, pen, '#1d1d24')} />
-          <h4 className="muted small">Pen for colouring</h4>
-          <Choice testid="real-hand-colour-pen" items={COLOUR_PENS} value={h.colourPen ?? 'auto'} onPick={(colourPen) => set({ colourPen })} thumb={(pen) => realHandThumb(h, pen === 'auto' ? colourPenOf({ theme }, { ...h, colourPen: 'auto' }) : pen, '#ff595e')} />
-          <div className="theme-row">
-            <span className="muted small">Hand size</span>
-            <input type="range" min={50} max={200} value={Math.round((h.size || 1) * 100)} data-testid="real-hand-size" onChange={(e) => set({ size: Number(e.target.value) / 100 })} />
-          </div>
-          <h4 className="muted small">Your picture on top of the pen</h4>
-          <div className="theme-row">
-            <label className="btn small">
-              {h.topper ? 'Change picture' : 'Pick a PNG (a star, an animal face…)'}
-              <input type="file" accept="image/png,image/webp,image/svg+xml,image/gif,image/jpeg" hidden data-testid="real-hand-topper" onChange={(e) => void pickTopper(e.target.files)} />
-            </label>
-            {h.topper && (
-              <>
-                <img src={h.topper} alt="topper" className="real-hand-topper" />
-                <button className="btn small" data-testid="real-hand-topper-remove" onClick={() => set({ topper: undefined, topperAspect: undefined })}>
-                  Remove
-                </button>
-              </>
-            )}
-          </div>
-          {h.topper && (
-            <div className="theme-row">
-              <span className="muted small">Picture size</span>
-              <input type="range" min={40} max={250} value={Math.round((h.topperSize ?? 1) * 100)} data-testid="real-hand-topper-size" onChange={(e) => set({ topperSize: Number(e.target.value) / 100 })} />
-            </div>
-          )}
-          <h4 className="muted small">Or your own picture as the whole pen</h4>
-          <div className="theme-row">
-            <label className="btn small">
-              {pp ? 'Change pen picture' : 'Pick a pen picture (PNG)'}
-              <input type="file" accept="image/png,image/webp,image/svg+xml,image/jpeg" hidden data-testid="real-hand-pen-picture" onChange={(e) => void pickPen(e.target.files)} />
-            </label>
-            {pp && (
-              <button className="btn small" data-testid="real-hand-pen-remove" onClick={() => set({ penPicture: undefined })}>
-                Remove
-              </button>
-            )}
-          </div>
-          {pp && (
-            <>
-              <p className="muted small">The red dot is the pen tip. Wrong end? Tap the other end.</p>
-              <div className="own-hand-frame" onClick={tapTip} data-testid="real-hand-pen-frame" style={{ cursor: 'crosshair', aspectRatio: String(pp.width / pp.height) }}>
-                <img src={pp.src} alt="pen" draggable={false} />
-                <span className="own-hand-tip" style={{ left: `${pp.tip.x * 100}%`, top: `${pp.tip.y * 100}%` }} />
-              </div>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
 }
 
 /** Your own hand: pick pictures or a GIF, tap the pen tip, set size and shake speed. */
@@ -423,8 +323,6 @@ export function ThemeDialog() {
             <input type="checkbox" checked={hand} onChange={(e) => cmd.setHandForAll(e.target.checked)} /> Cartoon hand holds the pen and the colouring tool
           </label>
         )}
-        <h4 className="muted small">Real hand</h4>
-        <RealHandPicker hand={theme.realHand} theme={theme} ownOn={!!theme.ownHand?.on && !!theme.ownHand.frames.length} />
         <h4 className="muted small">Your own hand</h4>
         <OwnHandPicker hand={theme.ownHand} />
         <div className="theme-row">
