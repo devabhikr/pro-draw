@@ -5,10 +5,10 @@
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import type { OwnHand, ThemeLogo, VideoTheme } from '@/types/document';
-import { DEFAULT_TIP_PAINT, OWN_HAND_SPEEDS } from '@/engine/theme/ownHand';
+import { OWN_HAND_SPEEDS } from '@/engine/theme/ownHand';
 import { loadOwnHand, setOwnHandTip } from '@/services/ownHand';
 import { useDocument } from '@/stores/hooks';
-import { colourBoxFor, NEON_BOARDS, NEON_LINES, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
+import { colourBoxFor, NEON_LINES, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
 import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play } from '@/engine/animation/playback';
 import * as cmd from '@/app/commands';
@@ -169,7 +169,7 @@ function OwnHandPicker({ hand, slot }: { hand: OwnHand | undefined; slot: 'ownHa
           </button>
         )}
       </div>
-      {!hand && <p className="muted small">A hand holding a pen, with no background (PNG or GIF). Pick 2 or 3 slightly different pictures, or a GIF, and the hand will move a little while it draws.</p>}
+      {!hand && <p className="muted small">A hand holding a pen, with no background or a plain white one (PNG or GIF). Make the pen's colour part pure bright green and it will take the colour being used. Pick 2 or 3 slightly different pictures, or a GIF, and the hand will move a little while it draws.</p>}
       {hand && (
         <>
           <label className="check" data-testid={`${tid}-on`}>
@@ -188,12 +188,7 @@ function OwnHandPicker({ hand, slot }: { hand: OwnHand | undefined; slot: 'ownHa
             <span className="muted small">Size</span>
             <input type="range" min={20} max={120} value={Math.round(hand.size * 100)} data-testid={`${tid}-size`} onChange={(e) => cmd.setTheme({ [slot]: { ...hand, size: Number(e.target.value) / 100 } })} />
           </div>
-          {slot === 'ownColourHand' && (
-            <div className="theme-row">
-              <span className="muted small">Paint on the tip</span>
-              <input type="range" min={0} max={10} step={0.5} value={(hand.tipPaint ?? DEFAULT_TIP_PAINT) * 100} data-testid={`${tid}-tip-paint`} onChange={(e) => cmd.setTheme({ [slot]: { ...hand, tipPaint: Number(e.target.value) / 100 } })} title="A picture can't change colour, so the tip gets a blob of the colour being painted. 0 = off." />
-            </div>
-          )}
+          {hand.pens && <p className="muted small" data-testid={`${tid}-green`}>Green pen found: it will take the colour being used.</p>}
           {hand.frames.length > 1 && (
             <div className="theme-row">
               <span className="muted small">Hand moves</span>
@@ -301,12 +296,6 @@ export function ThemeDialog() {
         <label className="check" data-testid="theme-neon">
           <input type="checkbox" checked={!!theme.neon} onChange={(e) => cmd.setTheme({ neon: e.target.checked })} /> Glowing lines and colours on a dark night board (each part lights up when it is done)
         </label>
-        {theme.neon && (
-          <div className="theme-row">
-            <span className="muted small">Background</span>
-            <Choice testid="neon-board" items={NEON_BOARDS} value={theme.neonBoard ?? 'night'} onPick={(neonBoard) => cmd.setTheme({ neonBoard })} />
-          </div>
-        )}
         {theme.neon && (
           <div className="theme-row">
             <span className="muted small">Line colour</span>

@@ -15,9 +15,6 @@ export const OWN_HAND_SPEEDS: [string, string][] = [
 
 export type HandJob = 'line' | 'colour';
 
-/** Size of the paint blob on a colour hand's tip (part of the picture height). */
-export const DEFAULT_TIP_PAINT = 0.035;
-
 const usable = (h: OwnHand | undefined) => (h && h.on && h.frames.length ? h : null);
 
 /** The own hand for drawing lines, or for colouring (the colour hand, else the line hand); null: cartoon tools. */
@@ -39,20 +36,25 @@ export function ownHandMarkup(doc: Pick<ProjectDocument, 'theme' | 'canvas'>, p:
   const W = H * (h.aspect || 1);
   const x = p.x - tip.x * W;
   const y = p.y - tip.y * H;
-  const img = `<image href="${h.frames[i]}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${W.toFixed(1)}" height="${H.toFixed(1)}" preserveAspectRatio="none" pointer-events="none" data-own-hand="${job}-${i}"/>`;
-  // A picture can't change colour, so the tip gets a blob of the paint it dipped in.
-  const r = (h.tipPaint ?? DEFAULT_TIP_PAINT) * H;
-  if (job !== 'colour' || !paint || r <= 0) return img;
-  // A little up the pen, towards the middle of the picture.
-  const cx = x + W / 2 - p.x;
-  const cy = y + H / 2 - p.y;
-  const l = Math.hypot(cx, cy) || 1;
-  const bx = p.x + (cx / l) * r * 0.55;
-  const by = p.y + (cy / l) * r * 0.55;
-  const ang = (Math.atan2(cy, cx) * 180) / Math.PI;
+  const box = `x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${W.toFixed(1)}" height="${H.toFixed(1)}" preserveAspectRatio="none"`;
+  const img = `<image href="${h.frames[i]}" ${box} pointer-events="none" data-own-hand="${job}-${i}"/>`;
+  // A green pen in the picture: its light and shadow, tinted with the colour being used.
+  const pen = h.pens?.[i];
+  if (!pen) return img;
+  const c = rgb(paint) ?? (job === 'line' ? [0.16, 0.16, 0.18] : [0.75, 0.75, 0.75]);
+  const id = `pen-tint-${c.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('')}`;
   return (
+    `<filter id="${id}" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="${c[0].toFixed(3)} 0 0 0 0 0 ${c[1].toFixed(3)} 0 0 0 0 0 ${c[2].toFixed(3)} 0 0 0 0 0 1 0"/></filter>` +
     img +
-    `<g pointer-events="none" data-tip-paint=""><ellipse cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" rx="${(r * 1.15).toFixed(1)}" ry="${(r * 0.75).toFixed(1)}" transform="rotate(${ang.toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)})" fill="${paint}" stroke="#00000040" stroke-width="${(r * 0.08).toFixed(2)}"/>` +
-    `<ellipse cx="${(bx - r * 0.3).toFixed(1)}" cy="${(by - r * 0.3).toFixed(1)}" rx="${(r * 0.35).toFixed(1)}" ry="${(r * 0.18).toFixed(1)}" fill="#ffffff" opacity="0.45"/></g>`
+    `<image href="${pen}" ${box} filter="url(#${id})" pointer-events="none" data-own-pen="${id.slice(9)}"/>`
   );
+}
+
+/** A colour as 0..1 red, green, blue (null when it is not a plain colour). */
+function rgb(c: string | null | undefined): [number, number, number] | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((c ?? '').trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? m[1].replace(/./g, (x) => x + x) : m[1];
+  const n = parseInt(h, 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 }

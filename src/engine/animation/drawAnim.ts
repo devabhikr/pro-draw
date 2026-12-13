@@ -1325,7 +1325,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         parts.push(masked(fillBody(), stroke, 'ink'));
         const lines = a.startAfter ? doc.layers[a.startAfter] : undefined;
         const pa = hasDrawAnim(lines) ? lines.drawAnim : a;
-        if (pa.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(sc, fill), t) : penMarkup(pa, pointAlong(sc, fill), toolSize);
+        if (pa.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(sc, fill), t, 'line', inkColour(doc, pa.lineColor)) : penMarkup(pa, pointAlong(sc, fill), toolSize);
       } else if (a.fillStyle === 'fade') parts.push(masked(fillBody(o.opacity * fill) + (look === 'flat' || o.fill.kind === 'none' ? '' : `<g opacity="${fill.toFixed(3)}">${lookOv(1)}</g>`), '', 'cut'));
       else if (a.fillStyle === 'brush') {
         const sc = scribbleIn(doc, o);
@@ -1371,7 +1371,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
         const f = Math.min(1, remaining / (r.length || 1));
         remaining -= r.length;
         reveal += `<path d="${r.d}" transform="${matrix}" fill="none" stroke="#fff" stroke-width="${wide}" stroke-linecap="butt" stroke-linejoin="round" pathLength="1" stroke-dasharray="${f.toFixed(5)} 2"/>`;
-        if (f < 1 && a.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(r, f), t) : penMarkup(a, pointAlong(r, f), toolSize);
+        if (f < 1 && a.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(r, f), t, 'line', inkColour(doc, a.lineColor)) : penMarkup(a, pointAlong(r, f), toolSize);
       }
       const mid = `rbl-${esc(o.id)}`;
       parts.push(`<mask id="${mid}" maskUnits="userSpaceOnUse">${reveal}</mask><g mask="url(#${mid})">${lineArt}</g>`);
@@ -1395,7 +1395,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const f = Math.min(1, remaining / (r.length || 1));
       remaining -= r.length;
       parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" ${strokeAttrs} pathLength="1" stroke-dasharray="${f.toFixed(5)} 2"/>`);
-      if (f < 1 && a.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(r, f), t) : penMarkup(a, pointAlong(r, f), toolSize);
+      if (f < 1 && a.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(r, f), t, 'line', inkColour(doc, a.lineColor)) : penMarkup(a, pointAlong(r, f), toolSize);
     }
   }
 
@@ -1421,7 +1421,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const f = ease(clamp01((t - moveFrom) / (next.drawStart - moveFrom)));
       // A small lift in the middle of the move.
       const p = lerp(from, to, f);
-      tool = ownHand ? ownHandMarkup(doc, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, t) : penMarkup(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, toolSize);
+      tool = ownHand ? ownHandMarkup(doc, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, t, 'line', inkColour(doc, a.lineColor)) : penMarkup(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, toolSize);
       break;
     }
   }

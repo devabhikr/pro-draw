@@ -42,14 +42,3 @@ describe('neon', () => {
     expect(whites(it0.fillEnd + NEON_FLASH * 0.3)).toBe(whites(it0.fillEnd + NEON_FLASH + 0.5) + 1);
   });
 });
-
-describe('neon background', () => {
-  it('can be plain black, dark blue, purple, or the normal board', () => {
-    const d = doc(true);
-    expect(boardColour({ ...d, theme: { ...d.theme, neonBoard: 'black' } })).toBe('#050507');
-    expect(themeBackMarkup({ ...d, theme: { ...d.theme, neonBoard: 'blue' } })).toContain('#071a3a');
-    const onBoard = { ...d, theme: { ...d.theme, neonBoard: 'board' as const, board: 'chalkboard' as const } };
-    expect(boardColour(onBoard)).toBe('#29463b');
-    expect(documentToSvg(onBoard)).toContain('neon-glow');
-  });
-});

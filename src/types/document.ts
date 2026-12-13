@@ -358,8 +358,8 @@ export interface OwnHand {
   size: number;
   /** Pictures per second (0 = no shaking). */
   fps: number;
-  /** Colour hand: the tip gets the colour being painted, a blob this big (part of the picture height; 0 = off). */
-  tipPaint?: number;
+  /** The green part of the pen in each picture, as grey light-and-shadow (it takes the colour being used). */
+  pens?: string[];
 }
 
 export interface VideoTheme {
@@ -389,8 +389,6 @@ export interface VideoTheme {
   colourLook?: 'flat' | 'crayon' | 'marker';
   /** Neon: glowing lines and colours on a dark night board. */
   neon?: boolean;
-  /** Neon: what is behind the picture (default night sky with stars; 'board' = the board picked above). */
-  neonBoard?: 'night' | 'black' | 'blue' | 'purple' | 'board';
   /** Neon: colour of the (dark) lines (default bright blue). */
   neonLine?: string;
   /** Sound effects: a pencil scratch while each line draws. */

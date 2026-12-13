@@ -117,6 +117,95 @@ export function fadeWrist(c: HTMLCanvasElement): HTMLCanvasElement {
   return c;
 }
 
+/**
+ * A plain white background (from an AI picture maker that can't make it see-through)
+ * is taken away: near-white pixels joined to the edge of the picture.
+ */
+export function removeWhiteBackground(c: HTMLCanvasElement): HTMLCanvasElement {
+  const w = c.width;
+  const h = c.height;
+  const g = c.getContext('2d')!;
+  const img = g.getImageData(0, 0, w, h);
+  const d = img.data;
+  // Only when the corners are solid white-ish (a picture that already has see-through parts is left alone).
+  const corners = [0, w - 1, (h - 1) * w, h * w - 1];
+  const whiteAt = (i: number) => d[i * 4 + 3] > 250 && d[i * 4] > 232 && d[i * 4 + 1] > 232 && d[i * 4 + 2] > 232;
+  if (corners.filter(whiteAt).length < 3) return c;
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let x = 0; x < w; x++) stack.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) stack.push(y * w, y * w + w - 1);
+  while (stack.length) {
+    const i = stack.pop()!;
+    if (seen[i] || !whiteAt(i)) continue;
+    seen[i] = 1;
+    const x = i % w;
+    if (x > 0) stack.push(i - 1);
+    if (x < w - 1) stack.push(i + 1);
+    if (i >= w) stack.push(i - w);
+    if (i < w * (h - 1)) stack.push(i + w);
+  }
+  for (let i = 0; i < w * h; i++) {
+    if (seen[i]) d[i * 4 + 3] = 0;
+    else {
+      // soften the edge: a pixel next to the background that is light gets a little see-through
+      const x = i % w;
+      const near = (x > 0 && seen[i - 1]) || (x < w - 1 && seen[i + 1]) || (i >= w && seen[i - w]) || (i < w * (h - 1) && seen[i + w]);
+      if (near) d[i * 4 + 3] = Math.round(d[i * 4 + 3] * 0.6);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+/** How green a pixel is (0..1): pure bright green paint on the pen. */
+const greenness = (r: number, g: number, b: number) => Math.max(0, Math.min(1, (g - Math.max(r, b) - 40) / 70));
+
+/**
+ * The green part of the pen: it is cut out of the picture and kept as a grey
+ * "shading" picture (light and shadow of the green), which the video then tints
+ * with the colour being used. Null when the picture has (almost) no green.
+ */
+export function splitGreen(c: HTMLCanvasElement): { hand: HTMLCanvasElement; pen: HTMLCanvasElement } | null {
+  const w = c.width;
+  const h = c.height;
+  const d = c.getContext('2d')!.getImageData(0, 0, w, h).data;
+  let solid = 0;
+  const greens: number[] = [];
+  for (let i = 0; i < w * h; i++) {
+    if (d[i * 4 + 3] < 128) continue;
+    solid++;
+    if (greenness(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]) > 0.5) greens.push(d[i * 4 + 1]);
+  }
+  if (!solid || greens.length < Math.max(20, solid * 0.002)) return null;
+  greens.sort((a, b) => a - b);
+  // the usual brightness of the green: that becomes the plain colour, darker is shadow
+  const top = Math.max(60, greens[Math.floor(greens.length * 0.85)]);
+  const hand = document.createElement('canvas');
+  const pen = document.createElement('canvas');
+  hand.width = pen.width = w;
+  hand.height = pen.height = h;
+  const hi = hand.getContext('2d')!.createImageData(w, h);
+  const pi = pen.getContext('2d')!.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    const [r, g, b, a] = [d[o], d[o + 1], d[o + 2], d[o + 3]];
+    const k = greenness(r, g, b);
+    // the hand: the green taken out (and no green glow left on the edges)
+    hi.data[o] = r;
+    hi.data[o + 1] = Math.min(g, Math.max(r, b) + 12);
+    hi.data[o + 2] = b;
+    hi.data[o + 3] = Math.round(a * (1 - k));
+    // the pen's shading
+    const v = Math.round(Math.min(1, g / top) * 255);
+    pi.data[o] = pi.data[o + 1] = pi.data[o + 2] = v;
+    pi.data[o + 3] = Math.round(a * k);
+  }
+  hand.getContext('2d')!.putImageData(hi, 0, 0);
+  pen.getContext('2d')!.putImageData(pi, 0, 0);
+  return { hand, pen };
+}
+
 /** Makes an own hand from the picked files (keeps size and speed from `old`). */
 export async function loadOwnHand(files: File[], old?: OwnHand): Promise<OwnHand> {
   let frames: Frame[] = [];
@@ -126,11 +215,15 @@ export async function loadOwnHand(files: File[], old?: OwnHand): Promise<OwnHand
   // Every frame the size of the first one.
   const W = frames[0].canvas.width;
   const H = frames[0].canvas.height;
-  const same = frames.map((f) => (f.canvas.width === W && f.canvas.height === H ? f.canvas : toCanvas(f.canvas, W, H))).map(fadeWrist);
+  const same = frames.map((f) => (f.canvas.width === W && f.canvas.height === H ? f.canvas : toCanvas(f.canvas, W, H))).map(removeWhiteBackground).map(fadeWrist);
   const data = same.map(alphaOf);
+  // A green pen: split off its green part, so it can take the colour being used.
+  const split = same.map(splitGreen);
+  const green = split.every((x) => x);
   return {
     on: true,
-    frames: same.map((c) => c.toDataURL('image/png')),
+    frames: same.map((c, i) => (green ? split[i]!.hand : c).toDataURL('image/png')),
+    ...(green ? { pens: split.map((x) => x!.pen.toDataURL('image/png')) } : {}),
     aspect: same[0].width / same[0].height,
     tips: tipsFor(data, guessTip(data[0])),
     size: old?.size ?? 0.55,

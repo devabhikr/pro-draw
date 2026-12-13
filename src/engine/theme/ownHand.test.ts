@@ -74,3 +74,17 @@ describe('two own hands', () => {
     expect(at(d, (it0.fillStart + it0.fillEnd) / 2)).not.toContain('data:colour');
   });
 });
+
+describe('green pen', () => {
+  it('tints the green part of the pen with the colour being used', () => {
+    const d = doc(true);
+    const colour = { ...hand, frames: ['data:hand'], pens: ['data:pen'], tips: [{ x: 0.2, y: 0.9 }] };
+    const x = { ...d, theme: { ...d.theme, ownColourHand: colour } };
+    const m = ownHandMarkup(x, { x: 10, y: 10 }, 0, 'colour', '#ff0000');
+    expect(m).toContain('href="data:pen"');
+    expect(m).toContain('values="1.000 0 0 0 0 0 0.000 0 0 0 0 0 0.000 0 0 0 0 0 1 0"');
+    expect(m).toContain('data-own-pen="ff0000"');
+    // no green pen: just the picture
+    expect(ownHandMarkup(d, { x: 10, y: 10 }, 0, 'colour', '#ff0000')).not.toContain('filter');
+  });
+});
