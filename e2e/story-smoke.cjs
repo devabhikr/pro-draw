@@ -1,6 +1,6 @@
 /**
  * Story voice: trace the test house, fill fun lines, make voices, check each
- * step waits for its voice, that voices work offline after the first time,
+ * voice ends before the next one starts, that voices work offline after the first time,
  * Hindi, own text, and that the voice is in the exported video.
  *
  * The real voice files come from the internet the first time. Here they are
@@ -127,13 +127,15 @@ async function keep(page, tag) {
   const s1 = await page.evaluate(() => {
     const d = window.prodraw.documentStore.getState().doc;
     const lines = Object.values(d.story.lines).filter((l) => l.audio);
-    return { voices: lines.length, lengths: lines.map((l) => l.audio.length), duration: d.timeline.duration, wav: lines[0].audio.src.slice(0, 15) };
+    let total = 0;
+    for (const id of d.layerOrder) if (d.layers[id].drawAnim) total = Math.max(total, window.prodraw.drawAnim.drawSchedule(d, d.layers[id]).total);
+    return { voices: lines.length, lengths: lines.map((l) => l.audio.length), duration: d.timeline.duration, total, wav: lines[0].audio.src.slice(0, 15) };
   });
   console.log('voices', s1.voices, 'lengths', s1.lengths.map((x) => x.toFixed(1)), 'video', total0, '->', s1.duration, 'downloads', first);
   assert.equal(s1.voices, texts.length);
   assert.ok(s1.lengths.every((x) => x > 0.5), 'every voice has sound');
   assert.ok(s1.wav.startsWith('data:audio/wav'));
-  assert.ok(s1.duration > total0, 'video grew to fit the voices');
+  assert.ok(s1.duration >= s1.total - 1e-6, 'the video is long enough for every voice');
 
   // Each voiced step lasts at least as long as its voice, and its voice starts with it.
   const fit = await page.evaluate(() => {
@@ -147,12 +149,12 @@ async function keep(page, tag) {
         const line = d.story.lines[it.objectId];
         if (!line?.audio) continue;
         const draw = !l.drawAnim.colourOnly && it.drawEnd > it.drawStart;
-        out.push({ step: draw ? it.drawEnd - it.drawStart : it.fillEnd - it.pickStart, voice: line.audio.length });
+        out.push({ start: draw ? it.drawStart : it.pickStart, voice: line.audio.length });
       }
     }
-    return out;
+    return out.sort((a, b) => a.start - b.start);
   });
-  assert.ok(fit.length && fit.every((f) => f.step >= f.voice), 'steps wait for their voice: ' + JSON.stringify(fit.slice(0, 3)));
+  assert.ok(fit.length && fit.every((f, i) => !i || f.start >= fit[i - 1].start + fit[i - 1].voice - 1e-6), 'voices never talk over each other: ' + JSON.stringify(fit.slice(0, 3)));
 
   // Own text: the voice is made again for that line only. Offline now: no downloads.
   online = false;

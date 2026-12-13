@@ -5,7 +5,7 @@ import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { DEFAULT_DRAW_ANIM, drawSchedule } from '../animation/drawAnim';
 import { audibleClips } from '../audio/audioMix';
-import { DEFAULT_STORY, storyClips, storySteps, VOICE_PAD, voiceKey } from './story';
+import { DEFAULT_STORY, storyClips, storySteps, VOICE_FAST, VOICE_PAD, VOICE_SLOW, voiceKey } from './story';
 import { colourName, templateLines } from './templates';
 import { wavBlob } from '@/services/story/piper';
 
@@ -32,19 +32,48 @@ describe('story voice', () => {
     expect(c[2].colour).toBe('#2050d0');
   });
 
-  it('makes the step wait for its voice, and the voice starts with the step', () => {
+  const said = (id: string, text: string, length: number) => ({ [id]: { text, audio: { src: `data:${text}`, length, from: 'voice' as const, key: voiceKey(DEFAULT_STORY.voice, text) } } });
+
+  it('starts the voice with its step, and the shape fits the voice (a bit slower, not a long wait)', () => {
     const plain = doc({});
     const ids = storySteps(plain).map((s) => s.id);
     const before = items(plain);
-    const text = 'Hello there';
-    const d = withStory(plain, { lines: { [ids[0]]: { text, audio: { src: 'data:x', length: 5, from: 'voice', key: voiceKey(DEFAULT_STORY.voice, text) } } } });
+    const usual = before[0].drawEnd - before[0].drawStart;
+    const d = withStory(plain, { lines: said(ids[0], 'Hello there', 5) });
     const after = items(d);
-    expect(after[0].drawEnd - after[0].drawStart).toBeCloseTo(5 + VOICE_PAD, 5);
-    expect(after[1].drawStart).toBeGreaterThan(before[1].drawStart);
+    // Long voice: the line draws at most 1.5x slower, and starts right away.
+    expect(after[0].drawStart).toBeCloseTo(before[0].drawStart, 5);
+    expect(after[0].drawEnd - after[0].drawStart).toBeCloseTo(usual * VOICE_SLOW, 5);
+    // The next step has no voice, so it does not wait: the voice talks on over it.
+    expect(after[1].drawStart).toBeLessThan(after[0].drawStart + 5);
     const clips = storyClips(d);
     expect(clips).toHaveLength(1);
     expect(clips[0].start).toBeCloseTo(after[0].drawStart, 5);
     expect(audibleClips(d).some((c) => c.id === clips[0].id)).toBe(true);
+    // The picture lasts until the voice is done.
+    expect(drawSchedule(d, d.layers[d.layerOrder[0]] as never).total).toBeGreaterThanOrEqual(after[0].drawStart + 5 + VOICE_PAD - 1e-6);
+  });
+
+  it('a step with its own voice waits for the voice before it to end', () => {
+    const plain = doc({});
+    const ids = storySteps(plain).map((s) => s.id);
+    const d = withStory(plain, { lines: { ...said(ids[0], 'A long hello to all my friends', 5), ...said(ids[1], 'Next', 0.5) } });
+    const it = items(d);
+    expect(it[1].drawStart).toBeGreaterThanOrEqual(it[0].drawStart + 5 + VOICE_PAD - 1e-6);
+  });
+
+  it('a short voice makes the shape quicker, so they end together', () => {
+    const plain = doc({}, true);
+    const ids = storySteps(plain).map((s) => s.id);
+    const before = items(plain);
+    const usual = before[0].fillEnd - before[0].fillStart;
+    const d = withStory(plain, { lines: said(ids[0], 'Red', 0.9 + 0.1) });
+    const it = items(d)[0];
+    const pk = it.fillStart - it.pickStart;
+    const fd = it.fillEnd - it.fillStart;
+    expect(fd).toBeLessThanOrEqual(usual + 1e-6);
+    expect(fd).toBeGreaterThanOrEqual(usual / VOICE_FAST - 1e-6);
+    expect(fd).toBeCloseTo(Math.min(usual * VOICE_SLOW, Math.max(usual / VOICE_FAST, Math.max(0.2, 1 + VOICE_PAD - pk))), 5);
   });
 
   it('ignores a made voice whose text changed, but keeps own recordings', () => {
