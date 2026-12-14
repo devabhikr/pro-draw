@@ -17,7 +17,7 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
-import { voiceLength, VOICE_PAD } from '../story/story';
+import { voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
 import { bounceScale, dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
 import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPhase } from '../theme/silly';
@@ -362,20 +362,29 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     return p.minX - near <= q.maxX && q.minX - near <= p.maxX && p.minY - near <= q.maxY && q.minY - near <= p.maxY;
   };
   const pauseBefore = (prev: Id | undefined, id: Id) => (partPause > 0 && prev && !touches(prev, id) ? partPause : 0);
-  // Story voice: a step takes at least as long as its voice line (said from the step's start).
+  // Story voice: the voice starts with its step, and the shape's speed fits the voice so both end
+  // together (at most VOICE_SLOW times slower or VOICE_FAST times faster than usual). A voice longer
+  // than that keeps talking over the next steps; the next step with a voice waits for it to end.
   const voice = (id: Id) => {
     const v = voiceLength(doc, id);
     return v > 0 ? v + VOICE_PAD : 0;
   };
+  const fit = (usual: number, v: number) => (v > 0 ? Math.min(usual * VOICE_SLOW, Math.max(usual / VOICE_FAST, v)) : usual);
+  /** When the voice now talking ends (a step with its own voice starts no sooner). */
+  let talkEnd = 0;
+  const talk = (id: Id, start: number) => {
+    const v = voice(id);
+    if (v > 0) talkEnd = start + v;
+  };
   const drawTime = (id: Id) => {
     if (linesShown) return 0;
     const dd = drawDuration(doc.objects[id], a);
-    return dd > 0 ? Math.max(dd, voice(id)) : 0;
+    return dd > 0 ? fit(dd, voice(id)) : 0;
   };
   /** Colour time; a shape that is not drawn says its line while it is coloured. */
   const fillTime = (id: Id, pk: number, drawn: boolean) => {
     const fd = fillDuration(doc.objects[id], a, bg, doc);
-    return fd > 0 && !drawn ? Math.max(fd, voice(id) - pk) : fd;
+    return fd > 0 && !drawn && voice(id) > 0 ? fit(fd, Math.max(0.2, voice(id) - pk)) : fd;
   };
   // Guessing game: shapes whose colour is new (not the colour just used) are asked about first.
   const guessed = new Set<Id>();
@@ -481,6 +490,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   if (a.sequence === 'shape-by-shape') {
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
+      if (voice(id) > 0) t = Math.max(t, talkEnd);
       const dd = drawTime(id);
       const pk = fillDuration(doc.objects[id], a, bg, doc) > 0 ? pickOf(id) : 0;
       const fd = fillTime(id, pk, dd > 0);
@@ -490,6 +500,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const shapeAfterDraw = dd > 0;
       const d0 = t + dd + (shapeAfterDraw ? sh : 0);
       const ds = linesShown ? 0 : t;
+      talk(id, dd > 0 ? t : d0);
       items.push({ objectId: id, drawStart: ds, drawEnd: linesShown ? 0 : t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
       t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
       addInk(id, items[items.length - 1]);
@@ -499,6 +510,10 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     ids.forEach((id, i) => {
       if (!a.colourOnly && !linesShown && i) t += pauseBefore(ids[i - 1], id);
       const dd = drawTime(id);
+      if (dd > 0 && !a.colourOnly && voice(id) > 0) {
+        t = Math.max(t, talkEnd);
+        talk(id, t);
+      }
       items.push({ objectId: id, drawStart: linesShown ? 0 : t, drawEnd: linesShown ? 0 : t + dd, pickStart: 0, fillStart: 0, fillEnd: 0 });
       if (!a.colourOnly && !linesShown) {
         t += dd + gap;
@@ -519,6 +534,10 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       if (fd > 0) {
         t += pauseBefore(prevFilled, it.objectId);
         prevFilled = it.objectId;
+        if (!(!a.colourOnly && it.drawEnd > it.drawStart) && voice(it.objectId) > 0) {
+          t = Math.max(t, talkEnd);
+          talk(it.objectId, t);
+        }
       }
       const pk = fd > 0 ? pk0 : 0;
       if (pk > 0) Object.assign(it, guessOf(it.objectId));
@@ -543,7 +562,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       if (at) items.push({ objectId: id, drawStart: at[0], drawEnd: at[0], pickStart: at[0], fillStart: at[0], fillEnd: at[1], ink: true });
     }
   const inkEnd = Math.max(0, ...[...inkAt.values()].map((x) => x[1]));
-  const total = Math.max(inkEnd, items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0);
+  const total = Math.max(inkEnd, talkEnd, items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0);
   const res = { doc: doc.objects, layers: doc.layers, ink: inkAt.size ? inkAt : undefined, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;

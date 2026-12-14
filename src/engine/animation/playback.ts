@@ -39,12 +39,26 @@ export function play() {
   const { duration } = documentStore.getState().doc.timeline;
   exact = a.time >= duration ? 0 : a.time;
   a.setPlaying(true);
-  startAudio(exact);
-  last = performance.now();
-  raf = requestAnimationFrame(tick);
+  // The picture waits for the voices and music to be ready (a phone can take a few seconds the
+  // first time), so a voice does not start half-way through or after its shape.
+  const my = ++playToken;
+  let started: number | null = null;
+  const ready = startAudio(exact, () => (started === null ? 0 : (performance.now() - started) / 1000));
+  const go = () => {
+    if (my !== playToken || started !== null || !animationStore.getState().playing) return;
+    started = last = performance.now();
+    raf = requestAnimationFrame(tick);
+  };
+  void ready.then(go, go);
+  setTimeout(go, MAX_SOUND_WAIT);
 }
 
+/** Longest the picture waits for its sound before it plays anyway. */
+const MAX_SOUND_WAIT = 6000;
+let playToken = 0;
+
 export function pause() {
+  playToken++;
   cancelAnimationFrame(raf);
   stopAudio();
   animationStore.getState().setPlaying(false);

@@ -1,7 +1,8 @@
 /**
  * Story voice-over: each step (a shape being drawn, or coloured) can have a
- * line of story and a voice. The voice starts with its step, and the step
- * takes at least as long as its voice, so the picture waits for the story.
+ * line of story and a voice. The voice starts with its step, and the shape
+ * draws or colours a bit slower or faster so it ends with its voice. A long
+ * voice talks on over the next steps; the next step with a voice waits for it.
  * Voices are tied to the shape, so they move with it when the order changes.
  */
 import type { AudioClip, Id, ProjectDocument, StoryLine, StorySettings } from '@/types/document';
@@ -47,6 +48,10 @@ export function voiceLength(doc: Pick<ProjectDocument, 'story'>, id: Id): number
 
 /** Small pause after a voice line before the next step. */
 export const VOICE_PAD = 0.25;
+/** A shape with a voice draws or colours at most this many times slower than usual, to fit its voice (so a long first line does not make a slow start). */
+export const VOICE_SLOW = 1.5;
+/** ...and at most this many times faster, so a short voice does not leave the shape going on alone. */
+export const VOICE_FAST = 3;
 
 export interface StoryStep {
   id: Id;

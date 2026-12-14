@@ -1,7 +1,7 @@
 /**
  * Own voice file: trace the test house, copy the step list, give one voice file
- * and a timed script, check each piece lands on its step, each step waits for
- * its voice, music gets quieter under the voice, and the video has sound.
+ * and a timed script, check each piece lands on its step, each voice ends
+ * before the next, music gets quieter under the voice, and the video has sound.
  *
  * VOICE_FILE=x.wav SCRIPT_FILE=x.txt use your own voice and script (else a
  * made-up "voice" of beeps is used). STEPS_OUT=file writes the step list.
@@ -138,7 +138,7 @@ function beeps(starts, total) {
   const leftover = await page.evaluate(() => Object.values(window.prodraw.documentStore.getState().doc.story.lines).filter((l) => !l.audio).length);
   assert.equal(leftover, 0, 'ready-made lines with no voice are gone: only your voice talks');
   assert.ok(got.out.length >= 3 && got.out.every((x) => x.from === 'file'));
-  assert.ok(got.out.every((x) => x.step >= x.voice), 'each step waits for its voice');
+  assert.ok(got.out.every((x, i) => !i || x.start >= got.out[i - 1].start + got.out[i - 1].voice - 1e-6), 'voices never talk over each other');
   if (!process.env.VOICE_FILE) {
     // Beep k is 0.8 + 0.2k seconds: the quiet bits are cut off.
     const byText = Object.fromEntries(got.out.map((x) => [x.text, x.voice]));
