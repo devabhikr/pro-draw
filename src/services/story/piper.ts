@@ -1,6 +1,7 @@
 /**
- * Free voice maker that runs inside the browser. Two kinds of voices:
- *  - Kokoro: very natural voices (English and Hindi), about 90 MB once.
+ * Free voice maker that runs inside the browser. Three kinds of voices:
+ *  - Kokoro: very natural voices (English and Hindi), full quality, about 160 MB once.
+ *  - Supertonic 3: newer voices that can laugh and sigh, about 390 MB once.
  *  - Piper: smaller, older voices, about 60 MB once.
  * The first time, the voice and its helper files are downloaded and kept in
  * the browser's storage. After that it works offline. No account, no key, no credits.
@@ -11,6 +12,7 @@
 
 /** Helper programs (loaded from a public CDN the first time, then kept). */
 import { pcSpeak } from './pcVoice';
+import { SUPERTONIC_CONFIG, SUPERTONIC_FILES, SUPERTONIC_HOST, dropTags, loadSupertonic, loadSupertonicStyle, supertonicSay, supertonicText, type SupertonicModel, type SupertonicStyle } from './supertonic';
 
 const ORT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 const PHONEMIZE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
@@ -18,14 +20,15 @@ const PHONEMIZE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.
 const VOICE_HOST = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/';
 /** The free Kokoro voices (Apache 2.0). */
 const KOKORO_HOST = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/';
-const KOKORO_MODEL = KOKORO_HOST + 'onnx/model_quantized.onnx';
+/** Full-quality model (the small squeezed one sounded a bit buzzy). */
+const KOKORO_MODEL = KOKORO_HOST + 'onnx/model_fp16.onnx';
 const CACHE = 'prodraw-voices-v1';
 
 export interface VoiceInfo {
   id: string;
   lang: 'en' | 'hi';
   name: string;
-  engine: 'kokoro' | 'piper' | 'pc';
+  engine: 'kokoro' | 'piper' | 'pc' | 'supertonic';
   /** Piper: path of the model on the voice host. Kokoro: the voice's style file. */
   path: string;
   /** Kokoro: the accent the text is read with (en-us, en-gb, hi). */
@@ -40,8 +43,18 @@ const v = (id: string, name: string, mb = 63): VoiceInfo => {
 };
 const k = (who: string, name: string): VoiceInfo => {
   const lang = who[0] === 'h' ? 'hi' : 'en';
-  return { id: `kokoro-${who}`, lang, name, engine: 'kokoro', path: `${KOKORO_HOST}voices/${who}.bin`, accent: lang === 'hi' ? 'hi' : who[0] === 'b' ? 'en-gb' : 'en-us', mb: 92 };
+  return { id: `kokoro-${who}`, lang, name, engine: 'kokoro', path: `${KOKORO_HOST}voices/${who}.bin`, accent: lang === 'hi' ? 'hi' : who[0] === 'b' ? 'en-gb' : 'en-us', mb: 160 };
 };
+/** Supertonic 3 voice: style F1...F5 (women) or M1...M5 (men). */
+const st = (lang: 'en' | 'hi', who: string, extra = ''): VoiceInfo => ({
+  id: `st-${lang}-${who}`,
+  lang,
+  name: `New ${who[0] === 'F' ? 'woman' : 'man'} ${who[1]}${extra} · can laugh/sigh`,
+  engine: 'supertonic',
+  path: who,
+  mb: 390,
+});
+const stAll = (lang: 'en' | 'hi') => ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'].map((w) => st(lang, w));
 
 const pc = (lang: 'en' | 'hi'): VoiceInfo => ({ id: `pc-${lang}`, lang, name: 'PC voice (Chatterbox) · most human, can copy your voice', engine: 'pc', path: '', mb: 0 });
 
@@ -49,6 +62,7 @@ const pc = (lang: 'en' | 'hi'): VoiceInfo => ({ id: `pc-${lang}`, lang, name: 'P
 export const VOICES: VoiceInfo[] = [
   k('af_heart', 'Heart (woman, US) · most natural'),
   pc('en'),
+  ...stAll('en'),
   k('af_bella', 'Bella (woman, US) · lively'),
   k('bf_emma', 'Emma (woman, UK)'),
   k('am_michael', 'Michael (man, US)'),
@@ -59,6 +73,7 @@ export const VOICES: VoiceInfo[] = [
   v('en_GB-alba-medium', 'Alba (woman, UK)'),
   k('hf_alpha', 'Alpha (woman) · natural'),
   pc('hi'),
+  ...stAll('hi'),
   k('hf_beta', 'Beta (woman) · natural'),
   k('hm_omega', 'Omega (man) · natural'),
   v('hi_IN-priyamvada-medium', 'Priyamvada (woman)'),
@@ -130,8 +145,13 @@ export async function voiceDownloaded(id: string): Promise<boolean> {
   const cache = await openCache();
   if (info?.engine === 'pc') return true;
   if (!info || !cache) return false;
-  const urls = info.engine === 'kokoro' ? [KOKORO_MODEL, info.path] : [VOICE_HOST + info.path, VOICE_HOST + info.path + '.json'];
-  urls.push(ORT + 'ort-wasm-simd-threaded.wasm', PHONEMIZE + 'piper_phonemize.data');
+  const urls =
+    info.engine === 'kokoro'
+      ? [KOKORO_MODEL, info.path, PHONEMIZE + 'piper_phonemize.data']
+      : info.engine === 'supertonic'
+        ? [...SUPERTONIC_FILES, ...SUPERTONIC_CONFIG, `voice_styles/${info.path}.json`].map((f) => SUPERTONIC_HOST + f)
+        : [VOICE_HOST + info.path, VOICE_HOST + info.path + '.json', PHONEMIZE + 'piper_phonemize.data'];
+  urls.push(ORT + 'ort-wasm-simd-threaded.wasm');
   for (const u of urls) if (!(await cache.match(u))) return false;
   return true;
 }
@@ -170,10 +190,14 @@ interface Voice {
   config: { audio: { sample_rate: number }; espeak: { voice: string }; inference: { noise_scale: number; length_scale: number; noise_w: number }; num_speakers?: number };
   /** Kokoro: one style per sentence length (510 rows of 256). */
   style?: Float32Array;
+  /** Supertonic: the shared model and this voice's style. */
+  st?: { model: SupertonicModel; style: SupertonicStyle };
 }
 const voices = new Map<string, Promise<Voice>>();
 /** The Kokoro model is shared by all its voices. */
 let kokoroSession: Promise<any> | null = null;
+/** The Supertonic model is shared by all its voices. */
+let supertonicModel: Promise<SupertonicModel> | null = null;
 
 function loadVoice(rt: Runtime, id: string, onProgress?: Progress): Promise<Voice> {
   let p = voices.get(id);
@@ -181,6 +205,13 @@ function loadVoice(rt: Runtime, id: string, onProgress?: Progress): Promise<Voic
     const info = voiceInfo(id);
     if (!info) return Promise.reject(new Error(`Unknown voice "${id}".`));
     p = (async () => {
+      if (info.engine === 'supertonic') {
+        supertonicModel ??= loadSupertonic(rt.ort, getBytes, onProgress);
+        supertonicModel.catch(() => (supertonicModel = null));
+        const model = await supertonicModel;
+        const style = await loadSupertonicStyle(rt.ort, getBytes, info.path);
+        return { session: null, st: { model, style }, config: { audio: { sample_rate: model.cfg.ae.sample_rate }, espeak: { voice: info.lang }, inference: { noise_scale: 0, length_scale: 1, noise_w: 0 } } };
+      }
       if (info.engine === 'kokoro') {
         const style = new Float32Array(await getBytes(info.path));
         kokoroSession ??= getBytes(KOKORO_MODEL, onProgress).then((m) => rt.ort.InferenceSession.create(new Uint8Array(m)));
@@ -338,6 +369,10 @@ export function joinSentences(parts: { pcm: Float32Array; gap: number }[], rate:
 /** Says one sentence. */
 async function sayOne(rt: Runtime, voice: Voice, info: VoiceInfo, text: string): Promise<Float32Array> {
   const { session, config } = voice;
+  if (voice.st) {
+    const { pcm, rate } = await supertonicSay(rt.ort, voice.st.model, voice.st.style, text, info.lang);
+    return trimQuiet(pcm, rate);
+  }
   const ort = rt.ort;
   const big = (a: number[]) => BigInt64Array.from(a.map((n) => BigInt(n)));
   const ph = await phonemize(rt, config.espeak.voice, text);
@@ -371,7 +406,8 @@ export async function speak(id: string, text: string, onProgress?: Progress, pcO
   const info = voiceInfo(id)!;
   const rate = voice.config.audio.sample_rate;
   const parts: { pcm: Float32Array; gap: number }[] = [];
-  for (const s of sentences(text)) {
+  const said = info.engine === 'supertonic' ? supertonicText(text) : dropTags(text);
+  for (const s of sentences(said)) {
     const pcm = await sayOne(rt, voice, info, s.text);
     if (pcm.length) parts.push({ pcm, gap: s.gap });
   }

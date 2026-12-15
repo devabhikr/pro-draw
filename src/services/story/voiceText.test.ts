@@ -33,3 +33,18 @@ describe('natural voice helpers', () => {
     expect(VOICES.filter((v) => v.engine === 'kokoro').length).toBeGreaterThanOrEqual(6);
   });
 });
+
+describe('Supertonic voice tags', () => {
+  it('turns [laughs] and (sighs) into the voice tags and drops others', async () => {
+    const { supertonicText, dropTags, prepText } = await import('./supertonic');
+    expect(supertonicText('Wow [laughs] so pretty (sighs) [whispers] now red.')).toBe('Wow <laugh> so pretty <sigh> now red.');
+    expect(supertonicText('Take a <breath> and go!')).toBe('Take a <breath> and go!');
+    expect(dropTags('Wow [laughs] so pretty <sigh> now red.')).toBe('Wow so pretty now red.');
+    expect(prepText('Hello friends', 'en')).toBe('<en>Hello friends.</en>');
+  });
+
+  it('has new voices in English and Hindi', () => {
+    expect(VOICES.filter((v) => v.engine === 'supertonic' && v.lang === 'en').length).toBe(10);
+    expect(VOICES.filter((v) => v.engine === 'supertonic' && v.lang === 'hi').length).toBe(10);
+  });
+});
