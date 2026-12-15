@@ -217,7 +217,7 @@ export interface DrawAnimation {
   brushSize?: number;
   /** Extra pause (s) before a new part of the picture: a shape that does not touch the one before it. */
   partPause?: number;
-  overrides: Record<Id, { draw?: number; fill?: number }>;
+  overrides: Record<Id, { draw?: number; fill?: number; guess?: boolean }>;
   /**
    * Colour from picture: every shape is coloured with its own part of this
    * coloured picture (shading, shine and glitter included) instead of its flat colour.
@@ -399,6 +399,14 @@ export interface VideoTheme {
   guess?: boolean;
   /** Seconds to think in the guessing game (default 3). */
   guessWait?: number;
+  /** Guessing game: which shapes ask "what colour?": every new colour (default) or only the shapes you tick. */
+  guessPick?: 'new' | 'picked';
+  /** Guessing game: a voice says "What colour is this?", "Oops!" and "Great job!" (on unless false). */
+  guessVoice?: boolean;
+  /** Guessing game: a small coloured copy of the finished picture in a corner, so children can answer (on unless false). */
+  guessCard?: boolean;
+  /** Guessing game: which top corner the copy sits in (default right). */
+  guessCardPos?: 'left' | 'right';
   /** Learn colours: each new colour's name pops up big, and a recap of all colours at the end. */
   learn?: boolean;
   /** Learn colours: also say each colour's name out loud (on unless false). */

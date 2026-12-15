@@ -1,13 +1,15 @@
 /**
  * Guess the colour: trace the test house, turn the game on in the Theme panel,
  * then check the question with the count down, the wrong colour (Oops!) and the
- * right colour (Yes!), the sounds, and the asking story lines.
- * Saves frames as e2e/guess-*.png.
+ * right colour (Great!), the voice (What colour? Oops! Great job!), picking which
+ * shapes ask, the sounds, and the asking story lines.
+ * Saves frames as e2e/guess-*.png. DEMO=1 also exports e2e/guess-demo.mp4 with sound.
  */
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const BASE = process.env.BASE_URL || 'http://localhost:4173';
 (async () => {
   const browser = await chromium.launch();
@@ -76,6 +78,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   await setT(g.pickStart + 1.2);
   let h = await scene();
   assert.ok(h.includes('#ffb703') && h.includes('>?<') && h.includes('>4<'), 'glow, question mark and count down 4');
+  assert.ok(h.includes('guess-card'), 'small finished picture in the corner');
   await frame('ask', g.pickStart + 1.2);
   await setT(g.pickStart + 5 + 1.7 * 0.75);
   h = await scene();
@@ -84,9 +87,45 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   const dip = g.pickStart + g.guess + (g.fillStart - g.pickStart - g.guess) * 0.52;
   await setT(dip + 0.3);
   h = await scene();
-  assert.ok(h.includes('Yes!') && !h.includes('Oops!') && !h.includes('>?<'), 'right colour: Yes!');
+  assert.ok(h.includes('Great!') && !h.includes('Oops!') && !h.includes('>?<'), 'right colour: Great!');
   await frame('right', dip + 0.3);
   await page.screenshot({ path: 'e2e/guess-canvas.png' });
+
+  // The voice: "What colour is this?" for each question, "Oops!", praise.
+  const voices = () =>
+    page.evaluate(() => {
+      const { documentStore, audibleClips } = window.prodraw;
+      return audibleClips(documentStore.getState().doc).filter((c) => c.kind === 'voice').map((c) => [c.src, +c.start.toFixed(2)]);
+    });
+  let v = await voices();
+  console.log('voice clips', v.length, v.slice(0, 5));
+  assert.equal(v.filter((c) => c[0].endsWith('what-colour.mp3')).length, asked.length, 'asks out loud');
+  assert.equal(v.filter((c) => c[0].endsWith('oops.mp3')).length, asked.length, 'oops out loud');
+
+  // Only shapes I pick: none at first, then tick two with the ? buttons in the order list.
+  await page.click('[data-testid=open-theme]');
+  assert.ok(await page.isChecked('[data-testid=guess-voice] input'), 'voice on by default');
+  await page.click('[data-testid=guess-pick] [data-value="picked"]');
+  await page.screenshot({ path: 'e2e/guess-pick-panel.png' });
+  await page.click('.modal footer .btn.primary');
+  assert.equal((await items()).items.filter((i) => i.guess).length, 0, 'nothing picked yet');
+  // Select the layer that is coloured, so its order list shows.
+  await page.evaluate(() => {
+    const { documentStore, selectionStore } = window.prodraw;
+    const d = documentStore.getState().doc;
+    const id = d.layerOrder.find((id) => d.layers[id].drawAnim && d.layers[id].drawAnim.palette && d.layers[id].drawAnim.colourOnly) || d.layerOrder.find((id) => d.layers[id].drawAnim && d.layers[id].drawAnim.palette);
+    selectionStore.setState({ activeLayerId: id });
+  });
+  await page.waitForTimeout(200);
+  const qs = page.locator('[data-testid=order-guess]');
+  assert.ok((await qs.count()) >= 3, '? buttons in the order list');
+  await qs.nth(1).click();
+  await qs.nth(3).click();
+  await page.waitForTimeout(150);
+  const picked = (await items()).items.filter((i) => i.guess);
+  assert.equal(picked.length, 2, 'two picked shapes ask');
+  assert.equal(await page.locator('[data-testid=order-guess].on').count(), 2);
+  await page.locator('.order-list').screenshot({ path: 'e2e/guess-order-list.png' });
 
   // Story: fill lines asks the colour.
   await page.click('[data-testid=open-story]');
@@ -96,6 +135,36 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   console.log('story', lines.slice(0, 3));
   assert.ok(lines.some((l) => /\?/.test(l)), 'asking lines');
   await page.click('.modal footer .btn.primary');
+
+  if (process.env.DEMO) {
+    // Short demo with sound: quick drawing, 3 s to think, the two picked shapes plus one more ask.
+    await qs.nth(5).click();
+    await page.evaluate(() => {
+      const { documentStore, drawAnim } = window.prodraw;
+      documentStore.getState().apply('fast', (d) => {
+        const layers = { ...d.layers };
+        for (const id of d.layerOrder) if (layers[id].drawAnim) layers[id] = { ...layers[id], drawAnim: { ...layers[id].drawAnim, drawSpeed: 2400, maxDraw: 0.45, minDraw: 0.12, fillDuration: 0.9, fillSpeed: undefined, partPause: 0, pickDuration: 0.6, gap: 0.03 } };
+        return { ...d, theme: { ...d.theme, guessWait: 3 }, layers };
+      });
+      const d = documentStore.getState().doc;
+      let total = 0;
+      for (const id of d.layerOrder) if (d.layers[id].drawAnim) total = Math.max(total, drawAnim.drawSchedule(d, d.layers[id]).total);
+      documentStore.getState().apply('len', (x) => ({ ...x, timeline: { ...x.timeline, duration: total + 4 } }));
+    });
+    const mp4Ok = await page.evaluate(async () => typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, avc: { format: 'avc' } })).supported);
+    const type = mp4Ok ? 'mp4' : 'webm';
+    await page.click('button:has-text("Export video")');
+    await page.waitForSelector('[data-testid=export-video]');
+    await page.selectOption('label:has-text("Resolution") select', '720');
+    await page.selectOption('label:has-text("File type") select', type);
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 600000 }), page.click('[data-testid=export-video]')]);
+    const out = `e2e/guess-demo.${type}`;
+    fs.copyFileSync(await dl.path(), out);
+    const streams = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', out]).toString();
+    assert.ok(/audio/.test(streams), 'video has sound');
+    console.log('demo', out);
+    await page.keyboard.press('Escape');
+  }
 
   // Off again: the normal timing comes back.
   await page.click('[data-testid=open-theme]');

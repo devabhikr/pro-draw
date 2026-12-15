@@ -1,7 +1,7 @@
 /**
  * "Guess the colour" video game: before a new colour, the shape glows and a big
  * "?" asks the child. A count down gives time to think. Then the tool picks a
- * wrong colour first ("Oops!", red cross, buzz), then the right one ("Yes!",
+ * wrong colour first ("Oops!", red cross, buzz), then the right one ("Great!",
  * green tick, happy chime) and colours the shape.
  * Everything is worked out from the time, so play, scrub and video export match.
  */
@@ -15,6 +15,23 @@ export const WRONG_REACH = 0.38;
 export const WRONG_DIP = 0.52;
 
 export const guessOn = (doc: Pick<ProjectDocument, 'theme'>) => !!doc.theme?.guess;
+/** Only the shapes ticked by hand ask "what colour?" (not every new colour). */
+export const guessPicked = (doc: Pick<ProjectDocument, 'theme'>) => doc.theme?.guessPick === 'picked';
+/** The voice says "What colour is this?", "Oops!" and "Great job!" (on unless turned off). */
+export const guessVoiceOn = (doc: Pick<ProjectDocument, 'theme'>) => guessOn(doc) && doc.theme?.guessVoice !== false;
+
+/** Words on screen for the wrong and right picks. */
+export const guessWords = (lang: 'en' | 'hi') => (lang === 'hi' ? { wrong: 'अरे!', right: 'शाबाश!' } : { wrong: 'Oops!', right: 'Great!' });
+
+/** Voice clips of the game, in English or Hindi. Praise takes turns so it does not get boring. */
+export function guessClips(lang: 'en' | 'hi') {
+  const L = (name: string, length: { en: number; hi: number }) => ({ src: `sounds/voice/${lang}/${name}.mp3`, length: length[lang] });
+  return {
+    ask: L('what-colour', { en: 1.27, hi: 1.7 }),
+    wrong: L('oops', { en: 0.67, hi: 0.82 }),
+    praise: [L('great-job', { en: 0.91, hi: 1.37 }), L('super', { en: 0.72, hi: 0.89 }), L('well-done', { en: 0.79, hi: 1.03 }), L('wow', { en: 0.62, hi: 0.84 })],
+  };
+}
 /** Seconds to think (the count down). */
 export const guessWait = (doc: Pick<ProjectDocument, 'theme'>) => Math.max(1, Math.min(10, Math.round(themeOf(doc as ProjectDocument).guessWait ?? 3)));
 /** Extra time a guessed colour takes before the normal pick. */
@@ -53,22 +70,22 @@ export function askMarkup(p: Vec2, u: number, k: number, wait: number, hideAt: n
 }
 
 /** Red cross and "Oops!" over the wrong colour. `k`: seconds since the dip. */
-export function wrongMarkup(p: Vec2, u: number, k: number, until: number): string {
+export function wrongMarkup(p: Vec2, u: number, k: number, until: number, word = 'Oops!'): string {
   if (k < 0 || k > until) return '';
   const sc = popScale(k) * (1 - clamp01((k - until + 0.2) / 0.2));
   const shake = Math.sin(k * 40) * Math.exp(-k * 4) * 12;
   const r = u * 0.5;
   const cross = `<g transform="translate(${n1(p.x)} ${n1(p.y)}) rotate(${shake.toFixed(1)}) scale(${sc.toFixed(3)})"><circle r="${n1(r)}" fill="#ff3b3b" stroke="#ffffff" stroke-width="${n1(u * 0.06)}"/><path d="M${n1(-r * 0.45)} ${n1(-r * 0.45)}L${n1(r * 0.45)} ${n1(r * 0.45)}M${n1(r * 0.45)} ${n1(-r * 0.45)}L${n1(-r * 0.45)} ${n1(r * 0.45)}" stroke="#ffffff" stroke-width="${n1(r * 0.28)}" stroke-linecap="round"/></g>`;
-  return cross + label({ x: p.x, y: p.y - r * 2.7 }, 'Oops!', u * 0.75, '#ff3b3b', sc, shake * 0.5);
+  return cross + label({ x: p.x, y: p.y - r * 2.7 }, word, u * 0.75, '#ff3b3b', sc, shake * 0.5);
 }
 
 /** Green tick and "Yes!" over the right colour. `k`: seconds since the dip. */
-export function rightMarkup(p: Vec2, u: number, k: number, until: number): string {
+export function rightMarkup(p: Vec2, u: number, k: number, until: number, word = 'Great!'): string {
   if (k < 0 || k > until) return '';
   const sc = popScale(k) * (1 - clamp01((k - until + 0.25) / 0.25));
   const r = u * 0.5;
   const tick = `<g transform="translate(${n1(p.x)} ${n1(p.y)}) scale(${sc.toFixed(3)})"><circle r="${n1(r)}" fill="#34c759" stroke="#ffffff" stroke-width="${n1(u * 0.06)}"/><path d="M${n1(-r * 0.45)} ${n1(r * 0.02)}L${n1(-r * 0.1)} ${n1(r * 0.38)}L${n1(r * 0.5)} ${n1(-r * 0.35)}" fill="none" stroke="#ffffff" stroke-width="${n1(r * 0.26)}" stroke-linecap="round" stroke-linejoin="round"/></g>`;
-  return tick + label({ x: p.x, y: p.y - r * 2.7 }, 'Yes!', u * 0.75, '#2fa84f', sc, Math.sin(k * 6) * 4);
+  return tick + label({ x: p.x, y: p.y - r * 2.7 }, word, u * 0.75, '#2fa84f', sc, Math.sin(k * 6) * 4);
 }
 
 /** Glow around the shape being asked about (its outline paths, each with its own stroke width). */

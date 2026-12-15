@@ -8,6 +8,7 @@ import { useAllTools, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
 import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { guessOn } from '@/engine/theme/guess';
 import { play, seek } from '@/engine/animation/playback';
 import { outlinesFromStart } from '@/engine/theme/style';
 import { ColorField, IconButton, NumberField, Section, Select, Slider } from '../common/Fields';
@@ -35,6 +36,8 @@ function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { draw
   const order = drawOrder(doc, layer);
   const pick = useUi((s) => s.orderPick);
   const show = useUi((s) => s.showOrderNumbers);
+  // Guessing game: a ? on each coloured shape; lit when that shape asks "what colour?".
+  const asks = guessOn(doc) && layer.drawAnim.palette ? new Set(drawSchedule(doc, layer).items.filter((it) => it.guess).map((it) => it.objectId)) : null;
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const picking = pick?.layerId === layer.id;
@@ -94,6 +97,21 @@ function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { draw
               <span className="order-num">{i + 1}</span>
               <span className="order-swatch" style={{ background: swatchOf(o) }} />
               <span className="order-name">{o.name}</span>
+              {asks && fillDuration(o, layer.drawAnim, backgroundColour(doc), doc) > 0 && (
+                <button
+                  type="button"
+                  className={`order-guess ${asks.has(id) ? 'on' : ''}`}
+                  data-testid="order-guess"
+                  aria-pressed={asks.has(id)}
+                  title={asks.has(id) ? 'Asks "What colour?" here. Tap to stop asking.' : 'Tap to ask "What colour?" for this shape'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    cmd.setShapeGuess(id, !asks.has(id));
+                  }}
+                >
+                  ?
+                </button>
+              )}
               <span className="order-grip" aria-hidden>
                 ⋮⋮
               </span>
@@ -326,6 +344,11 @@ export function DrawAnimObjectSection({ obj }: { obj: SceneObject }) {
         <NumberField label="Draw" value={ov.draw ?? +drawDuration(obj, layer.drawAnim).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { draw: v })} title="Time to draw this shape's lines" />
         <NumberField label="Colour" value={ov.fill ?? +fillDuration(obj, layer.drawAnim, backgroundColour(doc), doc).toFixed(2)} min={0} max={60} step={0.1} precision={1} suffix="s" onChange={(v) => cmd.setDrawOverride(obj.id, { fill: v })} title="Time to colour in this shape" />
       </div>
+      {guessOn(doc) && layer.drawAnim.palette && fillDuration(obj, layer.drawAnim, backgroundColour(doc), doc) > 0 && (
+        <label className="check" data-testid="shape-guess">
+          <input type="checkbox" checked={!!item?.guess} onChange={(e) => cmd.setShapeGuess(obj.id, e.target.checked)} /> Ask &quot;What colour?&quot; for this shape (guessing game)
+        </label>
+      )}
       {(ov.draw !== undefined || ov.fill !== undefined) && (
         <button type="button" className="btn small" onClick={() => cmd.setDrawOverride(obj.id, { draw: undefined, fill: undefined })}>
           Use automatic timing

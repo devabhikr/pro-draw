@@ -809,6 +809,22 @@ export function moveInDrawOrder(objectId: Id, delta: number) {
   apply('Change drawing order', (x) => updateLayer(x, l.id, { drawAnim: { ...l.drawAnim, order, orderPreset: 'custom' } }));
 }
 
+/** Guessing game: ask "what colour?" for this shape (true), never (false), or as the theme says (undefined). */
+export function setShapeGuess(objectId: Id, guess: boolean | undefined) {
+  const o = doc().objects[objectId];
+  if (!o) return;
+  apply(guess ? 'Ask colour for shape' : 'No colour question for shape', (x) => {
+    const l = x.layers[o.layerId];
+    if (!hasDrawAnim(l)) return x;
+    const cur = { ...l.drawAnim.overrides[objectId] };
+    if (guess === undefined) delete cur.guess;
+    else cur.guess = guess;
+    const overrides = { ...l.drawAnim.overrides, [objectId]: cur };
+    if (!Object.keys(cur).length) delete overrides[objectId];
+    return growTimeline(updateLayer(x, l.id, { drawAnim: { ...l.drawAnim, overrides } }));
+  });
+}
+
 /** Per-shape timing override (undefined restores the automatic timing). */
 export function setDrawOverride(objectId: Id, patch: { draw?: number; fill?: number }) {
   const o = doc().objects[objectId];
