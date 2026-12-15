@@ -2225,3 +2225,12 @@ kbd {
 .voice-file .script-box {
   font-family: ui-monospace, monospace;
 }
+/* Voice editor (own voice file) */
+.voice-editor { margin: 6px 0; }
+.voice-wave-wrap { width: 100%; border: 1px solid var(--border-2); border-radius: 6px; overflow: hidden; }
+.voice-wave { display: block; touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.voice-zoom { align-items: center; gap: 6px; margin: 4px 0; }
+.voice-zoom input[type='range'], .voice-zoom .grow { flex: 1; }
+.voice-time { margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
+.voice-file .small.warn { color: var(--warn); }
+.voice-editor .btn.small { gap: 4px; }
