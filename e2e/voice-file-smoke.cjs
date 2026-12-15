@@ -5,7 +5,8 @@
  *
  * VOICE_FILE=x.wav SCRIPT_FILE=x.txt use your own voice and script (else a
  * made-up "voice" of beeps is used). STEPS_OUT=file writes the step list.
- * MUSIC=1 adds the built-in happy tune. DEMO=1 draws faster and exports a video.
+ * MUSIC=1 adds the built-in happy tune (or MUSIC=sounds/music/x.mp3 a ready-made one). AUTO=1 gives the made-up voice
+ * a script with no times, so the app finds each line by the pauses. DEMO=1 draws faster and exports a video.
  */
 const { chromium, devices } = require('playwright');
 const assert = require('node:assert/strict');
@@ -78,7 +79,7 @@ function beeps(starts, total) {
   }
   if (process.env.MUSIC) {
     await page.click('[data-testid=open-sound]');
-    await page.click('[data-testid="add-sfx:tune-happy"]');
+    await page.click(process.env.MUSIC === '1' ? '[data-testid="add-sfx:tune-happy"]' : `[data-testid="add-${process.env.MUSIC}"]`);
     await page.keyboard.press('Escape');
   }
 
@@ -107,7 +108,9 @@ function beeps(starts, total) {
     const colourAt = phases.indexOf('colour') + 1;
     const starts = [0.5, 2.5, 5, 8];
     voice = { name: 'voice.wav', mimeType: 'audio/wav', buffer: beeps(starts, 11) };
-    script = `My house video\n0:00.5 First the big house\n0:02.5 - Now the roof\n[0:05] ${colourAt}. Colour it\n0:08 #2 Last one`;
+    script = process.env.AUTO
+      ? `First the big house\nNow the roof\n${colourAt}. Colour it\n#2 Last one`
+      : `My house video\n0:00.5 First the big house\n0:02.5 - Now the roof\n[0:05] ${colourAt}. Colour it\n0:08 #2 Last one`;
   }
   await page.setInputFiles('[data-testid=voice-file-input]', voice);
   await page.waitForSelector('[data-testid=voice-file] .small.ok');
@@ -143,8 +146,9 @@ function beeps(starts, total) {
     // Beep k is 0.8 + 0.2k seconds: the quiet bits are cut off.
     const byText = Object.fromEntries(got.out.map((x) => [x.text, x.voice]));
     // (Each beep starts right at its time, so it gets no gap before it.)
-    assert.ok(Math.abs(byText['First the big house'] - 0.86) < 0.04, 'piece 1 trimmed: ' + byText['First the big house']);
-    assert.ok(Math.abs(byText['Last one'] - 1.46) < 0.04, 'piece 4 trimmed: ' + byText['Last one']);
+    const tol = process.env.AUTO ? 0.08 : 0.04;
+    assert.ok(Math.abs(byText['First the big house'] - 0.86) < tol, 'piece 1 trimmed: ' + byText['First the big house']);
+    assert.ok(Math.abs(byText['Last one'] - 1.46) < tol, 'piece 4 trimmed: ' + byText['Last one']);
     assert.ok(byText['Colour it'], 'numbered colour step got its line');
   }
   assert.ok(got.duck, 'music goes quieter under the voice');

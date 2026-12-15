@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseScript, parseTime, placeScript, stepListText, trimQuiet } from './script';
+import { findLineStarts, parsePlainLines, parseScript, parseTime, placeScript, scriptHasTimes, stepListText, trimQuiet } from './script';
 
 describe('voice file script', () => {
   it('reads times', () => {
@@ -65,5 +65,36 @@ describe('voice file script', () => {
     const [a, b] = trimQuiet(pcm, 100, 0, 1000);
     expect(a).toBe(394);
     expect(b).toBe(606);
+  });
+});
+
+describe('voice file without times', () => {
+  const rate = 8000;
+  /** Talking (a tone) for each [start, end] in seconds, quiet in between. */
+  const voice = (parts: [number, number][], len: number) => {
+    const pcm = new Float32Array(Math.round(len * rate));
+    for (const [a, b] of parts) for (let i = Math.round(a * rate); i < Math.round(b * rate); i++) pcm[i] = 0.3 * Math.sin(i * 0.3);
+    return pcm;
+  };
+
+  it('reads plain lines with step numbers', () => {
+    expect(parsePlainLines('Draw a circle\n\n5. Colour the sun\n')).toEqual([{ text: 'Draw a circle' }, { step: 5, text: 'Colour the sun' }]);
+    expect(scriptHasTimes('Draw a circle')).toBe(false);
+    expect(scriptHasTimes('0:01 Draw a circle')).toBe(true);
+  });
+
+  it('finds where each line starts from the pauses', () => {
+    // Three lines, the second has a short pause inside it (between two sentences).
+    const pcm = voice([[0.5, 2], [2.8, 4], [4.25, 5.5], [6.4, 8]], 9);
+    const t = findLineStarts(pcm, rate, [20, 40, 20]);
+    expect(t).toHaveLength(3);
+    expect(t[0]).toBeCloseTo(0.45, 1);
+    expect(t[1]).toBeCloseTo(2.75, 1);
+    expect(t[2]).toBeCloseTo(6.35, 1);
+  });
+
+  it('gives fewer starts when there are not enough pauses', () => {
+    const pcm = voice([[0.2, 3]], 4);
+    expect(findLineStarts(pcm, rate, [10, 10])).toHaveLength(1);
   });
 });

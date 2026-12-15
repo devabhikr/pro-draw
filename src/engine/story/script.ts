@@ -138,3 +138,116 @@ export function trimQuiet(pcm: Float32Array, rate: number, from: number, to: num
   const pad = Math.round(rate * 0.06);
   return a >= b ? [from, from] : [Math.max(from, a - pad), Math.min(to, b + pad)];
 }
+
+/**
+ * A script with no times: one line per row, a step number in front if you want
+ * ("5. Now colour the sun"). Empty rows and a title-like first row with ":" are kept as lines too,
+ * so only truly empty rows are skipped.
+ */
+export function parsePlainLines(text: string): { step?: number; text: string }[] {
+  return text
+    .replace(/\r/g, '')
+    .split('\n')
+    .map((r) => r.trim())
+    .filter(Boolean)
+    .map(stepOf)
+    .filter((l) => l.text);
+}
+
+/** Does the script have any times in it? */
+export const scriptHasTimes = (text: string) => parseScript(text).length > 0;
+
+const FRAME = 0.02;
+
+/**
+ * Finds where each of `lines` starts in one voice file, by itself (no times written).
+ * It looks for the quiet pauses between lines: the longest pauses near where each line
+ * should start (judged by how long its words are) are picked. Works for any language.
+ * Returns one start time (seconds) per line, or fewer when the voice has too few pauses.
+ */
+export function findLineStarts(pcm: Float32Array, rate: number, lineLengths: number[]): number[] {
+  const n = lineLengths.length;
+  const hop = Math.max(1, Math.round(rate * FRAME));
+  const frames = Math.floor(pcm.length / hop);
+  if (!n || !frames) return [];
+  const rms = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    let s = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i++) s += pcm[i] * pcm[i];
+    rms[f] = Math.sqrt(s / hop);
+  }
+  // "Loud" = talking. The bar is set from the loud parts, so soft and loud files both work.
+  const sorted = Float32Array.from(rms).sort();
+  const loud = sorted[Math.floor(frames * 0.9)] || 0;
+  const th = Math.max(0.002, loud * 0.12);
+  const on = Array.from(rms, (v) => v >= th);
+  // Ignore tiny clicks: a talking run must be at least 60 ms.
+  let f = 0;
+  while (f < frames) {
+    if (!on[f]) {
+      f++;
+      continue;
+    }
+    let g = f;
+    while (g < frames && on[g]) g++;
+    if ((g - f) * FRAME < 0.06) for (let k = f; k < g; k++) on[k] = false;
+    f = g;
+  }
+  const first = on.indexOf(true);
+  const last = on.lastIndexOf(true);
+  if (first < 0) return [];
+  const t0 = first * FRAME;
+  if (n === 1) return [Math.max(0, t0 - 0.05)];
+  // Pauses inside the talking: [start of quiet, start of next talking].
+  const gaps: { at: number; len: number }[] = [];
+  for (let k = first; k <= last; ) {
+    if (on[k]) {
+      k++;
+      continue;
+    }
+    let e = k;
+    while (e <= last && !on[e]) e++;
+    const len = (e - k) * FRAME;
+    if (len >= 0.12) gaps.push({ at: e * FRAME, len });
+    k = e;
+  }
+  if (!gaps.length) return [Math.max(0, t0 - 0.05)];
+  const span = (last + 1) * FRAME - t0;
+  const total = lineLengths.reduce((a, b) => a + Math.max(1, b), 0);
+  let acc = 0;
+  const expected = lineLengths.slice(0, -1).map((c) => t0 + (span * (acc += Math.max(1, c))) / total);
+  const sigma = Math.max(1.2, span / (2 * n));
+  const score = (g: { at: number; len: number }, k: number) => g.len / (1 + ((g.at - expected[k]) / sigma) ** 2);
+  // Pick n-1 pauses in time order with the best total score (when there are enough).
+  const want = Math.min(n - 1, gaps.length);
+  const G = gaps.length;
+  const best: Float64Array[] = [];
+  const from: Int32Array[] = [];
+  for (let k = 0; k < want; k++) {
+    best.push(new Float64Array(G).fill(-Infinity));
+    from.push(new Int32Array(G).fill(-1));
+    // The k-th boundary should match the expected line it stands for; when there are too few pauses, match by position.
+    const ek = want === n - 1 ? k : Math.round(((k + 1) * (n - 1)) / (want + 1)) - 1;
+    let runBest = -Infinity;
+    let runIdx = -1;
+    for (let j = k; j < G - (want - 1 - k); j++) {
+      if (k > 0 && best[k - 1][j - 1] > runBest) {
+        runBest = best[k - 1][j - 1];
+        runIdx = j - 1;
+      }
+      const prev = k === 0 ? 0 : runBest;
+      if (prev === -Infinity) continue;
+      best[k][j] = prev + score(gaps[j], Math.max(0, ek));
+      from[k][j] = runIdx;
+    }
+  }
+  let j = -1;
+  let top = -Infinity;
+  best[want - 1].forEach((v, i) => v > top && ((top = v), (j = i)));
+  const picked: number[] = [];
+  for (let k = want - 1; k >= 0 && j >= 0; k--) {
+    picked.unshift(gaps[j].at);
+    j = from[k][j];
+  }
+  return [Math.max(0, t0 - 0.05), ...picked.map((t) => Math.max(0, t - 0.05))];
+}
