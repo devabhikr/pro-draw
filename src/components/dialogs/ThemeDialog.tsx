@@ -57,6 +57,10 @@ const LOOKS: [NonNullable<VideoTheme['colourLook']>, string][] = [
   ['crayon', 'Real crayon'],
   ['marker', 'Real marker'],
 ];
+const CARD_POS: ['left' | 'right', string][] = [
+  ['left', 'Top left'],
+  ['right', 'Top right'],
+];
 const GUESS_PICKS: ['new' | 'picked', string][] = [
   ['new', 'Every new colour'],
   ['picked', 'Only shapes I pick'],
@@ -396,6 +400,15 @@ export function ThemeDialog() {
             <label className="check" data-testid="guess-voice">
               <input type="checkbox" checked={theme.guessVoice !== false} onChange={(e) => cmd.setTheme({ guessVoice: e.target.checked })} /> Voice: &quot;What colour is this?&quot;, &quot;Oops!&quot;, &quot;Great job!&quot; and the colour name (English or Hindi, as the Story language)
             </label>
+            <label className="check" data-testid="guess-card">
+              <input type="checkbox" checked={theme.guessCard !== false} onChange={(e) => cmd.setTheme({ guessCard: e.target.checked })} /> Show the finished picture small in a corner, so kids can look and answer
+            </label>
+            {theme.guessCard !== false && (
+              <div className="theme-row">
+                <span className="muted small">Corner</span>
+                <Choice testid="guess-card-pos" items={CARD_POS} value={theme.guessCardPos ?? 'right'} onPick={(v) => cmd.setTheme({ guessCardPos: v })} />
+              </div>
+            )}
             <div className="theme-row">
               <span className="muted small">Which shapes ask</span>
               <Choice testid="guess-pick" items={GUESS_PICKS} value={theme.guessPick ?? 'new'} onPick={(v) => cmd.setTheme({ guessPick: v })} />

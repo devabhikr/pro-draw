@@ -12,6 +12,7 @@ import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
 import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
 import { guessClips, guessVoiceOn, guessWait, WRONG_DIP, WRONG_LEN } from './guess';
 import { voiceLength } from '../story/story';
+import { guessCardMarkup } from './guessCard';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
 import { nameTraceMarkup } from './nameTrace';
 import { learnLang, learnOn, recapLen, recapMarkup, recapPer } from './learn';
@@ -354,7 +355,7 @@ export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const gp = picturePause(doc);
-  return rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + finishShowMarkup(doc, t);
+  return rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + guessCardMarkup(doc, t) + finishShowMarkup(doc, t);
 }
 
 function shapeCard(doc: ProjectDocument, t: number): string {

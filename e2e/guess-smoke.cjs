@@ -78,6 +78,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   await setT(g.pickStart + 1.2);
   let h = await scene();
   assert.ok(h.includes('#ffb703') && h.includes('>?<') && h.includes('>4<'), 'glow, question mark and count down 4');
+  assert.ok(h.includes('guess-card'), 'small finished picture in the corner');
   await frame('ask', g.pickStart + 1.2);
   await setT(g.pickStart + 5 + 1.7 * 0.75);
   h = await scene();

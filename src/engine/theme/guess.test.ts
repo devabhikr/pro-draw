@@ -10,6 +10,7 @@ import { templateLines } from '../story/templates';
 import { DEFAULT_THEME } from './theme';
 import { guessLen, WRONG_LEN } from './guess';
 import { dipTime, guessSoundTimes } from './fun';
+import { guessCardMarkup } from './guessCard';
 
 const style = (color: string) => ({ fill: { kind: 'solid' as const, color }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } });
 
@@ -96,5 +97,17 @@ describe('guess the colour game', () => {
     const picked = withOv({ ...base, theme: { ...base.theme, guessPick: 'picked' } } as ProjectDocument, { [ids[2]]: { guess: true } });
     expect(items(picked).map((i) => !!i.guess)).toEqual([false, false, true]);
     expect(guessSoundTimes(picked).wrong).toHaveLength(1);
+  });
+
+  it('shows a small finished copy in a corner while colouring, with the asked shape blinking', () => {
+    const d = doc(['#ff0000', '#0000ff'], true);
+    const it0 = items(d)[0];
+    const at = guessCardMarkup(d, it0.pickStart + 1);
+    expect(at).toContain('guess-card');
+    expect(at).toContain('#ffb703');
+    expect(at).toContain('#ff0000');
+    expect(guessCardMarkup(d, 0)).toBe('');
+    expect(guessCardMarkup({ ...d, theme: { ...d.theme, guessCard: false } } as ProjectDocument, it0.pickStart + 1)).toBe('');
+    expect(guessCardMarkup(doc(['#ff0000', '#0000ff'], false), it0.pickStart + 1)).toBe('');
   });
 });

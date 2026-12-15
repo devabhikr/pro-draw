@@ -403,6 +403,10 @@ export interface VideoTheme {
   guessPick?: 'new' | 'picked';
   /** Guessing game: a voice says "What colour is this?", "Oops!" and "Great job!" (on unless false). */
   guessVoice?: boolean;
+  /** Guessing game: a small coloured copy of the finished picture in a corner, so children can answer (on unless false). */
+  guessCard?: boolean;
+  /** Guessing game: which top corner the copy sits in (default right). */
+  guessCardPos?: 'left' | 'right';
   /** Learn colours: each new colour's name pops up big, and a recap of all colours at the end. */
   learn?: boolean;
   /** Learn colours: also say each colour's name out loud (on unless false). */
