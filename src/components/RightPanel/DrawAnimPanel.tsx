@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { useAllTools, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
-import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim, mirrorOn, twinsOf } from '@/engine/animation/drawAnim';
 import { guessOn } from '@/engine/theme/guess';
 import { play, seek } from '@/engine/animation/playback';
 import { outlinesFromStart } from '@/engine/theme/style';
@@ -29,6 +29,31 @@ const fmt = (s: number) => `${s.toFixed(1)}s`;
 const swatchOf = (o: SceneObject) => (o.fill.kind === 'solid' ? o.fill.color : o.stroke.paint.kind === 'solid' ? o.stroke.paint.color : '#888');
 
 /**
+ * "Matching sides" on/off: in a picture that is the same left and right (a butterfly),
+ * each part's twin on the other side gets the same colour straight after it.
+ * It is for the whole video (every layer), so one tap is enough.
+ */
+function MirrorButton({ doc, layer }: { doc: ProjectDocument; layer: Layer & { drawAnim: DrawAnimation } }) {
+  const on = mirrorOn(doc);
+  const pairs = on ? twinsOf(doc, layer).size / 2 : 0;
+  return (
+    <div className="row">
+      <button
+        type="button"
+        className={`btn small ${on ? 'primary' : ''}`}
+        data-testid="mirror-order"
+        aria-pressed={on}
+        onClick={() => cmd.setTheme({ mirror: !on })}
+        title="For a picture that is the same on both sides: colour one part, then its twin on the other side with the same colour, before a new colour"
+      >
+        ↔ Matching sides: {on ? 'ON' : 'OFF'}
+      </button>
+      {on && <span className="muted small">{pairs ? `${pairs} pair${pairs > 1 ? 's' : ''} found` : 'No matching pairs here'}</span>}
+    </div>
+  );
+}
+
+/**
  * The drawing order as a list: drag a row to move it, or use "Click shapes in order"
  * to click them on the canvas one after another. Numbers match the badges on the canvas.
  */
@@ -38,6 +63,7 @@ function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { draw
   const show = useUi((s) => s.showOrderNumbers);
   // Guessing game: a ? on each coloured shape; lit when that shape asks "what colour?".
   const asks = guessOn(doc) && layer.drawAnim.palette ? new Set(drawSchedule(doc, layer).items.filter((it) => it.guess).map((it) => it.objectId)) : null;
+  const twins = mirrorOn(doc) ? twinsOf(doc, layer) : null;
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const picking = pick?.layerId === layer.id;
@@ -97,6 +123,11 @@ function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { draw
               <span className="order-num">{i + 1}</span>
               <span className="order-swatch" style={{ background: swatchOf(o) }} />
               <span className="order-name">{o.name}</span>
+              {twins?.has(id) && (
+                <span className="order-twin muted small" title="Twin of the part next to it (other side)">
+                  ↔
+                </span>
+              )}
               {asks && fillDuration(o, layer.drawAnim, backgroundColour(doc), doc) > 0 && (
                 <button
                   type="button"
@@ -183,6 +214,7 @@ export function DrawAnimLayerSection() {
       </div>
       <LineThickness doc={doc} layerId={layer.id} />
       <Select label="Order" value={a.orderPreset} options={PRESETS} onChange={(v) => v !== 'custom' && set({ orderPreset: v })} title="Which shapes are drawn first. Pick one, then fine-tune below." />
+      <MirrorButton doc={doc} layer={layer} />
       <OrderList doc={doc} layer={layer} />
       <label className="check">
         <input type="checkbox" checked={!!a.colourOnly} onChange={(e) => set({ colourOnly: e.target.checked })} /> Colour only (lines are on another layer)

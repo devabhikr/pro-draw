@@ -415,6 +415,8 @@ export interface VideoTheme {
   namePos?: Vec2;
   /** Language of the colour names, shown and said (default: the Story language, else English). */
   nameLang?: 'en' | 'hi';
+  /** Matching sides one after another: in a picture that is the same left and right, each part's twin is drawn and coloured right after it. */
+  mirror?: boolean;
   /** Counting: shapes of the same colour get numbers 1, 2, 3… as they are coloured, and a count at the end. */
   count?: boolean;
   /** Guess the picture: the drawing stops part way to ask "what is it?", then shows the answer. */
