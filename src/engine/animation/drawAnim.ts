@@ -28,6 +28,7 @@ import { outlinesFromStart } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessPicked, guessWords, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
+import { mirrorOrder, mirrorTwins } from './mirror';
 import { ownHandMarkup, ownHandOf } from '../theme/ownHand';
 import { colourLookOf, crayonDefs, lookOverlay } from '../theme/colourLook';
 import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -116,7 +117,26 @@ export function drawOrder(doc: ProjectDocument, layer: Layer & { drawAnim: DrawA
   const set = new Set(ids);
   const listed = layer.drawAnim.order.filter((id) => set.has(id));
   const listedSet = new Set(listed);
-  return [...listed, ...ids.filter((id) => !listedSet.has(id))];
+  const order = [...listed, ...ids.filter((id) => !listedSet.has(id))];
+  return mirrorOn(doc) ? mirrorOrder(order, twinsOf(doc, layer)) : order;
+}
+
+/** "Matching sides one after another" (Theme → mirror): each part's twin on the other side comes right after it. */
+export const mirrorOn = (doc: Pick<ProjectDocument, 'theme'>) => !!doc.theme?.mirror;
+
+const twinCache = new WeakMap<Layer, { objects: ProjectDocument['objects']; twins: Map<Id, Id> }>();
+
+/** Matching left/right parts of a layer (same colour, same size, mirrored place). */
+export function twinsOf(doc: ProjectDocument, layer: Layer): Map<Id, Id> {
+  const c = twinCache.get(layer);
+  if (c && c.objects === doc.objects) return c.twins;
+  const items = layer.objectIds
+    .map((id) => doc.objects[id])
+    .filter((o): o is PathObject => !!o && o.visible && o.kind === 'path' && !o.sticker)
+    .map((o) => ({ id: o.id, b: worldBounds(o), colour: o.fill.kind !== 'none' ? colorOfPaint(o.fill, '#888888') : colorOfPaint(o.stroke.paint, '#1d1d24') }));
+  const twins = mirrorTwins(items);
+  twinCache.set(layer, { objects: doc.objects, twins });
+  return twins;
 }
 
 /**
@@ -361,7 +381,10 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     const q = worldBounds(doc.objects[y]);
     return p.minX - near <= q.maxX && q.minX - near <= p.maxX && p.minY - near <= q.maxY && q.minY - near <= p.maxY;
   };
-  const pauseBefore = (prev: Id | undefined, id: Id) => (partPause > 0 && prev && !touches(prev, id) ? partPause : 0);
+  // Matching sides: a part's twin comes right after it, with no pause and (same colour) no new trip to the colours.
+  const twins = mirrorOn(doc) ? twinsOf(doc, layer) : null;
+  const isTwin = (prev: Id | undefined, id: Id) => !!prev && twins?.get(prev) === id;
+  const pauseBefore = (prev: Id | undefined, id: Id) => (partPause > 0 && prev && !touches(prev, id) && !isTwin(prev, id) ? partPause : 0);
   // Story voice: the voice starts with its step, and the shape's speed fits the voice so both end
   // together (at most VOICE_SLOW times slower or VOICE_FAST times faster than usual). A voice longer
   // than that keeps talking over the next steps; the next step with a voice waits for it to end.
@@ -487,6 +510,8 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const named = (id: Id) => shapeIds?.get(id);
   const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
   const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0) + (silly.get(id)?.len ?? 0);
+  /** The colour trip, or none for a twin coloured straight after its pair (the brush already has the colour). */
+  const pickAfter = (prev: Id | undefined, id: Id) => (isTwin(prev, id) && pickOf(id) === pick ? 0 : pickOf(id));
   const guessOf = (id: Id) => {
     const sl = silly.get(id);
     return { ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}), ...(sl ? { silly: sl.len, sillyColour: sl.colour } : {}) };
@@ -496,7 +521,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       t += i ? pauseBefore(ids[i - 1], id) : 0;
       if (voice(id) > 0) t = Math.max(t, talkEnd);
       const dd = drawTime(id);
-      const pk = fillDuration(doc.objects[id], a, bg, doc) > 0 ? pickOf(id) : 0;
+      const pk = fillDuration(doc.objects[id], a, bg, doc) > 0 ? pickAfter(ids[i - 1], id) : 0;
       const fd = fillTime(id, pk, dd > 0);
       // Shapes: wait after the line (or after the colour when it is not drawn) while the name shows.
       const kind = named(id);
@@ -533,7 +558,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     });
     let prevFilled: Id | undefined;
     for (const it of items) {
-      const pk0 = fillDuration(doc.objects[it.objectId], a, bg, doc) > 0 ? pickOf(it.objectId) : 0;
+      const pk0 = fillDuration(doc.objects[it.objectId], a, bg, doc) > 0 ? pickAfter(prevFilled, it.objectId) : 0;
       const fd = fillTime(it.objectId, pk0, !a.colourOnly && it.drawEnd > it.drawStart);
       if (fd > 0) {
         t += pauseBefore(prevFilled, it.objectId);
