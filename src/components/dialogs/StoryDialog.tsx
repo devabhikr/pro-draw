@@ -476,7 +476,10 @@ export function StoryDialog() {
             have === false &&
             need > 0 &&
             info?.engine !== 'pc' && (
-              <p className="note">The first time, the voice is downloaded once (about {info?.mb ?? 60} MB, free). After that it works without internet.</p>
+              <p className="note">
+                The first time, the voice is downloaded once (about {info?.mb ?? 60} MB, free). After that it works without internet.
+                {info?.engine === 'supertonic' && <> This voice can laugh, breathe and sigh: write <b>[laughs]</b>, <b>[breath]</b> or <b>[sighs]</b> in a line.</>}
+              </p>
             )
           )}
           <VoiceFilePanel steps={steps} s={s} listen={listen} />
