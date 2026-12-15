@@ -9,6 +9,7 @@ import { pictureAnswer } from '@/engine/theme/picture';
 import { loadSource, readAudioBlob } from '@/services/audio/audioSources';
 import { defaultVoice, speak, voiceInfo, wavBlob, type Progress } from '@/services/story/piper';
 import { findLineStarts, parsePlainLines, parseScript, placeScript, trimQuiet, type ScriptLine } from '@/engine/story/script';
+import type { EditedVoice, VoiceMark } from '@/engine/story/voiceEdit';
 import { growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
@@ -190,35 +191,50 @@ function monoAt(buf: AudioBuffer, rate: number): Float32Array {
 
 const PIECE_RATE = 24000;
 
+/** Your voice file as one mono voice to edit (no marks yet). */
+export async function loadVoiceForEdit(src: string): Promise<EditedVoice> {
+  return { pcm: monoAt(await loadSource(src), PIECE_RATE), rate: PIECE_RATE, marks: [] };
+}
+
 /**
- * Your own voice file and its timed script: cuts the voice at the script's times
- * and puts each piece on its step (the step then waits for it). One undo step.
- * Lines with a step number go to that step; the rest go to the draw steps in order.
+ * Where each line of the script starts in the voice: the times you wrote, or (with no times)
+ * found by the pauses in the voice. `missed` = lines that found no place.
  */
-export async function applyVoiceFile(voice: { src: string }, script: string): Promise<{ placed: number; unused: number }> {
-  const buf = await loadSource(voice.src);
+export function findVoiceMarks(v: EditedVoice, script: string): { marks: VoiceMark[]; missed: number } {
+  const timed: ScriptLine[] = parseScript(script);
+  if (timed.length) return { marks: timed.map(({ start, text, step }) => ({ start, text, step })), missed: 0 };
+  // No times written: the app finds where each line starts by the pauses in the voice.
+  const plain = parsePlainLines(script);
+  if (!plain.length) throw new Error('Write one line for each step (times are not needed).');
+  const starts = findLineStarts(v.pcm, v.rate, plain.map((l) => l.text.length));
+  if (!starts.length) throw new Error('No voice was heard in that file.');
+  return { marks: starts.map((start, i) => ({ ...plain[i], start })), missed: plain.length - starts.length };
+}
+
+/** Which step each mark goes on (same rule as when the voice is put on the steps). -1: none. */
+export function markSteps(v: EditedVoice): number[] {
+  const steps = storySteps(doc());
+  const { pieces } = placeScript(v.marks, steps, v.pcm.length / v.rate);
+  return v.marks.map((m) => pieces.find((p) => p.start === m.start && p.text === m.text)?.step ?? -1);
+}
+
+/**
+ * Cuts the (edited) voice at its marks and puts each piece on its step (the step then
+ * waits for it). One undo step. Lines with a step number go to that step; the rest go
+ * to the draw steps in order.
+ */
+export async function applyEditedVoice(v: EditedVoice, missed = 0): Promise<{ placed: number; unused: number }> {
   const d = doc();
   const steps = storySteps(d);
   if (!steps.length) throw new Error('This picture has no steps yet.');
-  const pcm = monoAt(buf, PIECE_RATE);
-  let lines: ScriptLine[] = parseScript(script);
-  let missed = 0;
-  if (!lines.length) {
-    // No times written: the app finds where each line starts by the pauses in the voice.
-    const plain = parsePlainLines(script);
-    if (!plain.length) throw new Error('Write one line for each step (times are not needed).');
-    const starts = findLineStarts(pcm, PIECE_RATE, plain.map((l) => l.text.length));
-    if (!starts.length) throw new Error('No voice was heard in that file.');
-    lines = starts.map((start, i) => ({ ...plain[i], start }));
-    missed = plain.length - starts.length;
-  }
-  const { pieces, unused } = placeScript(lines, steps, buf.duration);
+  const { pcm, rate } = v;
+  const { pieces, unused } = placeScript(v.marks, steps, pcm.length / rate);
   if (!pieces.length) throw new Error('The script times are after the end of the voice file.');
   const made: Record<Id, StoryLine> = {};
   for (const p of pieces) {
-    const [a, b] = trimQuiet(pcm, PIECE_RATE, Math.round(p.start * PIECE_RATE), Math.min(pcm.length, Math.round(p.end * PIECE_RATE)));
-    if (b - a < PIECE_RATE * 0.1) continue;
-    const { src, length } = await readAudioBlob(wavBlob(pcm.slice(a, b), PIECE_RATE));
+    const [a, b] = trimQuiet(pcm, rate, Math.round(p.start * rate), Math.min(pcm.length, Math.round(p.end * rate)));
+    if (b - a < rate * 0.1) continue;
+    const { src, length } = await readAudioBlob(wavBlob(pcm.slice(a, b), rate));
     made[steps[p.step].id] = { text: p.text, own: true, audio: { src, length, from: 'file' } };
   }
   setStory('Use my voice file', (s) => {
@@ -229,6 +245,13 @@ export async function applyVoiceFile(voice: { src: string }, script: string): Pr
     return { ...s, on: true, lines: { ...kept, ...made } };
   });
   return { placed: Object.keys(made).length, unused: unused + missed + pieces.length - Object.keys(made).length };
+}
+
+/** Your own voice file and its script, straight onto the steps (no editing). */
+export async function applyVoiceFile(voice: { src: string }, script: string): Promise<{ placed: number; unused: number }> {
+  const v = await loadVoiceForEdit(voice.src);
+  const { marks, missed } = findVoiceMarks(v, script);
+  return applyEditedVoice({ ...v, marks }, missed);
 }
 
 /** Removes every piece that came from your voice file. */
