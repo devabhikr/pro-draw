@@ -10,7 +10,8 @@ import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, pic
 import { pictureGameMarkup, pictureWait } from './picture';
 import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
 import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
-import { guessWait, WRONG_DIP, WRONG_LEN } from './guess';
+import { guessClips, guessVoiceOn, guessWait, WRONG_DIP, WRONG_LEN } from './guess';
+import { voiceLength } from '../story/story';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
 import { nameTraceMarkup } from './nameTrace';
 import { learnLang, learnOn, recapLen, recapMarkup, recapPer } from './learn';
@@ -288,9 +289,12 @@ export function recapOf(doc: ProjectDocument): { start: number; colours: string[
   return cs.length && total > 0 ? { start: total + FINISH_DELAY, colours: cs.map((c) => c.colour) } : null;
 }
 
-/** Guessing game sounds: a tick for each count-down number, a buzz on the wrong colour, a happy chime on the right one. */
-export function guessSoundTimes(doc: ProjectDocument): { tick: number[]; wrong: number[]; right: number[] } {
-  const out = { tick: [] as number[], wrong: [] as number[], right: [] as number[] };
+/**
+ * Guessing game sounds: a tick for each count-down number, a buzz on the wrong colour, a happy chime on the right one.
+ * `asks`: each question (its shape, colour and whether the step already has its own story voice line).
+ */
+export function guessSoundTimes(doc: ProjectDocument): { tick: number[]; wrong: number[]; right: number[]; asks: { at: number; colour: string; ownLine: boolean }[] } {
+  const out = { tick: [] as number[], wrong: [] as number[], right: [] as number[], asks: [] as { at: number; colour: string; ownLine: boolean }[] };
   const wait = guessWait(doc);
   for (const id of doc.layerOrder) {
     const l = doc.layers[id];
@@ -300,6 +304,7 @@ export function guessSoundTimes(doc: ProjectDocument): { tick: number[]; wrong: 
       for (let i = 0; i < wait; i++) out.tick.push(it.pickStart + i);
       out.wrong.push(it.pickStart + wait + WRONG_LEN * WRONG_DIP);
       out.right.push(dipTime(it));
+      out.asks.push({ at: it.pickStart, colour: colorOfPaint(doc.objects[it.objectId].fill, '#888888'), ownLine: voiceLength(doc, it.objectId) > 0 });
     }
   }
   return out;
@@ -440,6 +445,20 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   g.tick.forEach((t, i) => out.push(clip(`game-tick-${i}`, 'sfx:tick', t, 0.2, 0.5)));
   g.wrong.forEach((t, i) => out.push(clip(`game-wrong-${i}`, 'sfx:wrong', t, 0.7, 0.55)));
   g.right.forEach((t, i) => out.push(clip(`game-right-${i}`, 'sfx:yes', t, 1, 0.6)));
+  // The game's voice: "What colour is this?" (unless the step has its own story line), "Oops!", then praise and the colour's name.
+  if (guessVoiceOn(doc)) {
+    const lang = learnLang(doc);
+    const v = guessClips(lang);
+    const say = (id: string, c: { src: string; length: number }, at: number) => out.push({ ...clip(id, c.src, at, c.length, 1), name: 'Game voice', kind: 'voice' });
+    g.asks.forEach((a, i) => {
+      if (!a.ownLine) say(`game-say-ask-${i}`, v.ask, a.at + 0.1);
+      say(`game-say-wrong-${i}`, v.wrong, g.wrong[i] + 0.15);
+      const p = v.praise[i % v.praise.length];
+      say(`game-say-right-${i}`, p, g.right[i] + 0.25);
+      const name = sayNamesOn(doc) ? null : colourVoice(a.colour, lang);
+      if (name) say(`game-say-name-${i}`, name, g.right[i] + 0.25 + p.length + 0.1);
+    });
+  }
   // Colour names: a ding when the name pops up, then the name is said.
   const say = sayNamesOn(doc);
   const lang = learnLang(doc);

@@ -23,9 +23,9 @@ import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../the
 import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPhase } from '../theme/silly';
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
-import { LEARN_HOLD, learnOn, nameMarkup } from '../theme/learn';
+import { LEARN_HOLD, learnLang, learnOn, nameMarkup } from '../theme/learn';
 import { outlinesFromStart } from '../theme/style';
-import { glowMarkup, guessLen, guessOn, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
+import { glowMarkup, guessLen, guessOn, guessPicked, guessWords, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
 import { ownHandMarkup, ownHandOf } from '../theme/ownHand';
@@ -388,12 +388,16 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   };
   // Guessing game: shapes whose colour is new (not the colour just used) are asked about first.
   const guessed = new Set<Id>();
+  // "Only shapes I pick": just the ticked shapes. Otherwise every new colour, minus the ones turned off.
   if (a.palette && pick > 0 && guessOn(doc)) {
     const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg, doc) > 0);
     const colours = coloured.map((id) => fillColor(doc.objects[id]).toLowerCase());
+    const mine = guessPicked(doc);
     if (colours.some((c) => !sameColour(c, colours[0], 28)))
       coloured.forEach((id, i) => {
-        if (i === 0 || !sameColour(colours[i], colours[i - 1], 28)) guessed.add(id);
+        const ov = a.overrides[id]?.guess;
+        const auto = i === 0 || !sameColour(colours[i], colours[i - 1], 28);
+        if (mine ? ov === true : ov ?? auto) guessed.add(id);
       });
   }
   const gl = guessed.size ? guessLen(doc) : 0;
@@ -1489,14 +1493,15 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const b = worldBounds(o);
           const ask = { x: Math.min(doc.canvas.width - u, Math.max(u, (b.minX + b.maxX) / 2)), y: Math.max(u * 1.1, b.minY - u * 0.3) };
           game += askMarkup(ask, u, k, wait, rightDip - cur.pickStart);
-          if (wrong) game += wrongMarkup(wrong, u, k - wait - WRONG_LEN * WRONG_DIP, WRONG_LEN * (1 - WRONG_DIP) + 0.15);
-          game += rightMarkup(pal.pos.get(curColor)!, u, t - rightDip, cur.fillStart - rightDip + 0.5);
+          const words = guessWords(learnLang(doc));
+          if (wrong) game += wrongMarkup(wrong, u, k - wait - WRONG_LEN * WRONG_DIP, WRONG_LEN * (1 - WRONG_DIP) + 0.15, words.wrong);
+          game += rightMarkup(pal.pos.get(curColor)!, u, t - rightDip, cur.fillStart - rightDip + 0.5, words.right);
         }
         if (cur && sl) {
           const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
           if (t >= sillyFrom && (ph.phase === 'oops' || ph.phase === 'wipe') && t < pickFrom + 0.2) {
             const k = t - sillyFrom - (sl - SILLY_OOPS - SILLY_WIPE);
-            game += wrongMarkup(centerOf(doc.objects[cur.objectId]), toolSize, k, SILLY_OOPS + SILLY_WIPE);
+            game += wrongMarkup(centerOf(doc.objects[cur.objectId]), toolSize, k, SILLY_OOPS + SILLY_WIPE, guessWords(learnLang(doc)).wrong);
           }
         }
         // Learn colours: the new colour's name pops up while the tool holds it.

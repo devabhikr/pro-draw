@@ -60,4 +60,41 @@ describe('guess the colour game', () => {
     expect(lines).not.toMatch(/red|blue/);
     expect(lines).toMatch(/\?/);
   });
+
+  it('says the game out loud: what colour, oops, praise and the colour name', () => {
+    const d = doc(['#ff0000', '#ff0000', '#0000ff'], true);
+    const voice = audibleClips(d).filter((c) => c.src.startsWith('sounds/voice/') || c.src.startsWith('colour-names/'));
+    const srcs = voice.map((c) => c.src);
+    expect(srcs.filter((x) => x === 'sounds/voice/en/what-colour.mp3')).toHaveLength(2);
+    expect(srcs.filter((x) => x === 'sounds/voice/en/oops.mp3')).toHaveLength(2);
+    expect(srcs).toContain('sounds/voice/en/great-job.mp3');
+    expect(srcs).toContain('colour-names/en/red.mp3');
+    // "What colour?" comes first, then "Oops!", then the praise.
+    const at = (src: string) => voice.find((c) => c.src === src)!.start;
+    expect(at('sounds/voice/en/what-colour.mp3')).toBeLessThan(at('sounds/voice/en/oops.mp3'));
+    expect(at('sounds/voice/en/oops.mp3')).toBeLessThan(at('sounds/voice/en/great-job.mp3'));
+    // Hindi story: Hindi clips.
+    const hi = { ...d, story: { ...(d.story ?? {}), lang: 'hi' } } as ProjectDocument;
+    expect(audibleClips(hi).map((c) => c.src)).toContain('sounds/voice/hi/what-colour.mp3');
+    // Voice can be turned off; the sounds stay.
+    const off = { ...d, theme: { ...d.theme, guessVoice: false } } as ProjectDocument;
+    const offSrcs = audibleClips(off).map((c) => c.src);
+    expect(offSrcs.some((x) => x.startsWith('sounds/voice/'))).toBe(false);
+    expect(offSrcs).toContain('sfx:yes');
+  });
+
+  it('asks only the shapes you pick, or skips a shape you turn off', () => {
+    const base = doc(['#ff0000', '#00ff00', '#0000ff'], true);
+    const lid = base.layerOrder[0];
+    const ids = items(base).map((i) => i.objectId);
+    const withOv = (d: ProjectDocument, ov: Record<string, { guess: boolean }>) =>
+      ({ ...d, layers: { ...d.layers, [lid]: { ...d.layers[lid], drawAnim: { ...d.layers[lid].drawAnim!, overrides: ov } } } }) as ProjectDocument;
+    // Every new colour, but the green one turned off.
+    const skip = withOv(base, { [ids[1]]: { guess: false } });
+    expect(items(skip).map((i) => !!i.guess)).toEqual([true, false, true]);
+    // Only picked: just the blue one.
+    const picked = withOv({ ...base, theme: { ...base.theme, guessPick: 'picked' } } as ProjectDocument, { [ids[2]]: { guess: true } });
+    expect(items(picked).map((i) => !!i.guess)).toEqual([false, false, true]);
+    expect(guessSoundTimes(picked).wrong).toHaveLength(1);
+  });
 });
