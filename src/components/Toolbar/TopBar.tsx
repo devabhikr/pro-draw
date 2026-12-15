@@ -50,6 +50,9 @@ export function TopBar() {
         <IconButton icon="image" title="Import image (PNG, JPG, WebP, SVG) as a reference layer" onClick={() => fileInput.current?.click()} />
         <IconButton icon="trace" title="Trace image into editable shapes" onClick={cmd.openTraceDialog} />
         <IconButton icon="outlineKey" title="Trace by outline colours: each part's outline colour sets the drawing order" onClick={cmd.openOutlineKeyDialog} />
+        <a className="btn quiz-link" href="./quiz.html" title="Quiz videos: make a quiz video from a list of questions" data-testid="quiz-link">
+          Quiz videos
+        </a>
         <input
           ref={fileInput}
           type="file"

@@ -27,6 +27,19 @@ The app works in phone browsers (Chrome on Android, Safari on iPhone):
 
 Every push to `main` builds the app and publishes it to GitHub Pages (`.github/workflows/deploy.yml`, `gh-pages` branch). Phone test: `node e2e/mobile-smoke.cjs`.
 
+## Quiz videos
+
+Open **Quiz videos** in the top bar (or `quiz.html`) to make a quiz video for YouTube. Game 1 is general knowledge with 4 options (A to D).
+
+1. Paste the questions, one per row, with tabs (from Google Sheets or Excel) or commas: `round, question, A, B, C, D, answer, picture`. The round is easy, medium or hard (or 1, 2, 3, or आसान, मध्यम, कठिन). The answer is a letter, a number or the option's text. "Sample questions" fills in an example.
+2. Drop pictures. A picture is matched to a question by its file name (`mona lisa.jpg` for the picture `mona lisa`). With no picture name, the right answer's name is used.
+3. Pick the title, two colours, an optional background picture, the thinking time and music.
+4. Voice: pick English or Hindi and a voice, then "Make voices". The scenes stretch to fit each line.
+5. Mascot: the built-in character is made of parts. Replace any part with your own PNG (400 × 400, the same place for every part): body, eyes, closed eyes, 3 mouths (closed, half, open; picked by how loud the voice is), the arm (it turns around the shoulder point to wave) and the thumbs-up arm.
+6. Press Play to watch, then Export (MP4 or WebM, 720p or 1080p).
+
+The video: intro with a subscribe click, a round card for each level, each question (picture pops, options slide in, timer with ticks, the answer turns green, the others fade), quick slides between questions, a paint splash between rounds, and a comment wall at the end. Quiz projects are saved in the browser apart from drawings. Code: `src/quiz/`.
+
 ## What works now
 
 - **Draw with AI (New → Draw with AI):** copy a prompt into a free AI chat (Claude, Gemini, ChatGPT…), paste its JSON answer back, and the drawing opens ready to play: lines with the hand and marker, then colours. Small AI mistakes are fixed on import. Steps and prompt: [docs/AI-PROMPT.md](docs/AI-PROMPT.md). Test: `node e2e/ai-smoke.cjs`.

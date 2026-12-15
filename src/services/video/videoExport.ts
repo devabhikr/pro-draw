@@ -293,54 +293,94 @@ export interface VideoResult {
   audioWarning?: string;
 }
 
-/** Mixes and encodes the project's sound for this backend. */
-async function makeSound(doc: ProjectDocument, duration: number, backend: VideoEncoderBackend, signal?: AbortSignal): Promise<{ audio: EncodedAudio | null; warning?: string }> {
-  if (!audibleClips(doc, duration).length) return { audio: null };
+/** A video made from any frame painter (used by the drawing editor and the quiz maker). */
+export interface FrameJob {
+  width: number;
+  height: number;
+  fps: number;
+  /** Seconds. */
+  duration: number;
+  bitrate: number;
+  container?: VideoContainer;
+  /** Draws the frame at time t (seconds) onto the canvas (width × height). */
+  drawFrame: (canvas: HTMLCanvasElement, t: number) => Promise<void> | void;
+  /** The whole sound, mixed (null or missing = silent). `failed` lists sounds that could not be read. */
+  sound?: () => Promise<{ buffer: AudioBuffer | null; failed: string[] }>;
+  /** Runs after the sound and before the first frame (for slow preparation). */
+  prepare?: () => Promise<void>;
+}
+
+/** Encodes the job's sound for this backend. */
+async function jobSound(job: FrameJob, backend: VideoEncoderBackend, signal?: AbortSignal): Promise<{ audio: EncodedAudio | null; warning?: string }> {
+  if (!job.sound) return { audio: null };
   const codec = backend.setAudio ? await pickAudioCodec(backend.audioCodecs) : null;
   if (!codec) return { audio: null, warning: 'This browser cannot add sound to this video type, so the video has no sound. Try MP4 in Chrome.' };
-  const { buffer, failed } = await renderMix(doc, duration);
+  const { buffer, failed } = await job.sound();
   const warning = failed.length ? `Some sounds could not be read and were left out: ${failed.join(', ')}.` : undefined;
   if (!buffer) return { audio: null, warning };
   return { audio: await encodeAudio(buffer, codec, signal), warning };
+}
+
+/** Renders every frame at its exact time (and the sound) into a WebM or MP4 blob. Abort with the signal. */
+export async function exportFrames(job: FrameJob, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<VideoResult> {
+  const { width, height, fps } = job;
+  const frames = Math.max(1, Math.round(job.duration * fps));
+  const backend = await createBackend(width, height, fps, job.bitrate, job.container);
+  onProgress({ frame: 0, frames, phase: 'sound' });
+  const sound = await jobSound(job, backend, signal);
+  if (signal?.aborted) throw new ExportCancelled();
+  if (job.prepare) await job.prepare();
+  if (signal?.aborted) throw new ExportCancelled();
+  await backend.start(width, height, fps, job.bitrate);
+  if (sound.audio) backend.setAudio!(sound.audio);
+  const out = document.createElement('canvas');
+  out.width = width;
+  out.height = height;
+  const frameUs = 1e6 / fps;
+  try {
+    for (let i = 0; i < frames; i++) {
+      if (signal?.aborted) throw new ExportCancelled();
+      await job.drawFrame(out, i / fps);
+      await backend.addFrame(out, i * frameUs, frameUs, i % (fps * 2) === 0);
+      onProgress({ frame: i + 1, frames, phase: 'rendering' });
+    }
+    onProgress({ frame: frames, frames, phase: 'finishing' });
+    const blob = await backend.finish(frames * (1000 / fps));
+    return { blob, backend: backend.name, width, height, audio: sound.audio?.codec ?? null, audioWarning: sound.warning };
+  } catch (e) {
+    backend.cancel();
+    throw e;
+  }
 }
 
 /** Renders the animation (and its sound) to a WebM or MP4 blob. Abort with the signal. */
 export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<VideoResult> {
   const { width, height } = outputSize(doc, s.height);
   const frames = Math.max(1, Math.round(s.duration * s.fps));
-  const backend = await createBackend(width, height, s.fps, s.bitrate, s.container);
-  onProgress({ frame: 0, frames, phase: 'sound' });
-  const sound = await makeSound(doc, frames / s.fps, backend, signal);
-  if (signal?.aborted) throw new ExportCancelled();
-  // Real brush: paint every line and colour picture before the frames (normal pen and brush if it cannot run).
-  await paintRealBrush(doc).catch((e) => console.warn('Real brush could not paint; using the normal pen and brush.', e));
-  if (signal?.aborted) throw new ExportCancelled();
-  await backend.start(width, height, s.fps, s.bitrate);
-  if (sound.audio) backend.setAudio!(sound.audio);
+  const duration = frames / s.fps;
   const scale = height / doc.canvas.height;
   const frameCanvas = document.createElement('canvas');
-  const out = document.createElement('canvas');
-  out.width = width;
-  out.height = height;
-  const octx = out.getContext('2d')!;
-  const frameUs = 1e6 / s.fps;
-  try {
-    for (let i = 0; i < frames; i++) {
-      if (signal?.aborted) throw new ExportCancelled();
-      const t = i / s.fps;
-      // Video frames always have an opaque background.
-      const img = await renderComposite(doc, { scale, time: t, canvas: frameCanvas, transparent: false, noCache: true });
-      octx.fillStyle = doc.canvas.transparent ? '#ffffff' : doc.canvas.background;
-      octx.fillRect(0, 0, width, height);
-      octx.drawImage(img, 0, 0, width, height);
-      await backend.addFrame(out, i * frameUs, frameUs, i % (s.fps * 2) === 0);
-      onProgress({ frame: i + 1, frames, phase: 'rendering' });
-    }
-    onProgress({ frame: frames, frames, phase: 'finishing' });
-    const blob = await backend.finish(frames * (1000 / s.fps));
-    return { blob, backend: backend.name, width, height, audio: sound.audio?.codec ?? null, audioWarning: sound.warning };
-  } catch (e) {
-    backend.cancel();
-    throw e;
-  }
+  return exportFrames(
+    {
+      width,
+      height,
+      fps: s.fps,
+      duration,
+      bitrate: s.bitrate,
+      container: s.container,
+      sound: audibleClips(doc, duration).length ? () => renderMix(doc, duration) : undefined,
+      // Real brush: paint every line and colour picture before the frames (normal pen and brush if it cannot run).
+      prepare: () => paintRealBrush(doc).catch((e) => console.warn('Real brush could not paint; using the normal pen and brush.', e)),
+      drawFrame: async (out, t) => {
+        const octx = out.getContext('2d')!;
+        // Video frames always have an opaque background.
+        const img = await renderComposite(doc, { scale, time: t, canvas: frameCanvas, transparent: false, noCache: true });
+        octx.fillStyle = doc.canvas.transparent ? '#ffffff' : doc.canvas.background;
+        octx.fillRect(0, 0, width, height);
+        octx.drawImage(img, 0, 0, width, height);
+      },
+    },
+    onProgress,
+    signal,
+  );
 }

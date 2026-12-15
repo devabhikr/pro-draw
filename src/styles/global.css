@@ -2225,3 +2225,7 @@ kbd {
 .voice-file .script-box {
   font-family: ui-monospace, monospace;
 }
+a.btn.quiz-link {
+  text-decoration: none;
+  color: inherit;
+}
