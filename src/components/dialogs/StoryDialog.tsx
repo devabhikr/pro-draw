@@ -297,9 +297,9 @@ function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySett
   };
   return (
     <details className="voice-file" data-testid="voice-file">
-      <summary>My own voice file (with times){pieces ? ` · on ${pieces} steps` : ''}</summary>
+      <summary>My own voice file (auto timing){pieces ? ` · on ${pieces} steps` : ''}</summary>
       <p className="note">
-        1. Copy the step list and write one line for each draw step. 2. Make the voice outside the app (one sound file). 3. Give the file here, and the script with the time each line starts, like <b>0:03 First draw a big circle</b>. Put a step number to pick the step: <b>0:12 5. Now colour the sun</b>. Each step waits for its voice. Subtitle files (.srt) work too.
+        1. Copy the step list and write one line for each draw step. 2. Make the voice outside the app (one sound file, for example ElevenLabs), with a short pause between lines. 3. Give the file here and paste your lines. <b>No times needed</b>: the app finds where each line starts by itself. Put a step number to pick the step: <b>5. Now colour the sun</b>. You can still write times (<b>0:03 First draw a big circle</b>) or give a subtitle file (.srt).
       </p>
       <div className="row wrap">
         <button type="button" className="btn small" onClick={copy} data-testid="copy-steps">
@@ -355,7 +355,7 @@ function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySett
           />
         </label>
       </div>
-      <textarea className="story-text script-box" rows={5} value={script} placeholder={'0:00 First draw a big circle\n0:04 Now the sun rays\n0:09 Two little eyes'} onChange={(e) => setScript(e.target.value)} data-testid="script-text" />
+      <textarea className="story-text script-box" rows={5} value={script} placeholder={'First draw a big circle\nNow the sun rays\nTwo little eyes'} onChange={(e) => setScript(e.target.value)} data-testid="script-text" />
       <div className="row wrap">
         <button type="button" className="btn primary small" disabled={!voice || !script.trim() || busy} onClick={put} data-testid="voice-file-use">
           {busy ? 'Cutting the voice…' : 'Put voice on steps'}

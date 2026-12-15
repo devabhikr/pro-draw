@@ -11,6 +11,7 @@ import { documentStore } from '@/stores/documentStore';
 import { toast } from '@/stores/uiStore';
 import { audioSettings, clipEnd } from '@/engine/audio/audioMix';
 import { BUILTIN_SOUNDS } from '@/services/audio/builtinSounds';
+import { SOUND_FILES, type SoundFile } from '@/services/audio/soundFiles';
 import { AUDIO_ACCEPT, loadSource, VoiceRecorder } from '@/services/audio/audioSources';
 import { previewSound, setPlaybackMuted } from '@/services/audio/audioPlayer';
 import { pause, play, seek } from '@/engine/animation/playback';
@@ -186,6 +187,24 @@ function Recorder() {
   );
 }
 
+/** A row of ready-made sounds: tap to add, play button to listen. */
+function SoundChips({ items, preview }: { items: SoundFile[]; preview: ReturnType<typeof usePreview> }) {
+  return (
+    <div className="audio-chips">
+      {items.map((s) => (
+        <span key={s.src} className="audio-chip">
+          <button type="button" className="chip" onClick={() => audio.addSoundFile(s.src)} title={s.kind === 'music' ? 'Add as background music for the whole video' : 'Add at the playhead'} data-testid={`add-${s.src}`}>
+            <Icon name={s.kind === 'music' ? 'music' : s.kind === 'voice' ? 'mic' : 'plus'} size={11} /> {s.name}
+          </button>
+          <button type="button" className="icon-btn" aria-label={`Listen to ${s.name}`} title="Listen" onClick={() => preview.toggle(s.src, s.src)}>
+            <Icon name={preview.playing === s.src ? 'stop' : 'play'} size={11} />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export function AudioDialog() {
   const stored = useDocument((s) => s.doc.audio);
   const settings = stored ?? audioSettings(documentStore.getState().doc);
@@ -195,6 +214,8 @@ export function AudioDialog() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [fileKind, setFileKind] = useState<AudioKind>('music');
   const [loading, setLoading] = useState(false);
+  const storyLang = useDocument((s) => s.doc.story?.lang ?? 'en');
+  const [voiceLang, setVoiceLang] = useState<'en' | 'hi'>(storyLang);
   const clips = settings.clips.filter((c) => !c.auto);
   const autoClips = settings.clips.filter((c) => c.auto);
   const clip = settings.clips.find((c) => c.id === selected && !c.auto) ?? null;
@@ -239,7 +260,7 @@ export function AudioDialog() {
       <input ref={fileRef} type="file" accept={AUDIO_ACCEPT} hidden onChange={(e) => onFile(e.target.files)} />
       <Recorder />
 
-      <h3 className="audio-h">Free sounds (made by the app)</h3>
+      <h3 className="audio-h">Simple sounds (made by the app)</h3>
       <div className="audio-chips">
         {BUILTIN_SOUNDS.map((s) => (
           <span key={s.id} className="audio-chip">
@@ -252,6 +273,26 @@ export function AudioDialog() {
           </span>
         ))}
       </div>
+
+      <h3 className="audio-h">Music (real instruments)</h3>
+      <SoundChips items={SOUND_FILES.filter((s) => s.kind === 'music')} preview={preview} />
+
+      <h3 className="audio-h">Fun sounds (real instruments)</h3>
+      <SoundChips items={SOUND_FILES.filter((s) => s.kind === 'effect')} preview={preview} />
+
+      <h3 className="audio-h">
+        Voice clips{' '}
+        <span className="seg small" role="group" aria-label="Voice clip language">
+          <button type="button" className={`chip ${voiceLang === 'en' ? 'active' : ''}`} onClick={() => setVoiceLang('en')}>
+            English
+          </button>
+          <button type="button" className={`chip ${voiceLang === 'hi' ? 'active' : ''}`} onClick={() => setVoiceLang('hi')} data-testid="voice-clips-hi">
+            हिंदी
+          </button>
+        </span>
+      </h3>
+      <SoundChips items={SOUND_FILES.filter((s) => s.kind === 'voice' && s.lang === voiceLang)} preview={preview} />
+      <p className="note">Tap a clip to add it where the playhead is. Free to use in your videos.</p>
 
       <h3 className="audio-h">Drawing sounds</h3>
       <div className="row wrap">

@@ -6,6 +6,7 @@ import { toast, uiStore } from '@/stores/uiStore';
 import { uid } from '@/utils/id';
 import { audioSettings } from '@/engine/audio/audioMix';
 import { builtinSound } from '@/services/audio/builtinSounds';
+import { soundFile } from '@/services/audio/soundFiles';
 import { readAudioBlob } from '@/services/audio/audioSources';
 import { drawSchedule, hasDrawAnim } from '@/engine/animation/drawAnim';
 
@@ -157,4 +158,11 @@ export function removeDrawingSounds() {
 /** One volume for all drawing sounds. */
 export function setAutoVolume(volume: number) {
   setAudio('Drawing sounds volume', (a) => ({ ...a, clips: a.clips.map((c) => (c.auto ? { ...c, volume } : c)) }));
+}
+
+/** Adds a ready-made sound file (music plays for the whole video, others at the playhead). */
+export function addSoundFile(src: string, start?: number) {
+  const s = soundFile(src);
+  if (!s) return null;
+  return addClip({ name: s.name, kind: s.kind, src: s.src, length: s.length, start, loop: s.kind === 'music' });
 }

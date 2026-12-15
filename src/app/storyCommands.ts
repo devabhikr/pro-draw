@@ -8,7 +8,7 @@ import { picturePause } from '@/engine/animation/drawAnim';
 import { pictureAnswer } from '@/engine/theme/picture';
 import { loadSource, readAudioBlob } from '@/services/audio/audioSources';
 import { defaultVoice, speak, voiceInfo, wavBlob, type Progress } from '@/services/story/piper';
-import { parseScript, placeScript, trimQuiet } from '@/engine/story/script';
+import { findLineStarts, parsePlainLines, parseScript, placeScript, trimQuiet, type ScriptLine } from '@/engine/story/script';
 import { growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
@@ -196,15 +196,24 @@ const PIECE_RATE = 24000;
  * Lines with a step number go to that step; the rest go to the draw steps in order.
  */
 export async function applyVoiceFile(voice: { src: string }, script: string): Promise<{ placed: number; unused: number }> {
-  const lines = parseScript(script);
-  if (!lines.length) throw new Error('No times found in the script. Write each line like: 0:03 First draw a big circle');
   const buf = await loadSource(voice.src);
   const d = doc();
   const steps = storySteps(d);
   if (!steps.length) throw new Error('This picture has no steps yet.');
+  const pcm = monoAt(buf, PIECE_RATE);
+  let lines: ScriptLine[] = parseScript(script);
+  let missed = 0;
+  if (!lines.length) {
+    // No times written: the app finds where each line starts by the pauses in the voice.
+    const plain = parsePlainLines(script);
+    if (!plain.length) throw new Error('Write one line for each step (times are not needed).');
+    const starts = findLineStarts(pcm, PIECE_RATE, plain.map((l) => l.text.length));
+    if (!starts.length) throw new Error('No voice was heard in that file.');
+    lines = starts.map((start, i) => ({ ...plain[i], start }));
+    missed = plain.length - starts.length;
+  }
   const { pieces, unused } = placeScript(lines, steps, buf.duration);
   if (!pieces.length) throw new Error('The script times are after the end of the voice file.');
-  const pcm = monoAt(buf, PIECE_RATE);
   const made: Record<Id, StoryLine> = {};
   for (const p of pieces) {
     const [a, b] = trimQuiet(pcm, PIECE_RATE, Math.round(p.start * PIECE_RATE), Math.min(pcm.length, Math.round(p.end * PIECE_RATE)));
@@ -219,7 +228,7 @@ export async function applyVoiceFile(voice: { src: string }, script: string): Pr
     for (const [id, l] of Object.entries(s.lines)) if (l.audio?.from !== 'file' && (l.own || l.audio)) kept[id] = l;
     return { ...s, on: true, lines: { ...kept, ...made } };
   });
-  return { placed: Object.keys(made).length, unused: unused + pieces.length - Object.keys(made).length };
+  return { placed: Object.keys(made).length, unused: unused + missed + pieces.length - Object.keys(made).length };
 }
 
 /** Removes every piece that came from your voice file. */
