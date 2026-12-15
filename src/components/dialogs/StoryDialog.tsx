@@ -3,7 +3,7 @@
  * said by a free voice made in the browser, or by your own recorded voice.
  * Each step waits for its voice, and the voice moves with its shape.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Id, StoryLine, StorySettings } from '@/types/document';
 import { useDocument } from '@/stores/hooks';
 import { toast } from '@/stores/uiStore';
@@ -14,10 +14,12 @@ import { voiceDownloaded, voiceInfo, voicesFor } from '@/services/story/piper';
 import { PC_SETUP_FILE, PC_STYLES, pcHealth, type PcHealth } from '@/services/story/pcVoice';
 import { pause, play, seek } from '@/engine/animation/playback';
 import * as story from '@/app/storyCommands';
-import { stepListText } from '@/engine/story/script';
+import { parsePlainLines, parseScript, stepListText } from '@/engine/story/script';
 import { Select, Slider } from '../common/Fields';
 import { Icon } from '../common/Icon';
 import { closeDialog, Dialog } from './Dialogs';
+import { VoiceEditor } from './VoiceEditor';
+import type { EditedVoice } from '@/engine/story/voiceEdit';
 
 const sec = (t: number) => `${t.toFixed(1)} s`;
 
@@ -268,13 +270,37 @@ const readFile = (f: Blob) =>
  * Own voice file: copy the step list, make one voice file outside the app,
  * then give it here with a script of times ("0:03 First draw a big circle").
  */
+/** The voice file and its edits stay while the app is open (closing the panel keeps them). */
+const kept: { voice: { src: string; name: string; length: number } | null; script: string; ed: EditedVoice | null; undo: EditedVoice[]; missed: number } = {
+  voice: null,
+  script: '',
+  ed: null,
+  undo: [],
+  missed: 0,
+};
+
 function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySettings; listen: ReturnType<typeof useListen> }) {
-  const [voice, setVoice] = useState<{ src: string; name: string; length: number } | null>(null);
-  const [script, setScript] = useState('');
+  const [voice, setVoiceRaw] = useState(kept.voice);
+  const [script, setScriptRaw] = useState(kept.script);
+  const [ed, setEdRaw] = useState(kept.ed);
+  const [undo, setUndoRaw] = useState(kept.undo);
   const [busy, setBusy] = useState(false);
   const [showList, setShowList] = useState(false);
+  const liveRef = useRef<EditedVoice | null>(null);
+  const setVoice = (x: typeof voice) => setVoiceRaw((kept.voice = x));
+  const setScript = (x: string) => setScriptRaw((kept.script = x));
+  const setEd = (x: EditedVoice | null) => setEdRaw((kept.ed = x));
+  const setUndo = (x: EditedVoice[]) => setUndoRaw((kept.undo = x));
   const list = stepListText(steps, s.lang);
   const pieces = steps.filter((st) => s.lines[st.id]?.audio?.from === 'file').length;
+  const markStep = useMemo(() => (ed?.marks.length ? story.markSteps(ed) : []), [ed, steps]);
+  // The lines on the wave are from an older script: find them again.
+  const stale = useMemo(() => {
+    if (!ed?.marks.length || !script.trim()) return false;
+    const timed = parseScript(script);
+    const texts = (timed.length ? timed : parsePlainLines(script)).map((l) => l.text);
+    return texts.length < ed.marks.length || ed.marks.some((m, i) => m.text !== texts[i]);
+  }, [ed, script]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(list);
@@ -283,11 +309,40 @@ function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySett
       setShowList(true);
     }
   };
+  const edit = (next: EditedVoice, _label: string, live?: boolean) => {
+    if (!ed) return;
+    // While a mark is dragged, the voice from before the drag is the one undo step.
+    if (live) {
+      liveRef.current ??= ed;
+      setEd(next);
+      return;
+    }
+    setUndo([...undo.slice(-29), liveRef.current ?? ed]);
+    liveRef.current = null;
+    setEd(next);
+  };
+  const findLines = () => {
+    if (!ed) return null;
+    try {
+      const { marks, missed } = story.findVoiceMarks(ed, script);
+      kept.missed = missed;
+      const next = { ...ed, marks };
+      setUndo([...undo.slice(-29), ed]);
+      setEd(next);
+      if (missed) toast(`${missed} lines found no pause in the voice. Drag the marks, or add a short pause between lines.`, 'info');
+      return next;
+    } catch (e) {
+      toast((e as Error).message, 'error');
+      return null;
+    }
+  };
   const put = async () => {
-    if (!voice) return;
+    if (!ed) return;
+    const v = ed.marks.length && !stale ? ed : findLines();
+    if (!v) return;
     setBusy(true);
     try {
-      const r = await story.applyVoiceFile(voice, script);
+      const r = await story.applyEditedVoice(v, kept.missed);
       toast(`Put your voice on ${r.placed} steps.${r.unused ? ` ${r.unused} lines had no step and were left out.` : ''} Press Play.`, 'success');
     } catch (e) {
       toast((e as Error).message, 'error');
@@ -296,16 +351,16 @@ function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySett
     }
   };
   return (
-    <details className="voice-file" data-testid="voice-file">
+    <details className="voice-file" data-testid="voice-file" open={kept.voice ? true : undefined}>
       <summary>My own voice file (auto timing){pieces ? ` · on ${pieces} steps` : ''}</summary>
       <p className="note">
-        1. Copy the step list and write one line for each draw step. 2. Make the voice outside the app (one sound file, for example ElevenLabs), with a short pause between lines. 3. Give the file here and paste your lines. <b>No times needed</b>: the app finds where each line starts by itself. Put a step number to pick the step: <b>5. Now colour the sun</b>. You can still write times (<b>0:03 First draw a big circle</b>) or give a subtitle file (.srt).
+        1. Copy the step list and write one line for each draw step. 2. Make the voice outside the app (one sound file, for example ElevenLabs), with a short pause between lines. 3. Give the file here and paste your lines. <b>No times needed</b>: the app finds where each line starts by itself. Put a step number to pick the step: <b>5. Now colour the sun</b>. You can still write times (<b>0:03 First draw a big circle</b>) or give a subtitle file (.srt). 4. Fix the voice in the editor if you want (cut a mistake, trim the quiet ends, move a line's start).
       </p>
       <div className="row wrap">
         <button type="button" className="btn small" onClick={copy} data-testid="copy-steps">
           Copy step list
         </button>
-        <button type="button" className="btn small" onClick={() => setShowList((v) => !v)}>
+        <button type="button" className="btn small" onClick={() => setShowList(!showList)}>
           {showList ? 'Hide list' : 'Show list'}
         </button>
       </div>
@@ -325,7 +380,10 @@ function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySett
               try {
                 const src = await readFile(f);
                 const buf = await loadSource(src);
+                const v = await story.loadVoiceForEdit(src);
                 setVoice({ src, name: f.name, length: buf.duration });
+                setUndo([]);
+                setEd(v);
               } catch (err) {
                 toast((err as Error).message, 'error');
               }
@@ -334,7 +392,7 @@ function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySett
         </label>
         {voice && (
           <>
-            <button type="button" className="icon-btn" onClick={() => listen.toggle('voice-file', voice.src, s.volume)} aria-label="Listen" title="Listen">
+            <button type="button" className="icon-btn" onClick={() => listen.toggle('voice-file', voice.src, s.volume)} aria-label="Listen to the file as it came" title="Listen to the file as it came">
               <Icon name={listen.playing === 'voice-file' ? 'stop' : 'play'} size={12} />
             </button>
             <span className="small ok">{voice.name} ({sec(voice.length)})</span>
@@ -356,8 +414,29 @@ function VoiceFilePanel({ steps, s, listen }: { steps: StoryStep[]; s: StorySett
         </label>
       </div>
       <textarea className="story-text script-box" rows={5} value={script} placeholder={'First draw a big circle\nNow the sun rays\nTwo little eyes'} onChange={(e) => setScript(e.target.value)} data-testid="script-text" />
+      {ed && (
+        <>
+          <div className="row wrap">
+            <button type="button" className="btn small" disabled={!script.trim()} onClick={findLines} data-testid="voice-find-lines">
+              {ed.marks.length ? 'Find lines again' : 'Show lines on the wave'}
+            </button>
+            {stale && <span className="small warn">Your lines changed. Tap "Find lines again".</span>}
+          </div>
+          <VoiceEditor
+            v={ed}
+            steps={markStep}
+            onEdit={edit}
+            canUndo={undo.length > 0}
+            onUndo={() => {
+              if (!undo.length) return;
+              setEd(undo[undo.length - 1]);
+              setUndo(undo.slice(0, -1));
+            }}
+          />
+        </>
+      )}
       <div className="row wrap">
-        <button type="button" className="btn primary small" disabled={!voice || !script.trim() || busy} onClick={put} data-testid="voice-file-use">
+        <button type="button" className="btn primary small" disabled={!ed || !script.trim() || busy} onClick={put} data-testid="voice-file-use">
           {busy ? 'Cutting the voice…' : 'Put voice on steps'}
         </button>
         {pieces > 0 && (
