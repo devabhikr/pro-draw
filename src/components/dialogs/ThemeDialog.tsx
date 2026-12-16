@@ -374,15 +374,15 @@ export function ThemeDialog() {
         <label className="check" data-testid="fun-rainbow">
           <input type="checkbox" checked={!!theme.rainbowFx} onChange={(e) => cmd.setTheme({ rainbowFx: e.target.checked })} /> At the end: a rainbow sweeps across the picture
         </label>
-        <span className="muted small">Magic effects (pixel art)</span>
+        <span className="muted small">Magic effects</span>
         <label className="check" data-testid="magic-pick">
-          <input type="checkbox" checked={!!theme.magicPick} onChange={(e) => cmd.setTheme({ magicPick: e.target.checked })} /> When a colour is picked: sparkles burst out in that colour
+          <input type="checkbox" checked={!!theme.magicPick} onChange={(e) => cmd.setTheme({ magicPick: e.target.checked })} /> When a colour is picked: glowing sparkles burst out in that colour
         </label>
         <label className="check" data-testid="magic-done">
-          <input type="checkbox" checked={!!theme.magicDone} onChange={(e) => cmd.setTheme({ magicDone: e.target.checked })} /> When a part is coloured: a small gold sparkle burst on it
+          <input type="checkbox" checked={!!theme.magicDone} onChange={(e) => cmd.setTheme({ magicDone: e.target.checked })} /> When a part is coloured: little stars pop out of it
         </label>
         <label className="check" data-testid="magic-finish">
-          <input type="checkbox" checked={!!theme.magicFinish} onChange={(e) => cmd.setTheme({ magicFinish: e.target.checked })} /> At the end: confetti poppers and fireworks
+          <input type="checkbox" checked={!!theme.magicFinish} onChange={(e) => cmd.setTheme({ magicFinish: e.target.checked })} /> At the end: confetti cannons and fireworks
         </label>
         <span className="muted small">Sound effects</span>
         <label className="check" data-testid="sfx-scratch">

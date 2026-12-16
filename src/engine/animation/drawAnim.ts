@@ -1503,10 +1503,10 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
             splash = splashMarkup(well, pal.r, fillColor(doc.objects[cur.objectId]), fx.splash, colouring.indexOf(cur));
           }
         }
-        // Magic effects: a pixel sparkle burst in the picked colour.
+        // Magic effects: sparkles burst out in the picked colour.
         if (magicPickOn(doc) && cur && curColor && cur.fillStart > pickFrom) {
           const well = pal.pos.get(curColor);
-          if (well) splash += magicPickMarkup(well, pal.r, fillColor(doc.objects[cur.objectId]), t - dipTime(cur));
+          if (well) splash += magicPickMarkup(well, pal.r, fillColor(doc.objects[cur.objectId]), t - dipTime(cur), colouring.indexOf(cur) + 1);
         }
         let game = '';
         if (cur && g && curColor) {

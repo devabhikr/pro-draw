@@ -1,7 +1,7 @@
 /**
- * Magic effects (pixelfx): trace the test house, turn on the three magic effects in
- * Theme → Fun, then check the sparkle burst when a colour is picked, the gold burst when a
- * part is coloured and the confetti poppers and fireworks at the end, both in the live view
+ * Magic effects: trace the test house, turn on the three magic effects in
+ * Theme → Fun, then check the sparkle burst when a colour is picked, the star pop when a
+ * part is coloured and the confetti cannons and fireworks at the end, both in the live view
  * and in the exported frame. Saves e2e/magic-*.png. DEMO=1 also exports e2e/magic-demo.mp4.
  */
 const { chromium } = require('playwright');
@@ -71,7 +71,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   assert.equal(info.theme.magicPick, true);
   assert.equal(info.theme.magicDone, true);
   assert.equal(info.theme.magicFinish, true);
-  assert.ok(info.duration >= info.total + 0.3 + 4.6, 'video is long enough for the fireworks');
+  assert.ok(info.duration >= info.total + 0.3 + 3.9, 'video is long enough for the fireworks');
 
   const setT = async (t) => {
     await page.evaluate((t) => window.prodraw.animationStore.getState().setTime(t), t);
@@ -95,11 +95,10 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   await setT(info.dip + 0.2);
   let o = await overlay();
   assert.ok(o.includes('magic-fx'), 'sparkle burst when the colour is picked');
-  assert.ok(o.includes('blob:'), 'live view uses a short picture link');
   await frame('pick', info.dip + 0.2);
 
   await setT(info.done + 0.25);
-  assert.ok((await overlay()).includes('magic-fx'), 'gold burst when a part is coloured');
+  assert.ok((await overlay()).includes('magic-fx'), 'star pop when a part is coloured');
   await frame('done', info.done + 0.25);
 
   const end = info.total + 0.3;

@@ -23,7 +23,7 @@ import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { KID_COLOURS, STAR, themeOf } from './theme';
-import { fireworkBursts, MAGIC_FINISH_LEN, magicDoneMarkup, magicDoneOn, magicFinishMarkup, magicFinishOn, magicLength, magicPickOn } from './magic';
+import { DONE_LEN, fireworkBursts, MAGIC_FINISH_LEN, magicDoneMarkup, magicDoneOn, magicFinishMarkup, magicFinishOn, magicPickOn } from './magic';
 
 /** Seconds the end show lasts. */
 export const FINISH_LEN = 3.2;
@@ -108,9 +108,9 @@ export const finishEnd = (doc: ProjectDocument) => {
   return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN, rb === null ? 0 : rb + RAINBOW_LEN, m === null ? 0 : m + MAGIC_FINISH_LEN);
 };
 
-// ---------------------------------------------------------------- magic effects (pixelfx)
+// ---------------------------------------------------------------- magic effects
 
-/** When the magic end show (confetti poppers, fireworks) starts, or null when it is off. */
+/** When the magic end show (confetti cannons, fireworks) starts, or null when it is off. */
 export function magicStart(doc: ProjectDocument): number | null {
   if (!magicFinishOn(doc)) return null;
   const total = drawAnimTotal(doc);
@@ -118,7 +118,7 @@ export function magicStart(doc: ProjectDocument): number | null {
   return finishStart(doc) ?? total + FINISH_DELAY + cardsLen(doc);
 }
 
-/** Parts that get a sparkle burst when coloured: where, how big and when. */
+/** Parts that get a star pop when coloured: where, how big and when. */
 const doneCache = new WeakMap<ProjectDocument, { x: number; y: number; size: number; at: number }[]>();
 export function magicDoneSpots(doc: ProjectDocument): { x: number; y: number; size: number; at: number }[] {
   if (!magicDoneOn(doc)) return [];
@@ -137,17 +137,18 @@ export function magicDoneSpots(doc: ProjectDocument): { x: number; y: number; si
       out.push({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, size, at: it.fillEnd });
     }
   }
-  // Parts that finish together get one burst.
+  // Parts that finish together get one star pop.
   const one = out.sort((a, b) => a.at - b.at).filter((p, i, a) => i === 0 || p.at - a[i - 1].at > 0.12);
   doneCache.set(doc, one);
   return one;
 }
 
-/** Magic effects drawn over everything at time t (part bursts, end show). */
+/** Magic effects drawn over everything at time t (star pops, end show). */
 export function magicMarkup(doc: ProjectDocument, t: number): string {
   let out = '';
-  const len = magicLength('burst');
-  for (const s of magicDoneSpots(doc)) if (t >= s.at && t < s.at + len) out += magicDoneMarkup(s.x, s.y, s.size, t - s.at);
+  magicDoneSpots(doc).forEach((s, i) => {
+    if (t >= s.at && t < s.at + DONE_LEN) out += magicDoneMarkup(s.x, s.y, s.size, t - s.at, i + 1);
+  });
   const m = magicStart(doc);
   if (m !== null && t >= m) out += magicFinishMarkup(doc.canvas.width, doc.canvas.height, t - m);
   return out;
