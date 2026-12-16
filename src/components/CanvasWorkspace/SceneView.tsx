@@ -202,7 +202,7 @@ function DrawToolsOverlay({ width, height }: { width: number; height: number }) 
   const time = useAnimation((s) => s.time);
   const animating = useAnimation((s) => s.playing || s.time > 0);
   if (!animating) return null;
-  const markup = drawToolsMarkup(doc, time, markupFor(doc), (l) => layerShown(doc, l)) + finishMarkup(doc, time);
+  const markup = resolveArt(drawToolsMarkup(doc, time, markupFor(doc), (l) => layerShown(doc, l)) + finishMarkup(doc, time), 'blob');
   if (!markup) return null;
   return <svg className="layer-svg" data-draw-tools="" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" overflow="visible" style={{ pointerEvents: 'none' }} dangerouslySetInnerHTML={{ __html: markup }} />;
 }

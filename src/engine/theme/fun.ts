@@ -23,6 +23,7 @@ import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { KID_COLOURS, STAR, themeOf } from './theme';
+import { fireworkBursts, MAGIC_FINISH_LEN, magicDoneMarkup, magicDoneOn, magicFinishMarkup, magicFinishOn, magicLength, magicPickOn } from './magic';
 
 /** Seconds the end show lasts. */
 export const FINISH_LEN = 3.2;
@@ -103,8 +104,54 @@ export const finishEnd = (doc: ProjectDocument) => {
   const cards = cardsLen(doc);
   const c = cheerAt(doc);
   const rb = rainbowStart(doc);
-  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN, rb === null ? 0 : rb + RAINBOW_LEN);
+  const m = magicStart(doc);
+  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN, rb === null ? 0 : rb + RAINBOW_LEN, m === null ? 0 : m + MAGIC_FINISH_LEN);
 };
+
+// ---------------------------------------------------------------- magic effects (pixelfx)
+
+/** When the magic end show (confetti poppers, fireworks) starts, or null when it is off. */
+export function magicStart(doc: ProjectDocument): number | null {
+  if (!magicFinishOn(doc)) return null;
+  const total = drawAnimTotal(doc);
+  if (total <= 0) return null;
+  return finishStart(doc) ?? total + FINISH_DELAY + cardsLen(doc);
+}
+
+/** Parts that get a sparkle burst when coloured: where, how big and when. */
+const doneCache = new WeakMap<ProjectDocument, { x: number; y: number; size: number; at: number }[]>();
+export function magicDoneSpots(doc: ProjectDocument): { x: number; y: number; size: number; at: number }[] {
+  if (!magicDoneOn(doc)) return [];
+  const hit = doneCache.get(doc);
+  if (hit) return hit;
+  const out: { x: number; y: number; size: number; at: number }[] = [];
+  const u = Math.min(doc.canvas.width, doc.canvas.height);
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) {
+      const o = doc.objects[it.objectId];
+      if (!o || !o.visible || it.fillEnd <= it.fillStart || o.sticker) continue;
+      const b = worldBounds(o);
+      const size = Math.max(u * 0.2, Math.min(u * 0.45, Math.sqrt((b.maxX - b.minX) * (b.maxY - b.minY))));
+      out.push({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2, size, at: it.fillEnd });
+    }
+  }
+  // Parts that finish together get one burst.
+  const one = out.sort((a, b) => a.at - b.at).filter((p, i, a) => i === 0 || p.at - a[i - 1].at > 0.12);
+  doneCache.set(doc, one);
+  return one;
+}
+
+/** Magic effects drawn over everything at time t (part bursts, end show). */
+export function magicMarkup(doc: ProjectDocument, t: number): string {
+  let out = '';
+  const len = magicLength('burst');
+  for (const s of magicDoneSpots(doc)) if (t >= s.at && t < s.at + len) out += magicDoneMarkup(s.x, s.y, s.size, t - s.at);
+  const m = magicStart(doc);
+  if (m !== null && t >= m) out += magicFinishMarkup(doc.canvas.width, doc.canvas.height, t - m);
+  return out;
+}
 
 // ---------------------------------------------------------------- rainbow sweep and bounce
 
@@ -256,6 +303,17 @@ export function pickTimes(doc: ProjectDocument): number[] {
   return out.sort((a, b) => a - b);
 }
 
+/** Times the tool dips into a colour of the colour box, for the magic sparkle (whatever pickFx is). */
+export function magicPickTimes(doc: ProjectDocument): number[] {
+  const out: number[] = [];
+  for (const id of doc.layerOrder) {
+    const l = doc.layers[id];
+    if (!hasDrawAnim(l) || !l.drawAnim.palette || !layerShown(doc, l)) continue;
+    for (const it of drawSchedule(doc, l).items) if (it.fillEnd > it.fillStart && it.fillStart > it.pickStart) out.push(dipTime(it));
+  }
+  return out.sort((a, b) => a - b);
+}
+
 /** When the tool dips into the right colour (after the guessing game's part, if any). */
 export const dipTime = (it: DrawItem) => {
   const from = it.pickStart + (it.guess ?? 0) + (it.silly ?? 0);
@@ -355,7 +413,7 @@ export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const gp = picturePause(doc);
-  return rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + guessCardMarkup(doc, t) + finishShowMarkup(doc, t);
+  return rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + guessCardMarkup(doc, t) + magicMarkup(doc, t) + finishShowMarkup(doc, t);
 }
 
 function shapeCard(doc: ProjectDocument, t: number): string {
@@ -497,6 +555,10 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   fx.pops.forEach((t, i) => out.push(clip(`sfx-pop-${i}`, 'sfx:bubble', t - 0.05, 0.3, 0.6)));
   const c = cheerAt(doc);
   if (c !== null) out.push(clip('sfx-cheer', CHEER_SRC, c, CHEER_LEN, 0.85));
+  // Magic effects: a sparkle when a colour is picked, a pop for each firework.
+  if (magicPickOn(doc)) magicPickTimes(doc).forEach((t, i) => out.push(clip(`magic-pick-${i}`, 'sfx:sparkle', t, 1.2, 0.35)));
+  const m = magicStart(doc);
+  if (m !== null) fireworkBursts().forEach((t, i) => out.push(clip(`magic-firework-${i}`, 'sfx:pop', m + t, 0.25, 0.7), clip(`magic-sparkle-${i}`, 'sfx:sparkle', m + t + 0.1, 1.2, 0.4)));
   return out;
 }
 

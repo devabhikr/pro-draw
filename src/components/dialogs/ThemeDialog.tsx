@@ -374,6 +374,16 @@ export function ThemeDialog() {
         <label className="check" data-testid="fun-rainbow">
           <input type="checkbox" checked={!!theme.rainbowFx} onChange={(e) => cmd.setTheme({ rainbowFx: e.target.checked })} /> At the end: a rainbow sweeps across the picture
         </label>
+        <span className="muted small">Magic effects (pixel art)</span>
+        <label className="check" data-testid="magic-pick">
+          <input type="checkbox" checked={!!theme.magicPick} onChange={(e) => cmd.setTheme({ magicPick: e.target.checked })} /> When a colour is picked: sparkles burst out in that colour
+        </label>
+        <label className="check" data-testid="magic-done">
+          <input type="checkbox" checked={!!theme.magicDone} onChange={(e) => cmd.setTheme({ magicDone: e.target.checked })} /> When a part is coloured: a small gold sparkle burst on it
+        </label>
+        <label className="check" data-testid="magic-finish">
+          <input type="checkbox" checked={!!theme.magicFinish} onChange={(e) => cmd.setTheme({ magicFinish: e.target.checked })} /> At the end: confetti poppers and fireworks
+        </label>
         <span className="muted small">Sound effects</span>
         <label className="check" data-testid="sfx-scratch">
           <input type="checkbox" checked={!!theme.scratchSfx} onChange={(e) => cmd.setTheme({ scratchSfx: e.target.checked })} /> Pencil scratch while lines draw

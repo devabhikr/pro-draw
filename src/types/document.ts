@@ -381,6 +381,12 @@ export interface VideoTheme {
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */
   bounceFx?: boolean;
+  /** Magic effects (pixel art, from pixelfx): a sparkle burst in the colour when a colour is picked. */
+  magicPick?: boolean;
+  /** Magic effects: a small gold sparkle burst on each part when it is coloured. */
+  magicDone?: boolean;
+  /** Magic effects: confetti poppers and fireworks when the picture is done. */
+  magicFinish?: boolean;
   /** How the colour looks: flat (default), real crayon or real marker. */
   colourLook?: 'flat' | 'crayon' | 'marker';
   /** Neon: glowing lines and colours on a dark night board. */
