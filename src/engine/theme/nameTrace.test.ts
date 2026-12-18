@@ -72,3 +72,15 @@ describe('trace the picture', () => {
     expect(Number(m[3])).toBeGreaterThan(W * 0.28);
   });
 });
+
+describe('dot to dot', () => {
+  it('numbers the dots 1, 2, 3… and lights them up as the pen reaches them', () => {
+    const d = doc({ dashed: true, dashKind: 'dot', dotNumbers: true, dotCount: 12 });
+    const at0 = documentToSvg(d, { time: 0 });
+    const nums = [...at0.matchAll(/<text[^>]*>(\d+)<\/text>/g)].map((m) => Number(m[1]));
+    expect(nums.length).toBeGreaterThanOrEqual(9);
+    expect(nums).toEqual(nums.map((_, i) => i + 1));
+    expect(documentToSvg(d, { time: drawAnimTotal(d) + 1 })).not.toContain('dot-numbers');
+    expect(documentToSvg(doc({ dashed: true }), { time: 0 })).not.toContain('dot-numbers');
+  });
+});

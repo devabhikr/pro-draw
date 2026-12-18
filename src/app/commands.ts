@@ -179,8 +179,8 @@ export function withStyle(d: ProjectDocument, style: VideoStyle): ProjectDocumen
   // Trace the picture: dotted lines to ink over, and the finished picture in a corner to copy.
   const trace = style === 'trace';
   const th = themeOf(next);
-  if (trace) next = { ...next, theme: { ...th, dashed: true, dashKind: 'dot', guide: true } };
-  else if (d.style === 'trace') next = { ...next, theme: { ...th, dashed: false, dashKind: undefined, guide: false } };
+  if (trace) next = { ...next, theme: { ...th, dashed: true, dashKind: 'dot', guide: true, dotNumbers: true } };
+  else if (d.style === 'trace') next = { ...next, theme: { ...th, dashed: false, dashKind: undefined, guide: false, dotNumbers: false } };
   const teach = style === 'teaching';
   if (teach) next = { ...next, story: { ...storyOf(d), on: true } };
   else if (d.story?.on) next = { ...next, story: { ...d.story, on: false } };

@@ -383,6 +383,17 @@ export function ThemeDialog() {
             <Choice testid="dash-kind" items={DASH_KINDS} value={theme.dashKind ?? 'dash'} onPick={(dashKind) => cmd.setTheme({ dashKind })} />
           </div>
         )}
+        {theme.dashed && (
+          <label className="check" data-testid="theme-dot-numbers">
+            <input type="checkbox" checked={!!theme.dotNumbers} onChange={(e) => cmd.setTheme({ dotNumbers: e.target.checked })} /> Dot to dot: the big outline gets numbered dots 1, 2, 3… and the pen joins them in order
+          </label>
+        )}
+        {theme.dashed && theme.dotNumbers && (
+          <div className="theme-row">
+            <span className="muted small">How many numbers ({theme.dotCount ?? 20})</span>
+            <input type="range" min={6} max={50} step={1} value={theme.dotCount ?? 20} data-testid="dot-count" onChange={(e) => cmd.setTheme({ dotCount: Number(e.target.value) })} />
+          </div>
+        )}
         <label className="check" data-testid="theme-guide">
           <input type="checkbox" checked={!!theme.guide} onChange={(e) => cmd.setTheme({ guide: e.target.checked })} /> Show the finished coloured picture from the start, as a guide to copy (move it and change its size)
         </label>

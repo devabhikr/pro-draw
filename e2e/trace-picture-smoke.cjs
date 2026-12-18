@@ -1,7 +1,7 @@
 /**
  * Trace the picture: pick the "Trace the picture" style. Lines wait as grey dots,
  * the finished coloured picture shows in a corner from the start, and it can be
- * moved and resized in the Theme panel. Leaving the style turns it all off.
+ * moved and resized in the Theme panel. The big outline gets numbered dots (dot to dot). Leaving the style turns it all off.
  * Uses PROJECT (a .prodraw.json, default: the test butterfly traced here).
  * Saves e2e/trace-picture-*.png. DEMO=1 also exports e2e/trace-picture.mp4.
  */
@@ -57,6 +57,8 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
   await page.waitForTimeout(400);
   assert.ok((await page.locator('.workspace .guess-card').count()) >= 1, 'guide picture shows at the start');
   assert.ok((await page.locator('.workspace path[stroke="#9a9aa6"][stroke-dasharray^="0.01"]').count()) > 3, 'lines wait as dots');
+  assert.equal(th.dotNumbers, true);
+  assert.ok((await page.locator('.workspace .dot-numbers text').count()) >= 6, 'numbered dots');
   await page.screenshot({ path: 'e2e/trace-picture-start.png' });
 
   // Move and resize it in the Theme panel.

@@ -25,6 +25,7 @@ import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } fro
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnLang, learnOn, nameMarkup } from '../theme/learn';
 import { outlinesFromStart, waitDash } from '../theme/style';
+import { dotNumbersOn, dotPlan, dotsMarkup } from '../theme/dotNumbers';
 import { glowMarkup, guessLen, guessOn, guessPicked, guessWords, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
@@ -1276,6 +1277,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   const glitter = glitterOn(doc);
   let glitterPops = '';
   const dashedOn = !!themeOf(doc).dashed;
+  // Dot to dot: the big outline lines wait as numbered dots that the pen joins.
+  const dotted = dashedOn && dotNumbersOn(doc) && !a.colourOnly ? dotPlan(doc, layer, drawOrder(doc, layer), objectRings) : null;
+  let dotParts = '';
   // Colour from picture: shapes show their part of a coloured picture.
   const pic = colourPictureOf(layer);
   let picUsed = false;
@@ -1287,7 +1291,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     const ownStroke = o.stroke.paint.kind !== 'none' && o.stroke.width > 0;
     const matrix = toSvgMatrix(fromTransform(o.transform));
     // Dashed lines: the whole line waits as a light dashed line until it is inked over.
-    if (dashedOn && !a.colourOnly && draw < 1 && item.drawEnd > item.drawStart) {
+    const dots = dotted?.get(id);
+    if (dots && draw < 1 && item.drawEnd > item.drawStart) dotParts += dotsMarkup(doc, dots, draw, t);
+    else if (dashedOn && !a.colourOnly && draw < 1 && item.drawEnd > item.drawStart) {
       const m = fromTransform(o.transform);
       const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
       const wd = waitDash(doc, (ownStroke ? o.stroke.width : a.lineWidth / k) * 0.55);
@@ -1674,7 +1680,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     }
   }
   const lookDefs = look === 'crayon' && parts.some((x) => x.includes('data-look="crayon"')) ? crayonDefs(Math.min(doc.canvas.width, doc.canvas.height)) : '';
-  return { body: lookDefs + (picUsed && pic ? pictureDefs(layer.id, pic) : '') + parts.join('') + glitterPops, tool: paletteMarkup + badges + shapeFx + tool };
+  return { body: lookDefs + (picUsed && pic ? pictureDefs(layer.id, pic) : '') + parts.join('') + glitterPops + dotParts, tool: paletteMarkup + badges + shapeFx + tool };
 }
 
 /** A wrong colour to try in the guessing game: another well of the colour box (always the same for a step). */

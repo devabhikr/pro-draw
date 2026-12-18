@@ -431,6 +431,10 @@ export interface VideoTheme {
   dashed?: boolean;
   /** How the waiting lines look: dashes (default) or round dots. */
   dashKind?: 'dash' | 'dot';
+  /** Dot to dot: the big outline lines wait as numbered dots (1, 2, 3…) that the pen joins in order. */
+  dotNumbers?: boolean;
+  /** Dot to dot: about how many numbers (default 20). */
+  dotCount?: number;
   /** Trace the picture: the finished coloured picture shows in a corner from the start, as a guide to copy. */
   guide?: boolean;
   /** Where the guide picture's centre sits, as parts of the page (0..1). Default: top right corner. */
