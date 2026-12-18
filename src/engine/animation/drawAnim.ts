@@ -19,6 +19,7 @@ import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
 import { voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
 import { bounceScale, dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
+import { magicPickMarkup, magicPickOn } from '../theme/magic';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
 import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPhase } from '../theme/silly';
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
@@ -1501,6 +1502,11 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
             wiggle = fx.wiggle;
             splash = splashMarkup(well, pal.r, fillColor(doc.objects[cur.objectId]), fx.splash, colouring.indexOf(cur));
           }
+        }
+        // Magic effects: sparkles burst out in the picked colour.
+        if (magicPickOn(doc) && cur && curColor && cur.fillStart > pickFrom) {
+          const well = pal.pos.get(curColor);
+          if (well) splash += magicPickMarkup(well, pal.r, fillColor(doc.objects[cur.objectId]), t - dipTime(cur), colouring.indexOf(cur) + 1);
         }
         let game = '';
         if (cur && g && curColor) {
