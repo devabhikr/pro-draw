@@ -13,7 +13,13 @@ import { toSvgPathData } from '../paths/pathOps';
 import { guessOn } from './guess';
 import { dipTime } from './fun';
 
-export const guessCardOn = (doc: Pick<ProjectDocument, 'theme'>) => guessOn(doc) && doc.theme?.guessCard !== false;
+/** Trace the picture: the finished picture shows from the start as a guide to copy. */
+export const guideOn = (doc: Pick<ProjectDocument, 'theme'>) => !!doc.theme?.guide;
+export const guessCardOn = (doc: Pick<ProjectDocument, 'theme'>) => guideOn(doc) || (guessOn(doc) && doc.theme?.guessCard !== false);
+
+/** Guide picture place and size: centre as parts of the page, and width as a part of the page width. */
+export const GUIDE_AT = { x: 0.86, y: 0.2 };
+export const GUIDE_SIZE = 0.2;
 
 const n1 = (v: number) => v.toFixed(1);
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
@@ -64,26 +70,40 @@ function cardOf(doc: ProjectDocument): Card | null {
       if (it.guess) asks.push({ id: it.objectId, from: it.pickStart, to: dipTime(it) });
     }
   }
-  if (parts.length && asks.length && maxX > minX && maxY > minY) {
+  const guide = guideOn(doc);
+  if (parts.length && (asks.length || guide) && maxX > minX && maxY > minY) {
     const W = doc.canvas.width;
     const H = doc.canvas.height;
     const pw = maxX - minX;
     const ph = maxY - minY;
-    // About a fifth of the page, never taller than a third.
-    const s = Math.min((W * 0.2) / pw, (H * 0.32) / ph);
+    const m = Math.max(12, W * 0.02);
+    let s: number;
+    let x: number;
+    let y = m;
+    if (guide) {
+      // Guide: placed and sized by the person (centre point, width), kept on the page.
+      const size = Math.max(0.08, Math.min(0.9, doc.theme?.guideSize ?? GUIDE_SIZE));
+      s = Math.min((W * size) / pw, (H * Math.min(0.95, size * 1.6)) / ph);
+      const at = doc.theme?.guideAt ?? GUIDE_AT;
+      const w0 = pw * s;
+      const h0 = ph * s;
+      x = Math.max(m, Math.min(W - m - w0, at.x * W - w0 / 2));
+      y = Math.max(m, Math.min(H - m - h0, at.y * H - h0 / 2));
+    } else {
+      // About a fifth of the page, never taller than a third.
+      s = Math.min((W * 0.2) / pw, (H * 0.32) / ph);
+      x = doc.theme?.guessCardPos === 'left' ? m : W - m - pw * s;
+    }
     const w = pw * s;
     const h = ph * s;
-    const m = Math.max(12, W * 0.02);
-    const left = doc.theme?.guessCardPos === 'left';
-    const x = left ? m : W - m - w;
     const art = parts.join('').replace(/id="/g, 'id="gc-').replace(/url\(#/g, 'url(#gc-');
-    const transform = `translate(${n1(x)} ${n1(m)}) scale(${s.toFixed(5)}) translate(${n1(-minX)} ${n1(-minY)})`;
+    const transform = `translate(${n1(x)} ${n1(y)}) scale(${s.toFixed(5)}) translate(${n1(-minX)} ${n1(-minY)})`;
     card = {
       art: `<g transform="${transform}">${art}</g>`,
       scale: s,
       transform,
-      box: { x, y: m, w, h },
-      from: Math.max(0, first - 0.6),
+      box: { x, y, w, h },
+      from: guide ? 0 : Math.max(0, first - 0.6),
       to: drawAnimTotal(doc),
       asks,
     };
@@ -96,10 +116,12 @@ function cardOf(doc: ProjectDocument): Card | null {
 export function guessCardMarkup(doc: ProjectDocument, t: number): string {
   if (!guessCardOn(doc)) return '';
   const c = cardOf(doc);
-  if (!c || t <= c.from || t > c.to + 0.4) return '';
+  const guide = guideOn(doc);
+  // The guide stays to the end; the guessing card goes away when the picture is done.
+  if (!c || (guide ? t < c.from : t <= c.from) || (!guide && t > c.to + 0.4)) return '';
   const k = t - c.from;
-  const sc = k < 0.35 ? Math.sin((k / 0.35) * Math.PI * 0.75) * 1.15 : 1;
-  const fade = 1 - clamp01((t - c.to) / 0.4);
+  const sc = guide || k >= 0.35 ? 1 : Math.sin((k / 0.35) * Math.PI * 0.75) * 1.15;
+  const fade = guide ? 1 : 1 - clamp01((t - c.to) / 0.4);
   const { x, y, w, h } = c.box;
   const pad = Math.max(8, w * 0.06);
   const cx = x + w / 2;

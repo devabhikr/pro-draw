@@ -435,6 +435,18 @@ export interface VideoTheme {
   silly?: boolean;
   /** Lines wait as light dashed lines from the start, then get inked over. */
   dashed?: boolean;
+  /** How the waiting lines look: dashes (default) or round dots. */
+  dashKind?: 'dash' | 'dot';
+  /** Dot to dot: the big outline lines wait as numbered dots (1, 2, 3…) that the pen joins in order. */
+  dotNumbers?: boolean;
+  /** Dot to dot: about how many numbers (default 20). */
+  dotCount?: number;
+  /** Trace the picture: the finished coloured picture shows in a corner from the start, as a guide to copy. */
+  guide?: boolean;
+  /** Where the guide picture's centre sits, as parts of the page (0..1). Default: top right corner. */
+  guideAt?: Vec2;
+  /** Guide picture width as a part of the page width (default 0.2). */
+  guideSize?: number;
   /** Write the picture's name at the bottom when it is finished, traced letter by letter. */
   traceName?: boolean;
   /** Loop ending: after the end, the picture fades back to how the video starts, so it plays round and round smoothly. */
@@ -489,8 +501,9 @@ export interface StorySettings {
  * Kind of video, picked when a new video starts (can be changed later: one traced picture makes all of them).
  * draw-fill: lines draw, then colours fill. colour-only: the lines show from the start, only the colouring moves.
  * teaching: a voice line for each step. colour-names: when a colour is picked, its name pops up (and is said).
+ * trace: lines wait as dots, the finished picture shows in a corner, and the pen inks over the dots.
  */
-export type VideoStyle = 'draw-fill' | 'colour-only' | 'teaching' | 'colour-names';
+export type VideoStyle = 'draw-fill' | 'colour-only' | 'teaching' | 'colour-names' | 'trace';
 
 export interface ProjectDocument {
   format: 'prodraw';

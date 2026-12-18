@@ -49,7 +49,10 @@ export function nameTraceMarkup(doc: ProjectDocument, t: number): string {
   const ink = '#1d1d24';
   const text = (attrs: string) => `<text x="${n1(x)}" y="${n1(y)}" text-anchor="middle" dominant-baseline="central" ${FONT} font-size="${n1(size)}" letter-spacing="${n1(size * 0.06)}" ${attrs}>${esc(name)}</text>`;
   let s = '';
-  if (dashed && k < 1) s += text(`fill="none" stroke="#9a9aa6" stroke-width="${n1(size * 0.035)}" stroke-dasharray="${n1(size * 0.09)} ${n1(size * 0.07)}"`);
+  if (dashed && k < 1) {
+    const dot = themeOf(doc).dashKind === 'dot';
+    s += text(`fill="none" stroke="#9a9aa6" stroke-linecap="round" stroke-width="${n1(size * (dot ? 0.05 : 0.035))}" stroke-dasharray="${dot ? `0.01 ${n1(size * 0.11)}` : `${n1(size * 0.09)} ${n1(size * 0.07)}`}"`);
+  }
   if (k > 0) {
     const fillIn = clamp01((k - 0.75) / 0.25);
     s += text(`fill="#ffffff" fill-opacity="${fillIn.toFixed(3)}" stroke="${ink}" stroke-width="${n1(size * 0.06)}" stroke-linejoin="round" stroke-dasharray="${n1(D)} ${n1(D)}" stroke-dashoffset="${n1(D * (1 - Math.min(1, k / 0.8)))}"`);

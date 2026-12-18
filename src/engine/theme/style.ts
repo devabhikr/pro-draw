@@ -19,6 +19,7 @@ export const VIDEO_STYLES: StyleInfo[] = [
   { id: 'colour-only', name: 'Colour only', text: 'The outline is there from the start. Only the colouring moves.', icon: '🖍️' },
   { id: 'teaching', name: 'Teaching', text: 'A voice says a line for each step: what we draw and colour now.', icon: '🗣️' },
   { id: 'colour-names', name: 'Colour names', text: 'When a colour is picked, its name pops up in that colour.', icon: '🔤' },
+  { id: 'trace', name: 'Trace the picture', text: 'Lines wait as dots, the finished picture shows in a corner, and the pen copies it over the dots.', icon: '🔵' },
 ];
 
 export const styleOf = (doc: Pick<ProjectDocument, 'style'>): VideoStyle => doc.style ?? 'draw-fill';
@@ -44,4 +45,10 @@ export function rememberStyle(s: VideoStyle) {
   } catch {
     /* storage unavailable */
   }
+}
+
+/** How the waiting lines are drawn: a dash pattern for a line of width w. Dots are round dots. */
+export function waitDash(doc: Pick<ProjectDocument, 'theme'>, w: number): { width: number; dash: string } {
+  if (doc.theme?.dashKind === 'dot') return { width: w * 1.5, dash: `0.01 ${(w * 3.4).toFixed(2)}` };
+  return { width: w, dash: `${(w * 2.6).toFixed(2)} ${(w * 2.4).toFixed(2)}` };
 }

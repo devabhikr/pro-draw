@@ -53,3 +53,34 @@ describe('picture name at the bottom', () => {
     expect(documentToSvg(d, { time: 0 })).toContain('DINOSAUR');
   });
 });
+
+describe('trace the picture', () => {
+  it('lines can wait as round dots', () => {
+    const svg = documentToSvg(doc({ dashed: true, dashKind: 'dot' }), { time: 0 });
+    expect((svg.match(/stroke="#9a9aa6"[^>]*stroke-dasharray="0\.01 /g) ?? []).length).toBe(3);
+  });
+
+  it('shows the finished picture as a guide from the start to the end, where it was put', () => {
+    const d = doc({ guide: true, guideAt: { x: 0.2, y: 0.8 }, guideSize: 0.3 });
+    expect(documentToSvg(doc({}), { time: 0 })).not.toContain('guess-card');
+    for (const t of [0, drawAnimTotal(d) / 2, drawAnimTotal(d) + 1]) expect(documentToSvg(d, { time: t })).toContain('guess-card');
+    const m = /class="guess-card"[\s\S]*?<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"/.exec(documentToSvg(d, { time: 0 }))!;
+    const W = d.canvas.width;
+    const H = d.canvas.height;
+    expect(Number(m[1]) + Number(m[3]) / 2).toBeCloseTo(0.2 * W, -1);
+    expect(Number(m[2])).toBeGreaterThan(H / 2);
+    expect(Number(m[3])).toBeGreaterThan(W * 0.28);
+  });
+});
+
+describe('dot to dot', () => {
+  it('numbers the dots 1, 2, 3… and lights them up as the pen reaches them', () => {
+    const d = doc({ dashed: true, dashKind: 'dot', dotNumbers: true, dotCount: 12 });
+    const at0 = documentToSvg(d, { time: 0 });
+    const nums = [...at0.matchAll(/<text[^>]*>(\d+)<\/text>/g)].map((m) => Number(m[1]));
+    expect(nums.length).toBeGreaterThanOrEqual(9);
+    expect(nums).toEqual(nums.map((_, i) => i + 1));
+    expect(documentToSvg(d, { time: drawAnimTotal(d) + 1 })).not.toContain('dot-numbers');
+    expect(documentToSvg(doc({ dashed: true }), { time: 0 })).not.toContain('dot-numbers');
+  });
+});
