@@ -176,6 +176,11 @@ export function withStyle(d: ProjectDocument, style: VideoStyle): ProjectDocumen
       const l = next.layers[id];
       if (hasDrawAnim(l) && !l.drawAnim.palette && l.objectIds.some((o) => next.objects[o]?.fill.kind !== 'none')) next = updateLayer(next, id, { drawAnim: { ...l.drawAnim, palette: true } });
     }
+  // Trace the picture: dotted lines to ink over, and the finished picture in a corner to copy.
+  const trace = style === 'trace';
+  const th = themeOf(next);
+  if (trace) next = { ...next, theme: { ...th, dashed: true, dashKind: 'dot', guide: true } };
+  else if (d.style === 'trace') next = { ...next, theme: { ...th, dashed: false, dashKind: undefined, guide: false } };
   const teach = style === 'teaching';
   if (teach) next = { ...next, story: { ...storyOf(d), on: true } };
   else if (d.story?.on) next = { ...next, story: { ...d.story, on: false } };

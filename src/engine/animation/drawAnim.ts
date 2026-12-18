@@ -24,7 +24,7 @@ import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPh
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnLang, learnOn, nameMarkup } from '../theme/learn';
-import { outlinesFromStart } from '../theme/style';
+import { outlinesFromStart, waitDash } from '../theme/style';
 import { glowMarkup, guessLen, guessOn, guessPicked, guessWords, guessWait, askMarkup, rightMarkup, WRONG_DIP, WRONG_LEN, WRONG_REACH, wrongMarkup } from '../theme/guess';
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
@@ -1290,8 +1290,8 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     if (dashedOn && !a.colourOnly && draw < 1 && item.drawEnd > item.drawStart) {
       const m = fromTransform(o.transform);
       const k = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-      const w = (ownStroke ? o.stroke.width : a.lineWidth / k) * 0.55;
-      for (const r of objectRings(o)) parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" stroke="#9a9aa6" stroke-width="${w.toFixed(2)}" stroke-linecap="round" stroke-dasharray="${(w * 2.6).toFixed(2)} ${(w * 2.4).toFixed(2)}"/>`);
+      const wd = waitDash(doc, (ownStroke ? o.stroke.width : a.lineWidth / k) * 0.55);
+      for (const r of objectRings(o)) parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" stroke="#9a9aa6" stroke-width="${wd.width.toFixed(2)}" stroke-linecap="round" stroke-dasharray="${wd.dash}"/>`);
     }
     if (draw <= 0) continue;
     // Colour in. Shapes above this one that are not coloured yet are cut out of

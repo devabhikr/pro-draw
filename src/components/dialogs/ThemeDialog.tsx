@@ -13,6 +13,7 @@ import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play } from '@/engine/animation/playback';
 import * as cmd from '@/app/commands';
 import { closeDialog, Dialog } from './Dialogs';
+import { GUIDE_AT, GUIDE_SIZE } from '@/engine/theme/guessCard';
 import { uiStore } from '@/stores/uiStore';
 
 const TW = 320;
@@ -61,6 +62,40 @@ const CARD_POS: ['left' | 'right', string][] = [
   ['left', 'Top left'],
   ['right', 'Top right'],
 ];
+const DASH_KINDS: ['dash' | 'dot', string][] = [
+  ['dash', 'Dashes - - -'],
+  ['dot', 'Dots • • •'],
+];
+const GUIDE_SPOTS: [string, string, { x: number; y: number }][] = [
+  ['tl', 'Top left', { x: 0.14, y: 0.2 }],
+  ['tr', 'Top right', { x: 0.86, y: 0.2 }],
+  ['bl', 'Bottom left', { x: 0.14, y: 0.8 }],
+  ['br', 'Bottom right', { x: 0.86, y: 0.8 }],
+];
+
+/** Trace the picture: the finished picture as a guide. Move it and change its size. */
+function GuidePicker({ theme }: { theme: VideoTheme }) {
+  const at = theme.guideAt ?? GUIDE_AT;
+  const size = theme.guideSize ?? GUIDE_SIZE;
+  const spot = GUIDE_SPOTS.find(([, , p]) => Math.abs(p.x - at.x) < 0.01 && Math.abs(p.y - at.y) < 0.01)?.[0] ?? '';
+  return (
+    <div className="sub-options" data-testid="guide-options">
+      <Choice testid="guide-spot" items={GUIDE_SPOTS.map(([id, label]) => [id, label] as [string, string])} value={spot} onPick={(id) => cmd.setTheme({ guideAt: { ...GUIDE_SPOTS.find((g) => g[0] === id)![2] } })} />
+      <div className="theme-row">
+        <span className="muted small">Size</span>
+        <input type="range" min={0.08} max={0.9} step={0.01} value={size} data-testid="guide-size" onChange={(e) => cmd.setTheme({ guideSize: Number(e.target.value) })} />
+      </div>
+      <div className="theme-row">
+        <span className="muted small">Left ↔ right</span>
+        <input type="range" min={0} max={1} step={0.01} value={at.x} data-testid="guide-x" onChange={(e) => cmd.setTheme({ guideAt: { ...at, x: Number(e.target.value) } })} />
+      </div>
+      <div className="theme-row">
+        <span className="muted small">Up ↕ down</span>
+        <input type="range" min={0} max={1} step={0.01} value={at.y} data-testid="guide-y" onChange={(e) => cmd.setTheme({ guideAt: { ...at, y: Number(e.target.value) } })} />
+      </div>
+    </div>
+  );
+}
 const GUESS_PICKS: ['new' | 'picked', string][] = [
   ['new', 'Every new colour'],
   ['picked', 'Only shapes I pick'],
@@ -342,6 +377,16 @@ export function ThemeDialog() {
         <label className="check" data-testid="theme-dashed">
           <input type="checkbox" checked={!!theme.dashed} onChange={(e) => cmd.setTheme({ dashed: e.target.checked })} /> Dashed lines first: every line waits as a grey dashed line, then gets inked over
         </label>
+        {theme.dashed && (
+          <div className="theme-row">
+            <span className="muted small">Lines wait as</span>
+            <Choice testid="dash-kind" items={DASH_KINDS} value={theme.dashKind ?? 'dash'} onPick={(dashKind) => cmd.setTheme({ dashKind })} />
+          </div>
+        )}
+        <label className="check" data-testid="theme-guide">
+          <input type="checkbox" checked={!!theme.guide} onChange={(e) => cmd.setTheme({ guide: e.target.checked })} /> Show the finished coloured picture from the start, as a guide to copy (move it and change its size)
+        </label>
+        {theme.guide && <GuidePicker theme={theme} />}
         <label className="check" data-testid="theme-trace-name">
           <input type="checkbox" checked={!!theme.traceName} onChange={(e) => cmd.setTheme({ traceName: e.target.checked })} /> Write the picture&apos;s name at the bottom when the picture is done
         </label>
