@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { useAllTools, useDocument, usePrefs, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import { toast } from '@/stores/uiStore';
@@ -28,23 +28,96 @@ import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProg
 
 export const closeDialog = () => uiStore.getState().openDialog(null);
 
+/**
+ * Every popup box. Drag it by its title bar to move it, so the canvas behind
+ * stays in sight while you change things. "See through" lets you see (and use)
+ * the page under the box; "Small" folds the box down to its title bar.
+ */
 export function Dialog({ title, children, footer, wide }: { title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const [small, setSmall] = useState(false);
+  const [clear, setClear] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ id: number; dx: number; dy: number } | null>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && closeDialog();
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, []);
+  /** Keep the title bar and its buttons on screen; the left half may slide off. */
+  const keepIn = (x: number, y: number) => {
+    const w = box.current?.offsetWidth ?? 300;
+    return {
+      x: Math.max(Math.min(x, window.innerWidth - w), -w / 2),
+      y: Math.min(Math.max(y, 0), window.innerHeight - 44),
+    };
+  };
+  const onDown = (e: RPointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    const r = box.current!.getBoundingClientRect();
+    drag.current = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  };
+  const onMove = (e: RPointerEvent<HTMLElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    setPos(keepIn(e.clientX - d.dx, e.clientY - d.dy));
+  };
+  const onUp = (e: RPointerEvent<HTMLElement>) => {
+    if (drag.current?.id === e.pointerId) drag.current = null;
+  };
+  const moved = pos !== null;
+  const open = !(moved || clear || small);
   return (
-    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && closeDialog()}>
-      <div className={`modal ${wide ? 'wide' : ''}`} role="dialog" aria-modal aria-label={title}>
-        <header>
-          <h2>{title}</h2>
-          <button type="button" className="icon-btn" onClick={closeDialog} aria-label="Close">
-            <Icon name="close" size={16} />
-          </button>
+    <div
+      className={`modal-backdrop ${open ? '' : 'see-through'}`}
+      onPointerDown={(e) => open && e.target === e.currentTarget && closeDialog()}
+    >
+      <div
+        ref={box}
+        className={`modal ${wide ? 'wide' : ''} ${moved ? 'moved' : ''} ${small ? 'small' : ''}`}
+        style={pos ? { left: pos.x, top: pos.y } : undefined}
+        role="dialog"
+        aria-modal={open}
+        aria-label={title}
+      >
+        <header
+          className="modal-drag"
+          title="Drag to move"
+          data-testid="dialog-drag"
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onDoubleClick={() => setPos(null)}
+        >
+          <h2>
+            <span className="drag-dots" aria-hidden>
+              ⠿
+            </span>
+            {title}
+          </h2>
+          <div className="modal-tools">
+            <button
+              type="button"
+              className={`btn small ${clear ? 'active' : ''}`}
+              data-testid="dialog-see-through"
+              onClick={() => setClear((c) => !c)}
+              title="See and use the page behind this box"
+            >
+              See through
+            </button>
+            <button type="button" className="btn small" data-testid="dialog-small" onClick={() => setSmall((v) => !v)} title={small ? 'Open the box again' : 'Fold the box down to its title'}>
+              {small ? 'Open' : 'Small'}
+            </button>
+            <button type="button" className="icon-btn" onClick={closeDialog} aria-label="Close">
+              <Icon name="close" size={16} />
+            </button>
+          </div>
         </header>
-        <div className="modal-body">{children}</div>
-        {footer && <footer>{footer}</footer>}
+        {!small && <div className="modal-body">{children}</div>}
+        {!small && footer && <footer>{footer}</footer>}
       </div>
     </div>
   );
