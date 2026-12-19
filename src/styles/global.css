@@ -1107,6 +1107,57 @@ kbd {
   color: var(--text-3);
   letter-spacing: 0.6px;
 }
+/* movable boxes: drag by the title bar */
+.modal-drag {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  gap: 8px;
+}
+.modal-drag:active {
+  cursor: grabbing;
+}
+.modal-drag h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.drag-dots {
+  color: var(--text-3);
+  font-size: 13px;
+}
+.modal-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.modal-tools .btn.small {
+  padding: 3px 8px;
+  font-size: 11px;
+}
+.modal-tools .btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.modal-backdrop.see-through {
+  background: transparent;
+  pointer-events: none;
+}
+.modal-backdrop.see-through .modal {
+  pointer-events: auto;
+}
+.modal.moved {
+  position: fixed;
+  margin: 0;
+}
+.modal.small {
+  max-height: none;
+}
+.modal.small header {
+  border-bottom: none;
+}
 .modal-body {
   padding: 14px;
   overflow-y: auto;
