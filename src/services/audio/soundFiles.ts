@@ -4,6 +4,8 @@
  * in English and Hindi. Made once with the free tools of Lemo-Opuscar (MIT code):
  * the instrument recordings are VSCO 2 CE and VCSL (CC0, free for any use, no credit needed),
  * the music box is made by maths, and the voices are Kokoro (Apache 2.0).
+ * The second set of tunes (scripts/sounds/more_music.py) is our own melodies, played with the
+ * FluidR3 instruments (MIT). Music lengths are the exact loop lengths, so a tune repeats without a gap.
  * See scripts/sounds/ for how they were made.
  */
 import type { AudioKind } from '@/types/document';
@@ -17,14 +19,24 @@ export interface SoundFile {
   lang?: 'en' | 'hi';
   /** Seconds. */
   length: number;
+  /** Music: what it feels like, in a word or two. */
+  mood?: string;
 }
 
 export const SOUND_FILES: SoundFile[] = [
-  { src: 'sounds/music/playful-pizzicato.mp3', name: "Playful strings", kind: 'music', length: 17.18 },
-  { src: 'sounds/music/sunny-marimba.mp3', name: "Sunny marimba", kind: 'music', length: 18.5 },
-  { src: 'sounds/music/cartoon-march.mp3', name: "Cartoon march", kind: 'music', length: 16.03 },
-  { src: 'sounds/music/calm-harp.mp3', name: "Calm harp and flute", kind: 'music', length: 25.3 },
-  { src: 'sounds/music/sleepy-music-box.mp3', name: "Sleepy music box", kind: 'music', length: 21.86 },
+  { src: 'sounds/music/happy-ukulele.mp3', name: 'Happy ukulele', kind: 'music', length: 33.103, mood: 'Happy' },
+  { src: 'sounds/music/desi-sitar.mp3', name: 'Desi sitar', kind: 'music', length: 38.4, mood: 'Indian' },
+  { src: 'sounds/music/bhangra-party.mp3', name: 'Bhangra party', kind: 'music', length: 36.923, mood: 'Indian, dance' },
+  { src: 'sounds/music/steel-beach.mp3', name: 'Beach drums', kind: 'music', length: 35.556, mood: 'Sunny' },
+  { src: 'sounds/music/fast-fun.mp3', name: 'Fast and fun', kind: 'music', length: 41.739, mood: 'Speed drawing' },
+  { src: 'sounds/music/sneaky-steps.mp3', name: 'Sneaky steps', kind: 'music', length: 36.923, mood: 'Guessing' },
+  { src: 'sounds/music/soft-kalimba.mp3', name: 'Soft kalimba', kind: 'music', length: 45.714, mood: 'Calm' },
+  { src: 'sounds/music/piano-story.mp3', name: 'Piano story', kind: 'music', length: 48.0, mood: 'Story' },
+  { src: 'sounds/music/playful-pizzicato.mp3', name: "Playful strings", kind: 'music', length: 17.143, mood: 'Playful' },
+  { src: 'sounds/music/sunny-marimba.mp3', name: "Sunny marimba", kind: 'music', length: 18.462, mood: 'Happy' },
+  { src: 'sounds/music/cartoon-march.mp3', name: "Cartoon march", kind: 'music', length: 16.0, mood: 'Funny' },
+  { src: 'sounds/music/calm-harp.mp3', name: "Calm harp and flute", kind: 'music', length: 25.263, mood: 'Calm' },
+  { src: 'sounds/music/sleepy-music-box.mp3', name: "Sleepy music box", kind: 'music', length: 21.818, mood: 'Bedtime' },
   { src: 'sounds/fx/magic.mp3', name: "Magic harp", kind: 'effect', length: 2.52 },
   { src: 'sounds/fx/win.mp3', name: "You win!", kind: 'effect', length: 2.11 },
   { src: 'sounds/fx/xylo-up.mp3', name: "Xylophone up", kind: 'effect', length: 1.58 },

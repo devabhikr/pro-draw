@@ -2000,8 +2000,72 @@ kbd {
   background: var(--bg);
   color: var(--text);
 }
-.audio-duck {
-  margin-top: 12px;
+.music-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.music-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.music-card {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 0 6px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--text);
+  text-align: left;
+}
+.music-card.active {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+button.music-card {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.music-pick {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 0 0 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.music-card b {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  font-weight: 600;
+}
+.music-card span {
+  font-size: 11px;
+  color: var(--text-2);
+}
+.app.mobile .music-grid {
+  grid-template-columns: 1fr 1fr;
+}
+.app.mobile .music-card .icon-btn {
+  width: 36px;
+  height: 36px;
 }
 .btn.recording {
   animation: rec-pulse 1s ease-in-out infinite alternate;

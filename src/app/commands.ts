@@ -39,7 +39,7 @@ import { deleteKeyframesAt, keyAllProps, keyframesEnd, moveKeyframes, setEasingA
 import { animationStore } from '@/stores/animationStore';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, hasDrawAnim, orderByPreset } from '@/engine/animation/drawAnim';
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
-import type { DrawAnimation, DrawOrderPreset, RevealData, VideoStyle, VideoTheme } from '@/types/document';
+import type { DrawAnimation, DrawOrderPreset, RevealData, ShapeMove, VideoStyle, VideoTheme } from '@/types/document';
 import { storyOf } from '@/engine/story/story';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
 import { lastTemplate, rememberTemplate, templateInfo, templateTheme, type TemplateId } from '@/engine/theme/templates';
@@ -930,6 +930,22 @@ export function setShapeGuess(objectId: Id, guess: boolean | undefined) {
     const cur = { ...l.drawAnim.overrides[objectId] };
     if (guess === undefined) delete cur.guess;
     else cur.guess = guess;
+    const overrides = { ...l.drawAnim.overrides, [objectId]: cur };
+    if (!Object.keys(cur).length) delete overrides[objectId];
+    return growTimeline(updateLayer(x, l.id, { drawAnim: { ...l.drawAnim, overrides } }));
+  });
+}
+
+/** The move a shape does when it is coloured: its own move, 'none', or undefined (the same as all parts). */
+export function setShapeMove(objectId: Id, move: ShapeMove | 'none' | undefined) {
+  const o = doc().objects[objectId];
+  if (!o) return;
+  apply('Shape move', (x) => {
+    const l = x.layers[o.layerId];
+    if (!hasDrawAnim(l)) return x;
+    const cur = { ...l.drawAnim.overrides[objectId] };
+    if (move === undefined) delete cur.move;
+    else cur.move = move;
     const overrides = { ...l.drawAnim.overrides, [objectId]: cur };
     if (!Object.keys(cur).length) delete overrides[objectId];
     return growTimeline(updateLayer(x, l.id, { drawAnim: { ...l.drawAnim, overrides } }));

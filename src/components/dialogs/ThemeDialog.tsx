@@ -11,6 +11,7 @@ import { useDocument } from '@/stores/hooks';
 import { NEON_LINES, themeOf } from '@/engine/theme/theme';
 import { hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play } from '@/engine/animation/playback';
+import { PartMoveSelect } from '../RightPanel/DrawAnimPanel';
 import * as cmd from '@/app/commands';
 import { closeDialog, Dialog } from './Dialogs';
 import { themeThumb } from './themeThumb';
@@ -413,6 +414,7 @@ export function ThemeDialog() {
         <label className="check" data-testid="fun-bounce">
           <input type="checkbox" checked={!!theme.bounceFx} onChange={(e) => cmd.setTheme({ bounceFx: e.target.checked })} /> Each part bounces when it is coloured
         </label>
+        <PartMoveSelect move={theme.partMove} />
         <label className="check" data-testid="fun-rainbow">
           <input type="checkbox" checked={!!theme.rainbowFx} onChange={(e) => cmd.setTheme({ rainbowFx: e.target.checked })} /> At the end: a rainbow sweeps across the picture
         </label>

@@ -19,7 +19,7 @@ import { selectionStore } from '@/stores/selectionStore';
 import type { AudioClip, AudioKind, Layer } from '@/types/document';
 import * as cmd from '@/app/commands';
 import * as audioCmd from '@/app/audioCommands';
-import { clipEnd } from '@/engine/audio/audioMix';
+import { clipEnd, liveClip } from '@/engine/audio/audioMix';
 import { styleInfo, styleOf } from '@/engine/theme/style';
 import { templateInfo, templateOf } from '@/engine/theme/templates';
 
@@ -233,7 +233,7 @@ function SoundTracks({ duration }: { duration: number }) {
             <div className="tl-track-lane">
               <div className="playhead-line" style={{ left: `${(Math.min(time, duration) / duration) * 100}%` }} />
               {list.map((c) => (
-                <SoundBar key={c.id} clip={c} duration={duration} selected={c.id === selected} />
+                <SoundBar key={c.id} clip={liveClip(c, duration)} duration={duration} selected={c.id === selected} />
               ))}
             </div>
           </div>
