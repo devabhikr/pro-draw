@@ -2304,6 +2304,25 @@ button.music-card {
   font-size: 14px;
   margin: 12px 0 6px;
 }
+.template-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+.template-name {
+  margin: 0 0 10px;
+}
+.template-card {
+  text-align: left;
+  justify-content: flex-start;
+}
+.template-card b {
+  color: var(--text);
+  font-size: 13px;
+}
+.template-text {
+  line-height: 1.3;
+}
 .style-picker {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

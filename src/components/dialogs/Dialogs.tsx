@@ -19,10 +19,11 @@ import { AudioDialog } from './AudioDialog';
 import { ThemeDialog } from './ThemeDialog';
 import { StoryDialog } from './StoryDialog';
 import { RealBrushDialog } from './RealBrushDialog';
-import { StyleDialog, StylePicker } from './StyleDialog';
+import { StyleDialog, StylePicker, TemplatePicker } from './StyleDialog';
 import { StickerDialog } from './StickerDialog';
 import { SaveDialog } from './SaveDialog';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
+import { lastTemplate, rememberTemplate, templateInfo, type TemplateId } from '@/engine/theme/templates';
 import type { VideoStyle } from '@/types/document';
 import { audibleClips } from '@/engine/audio/audioMix';
 import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
@@ -159,6 +160,11 @@ function NewDialog() {
   const [h, setH] = useState(current.height);
   const [saveFailed, setSaveFailed] = useState(false);
   const [style, setStyle] = useState<VideoStyle>(lastStyle);
+  const [template, setTemplate] = useState<TemplateId | null>(lastTemplate);
+  const remember = () => {
+    rememberStyle(style);
+    rememberTemplate(template);
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   /** Saves the current work, then clears everything for a fresh page (and imports the picked picture). */
   const start = async (files?: File[]) => {
@@ -167,8 +173,8 @@ function NewDialog() {
       setSaveFailed(true);
       return;
     }
-    rememberStyle(style);
-    cmd.startFresh(name || 'Untitled', w, h, style);
+    remember();
+    cmd.startFresh(name || 'Untitled', w, h, style, template);
     closeDialog();
     if (files?.length) await cmd.importImages(files);
   };
@@ -191,8 +197,10 @@ function NewDialog() {
         This clears the screen so you can start a new picture. Your current work is saved first, and you can open it again later with <b>Open</b>.
       </p>
       {saveFailed && <p className="note warn">Your current work could not be saved. Tap a button again to start fresh anyway (the current work will be lost).</p>}
-      <h3 className="new-step">1. Pick a video style</h3>
-      <StylePicker value={style} onPick={setStyle} />
+      <h3 className="new-step">1. Pick a ready-made video</h3>
+      <TemplatePicker value={template} onPick={(id) => (setTemplate(id), setStyle(templateInfo(id)!.style))} />
+      <h3 className="new-step">Or only a style</h3>
+      <StylePicker value={template ? null : style} onPick={(s) => (setTemplate(null), setStyle(s))} />
       <h3 className="new-step">2. Start</h3>
       <div className="new-dialog-actions">
         <button type="button" className="btn primary" data-testid="new-with-image" onClick={() => fileRef.current?.click()}>
@@ -201,10 +209,10 @@ function NewDialog() {
         <button type="button" className="btn" data-testid="new-empty" onClick={() => void start()}>
           <Icon name="new" size={16} /> Start fresh with an empty page
         </button>
-        <button type="button" className="btn" data-testid="new-outline-key" onClick={() => (rememberStyle(style), cmd.openOutlineKeyDialog())} title="Make a picture with an AI picture maker where every part has its own outline colour; the colours set the drawing order">
+        <button type="button" className="btn" data-testid="new-outline-key" onClick={() => (remember(), cmd.openOutlineKeyDialog())} title="Make a picture with an AI picture maker where every part has its own outline colour; the colours set the drawing order">
           <Icon name="trace" size={16} /> Trace AI picture by outline colours
         </button>
-        <button type="button" className="btn" data-testid="new-ai" onClick={() => (rememberStyle(style), cmd.openDialog('ai'))} title="A free AI chat draws the picture for you; paste its answer to open it">
+        <button type="button" className="btn" data-testid="new-ai" onClick={() => (remember(), cmd.openDialog('ai'))} title="A free AI chat draws the picture for you; paste its answer to open it">
           <Icon name="wand" size={16} /> Draw with AI (paste from ChatGPT, Gemini…)
         </button>
       </div>
