@@ -9,8 +9,9 @@ import { IconButton, Section, Slider } from '../common/Fields';
 import * as cmd from '@/app/commands';
 import { isGroup } from '@/engine/document/groups';
 import { colorOfPaint } from '@/stores/toolStore';
+import { drawOrder } from '@/engine/animation/drawAnim';
 
-function ObjectRow({ id }: { id: string }) {
+function ObjectRow({ id, num }: { id: string; num?: number }) {
   const o = useDocument((s) => s.doc.objects[id]);
   const selected = useSelection((s) => s.objectIds.includes(id));
   if (!o) return null;
@@ -21,6 +22,11 @@ function ObjectRow({ id }: { id: string }) {
       className={`object-row ${selected ? 'selected' : ''} ${o.visible ? '' : 'hidden'}`}
       onClick={(e) => (e.shiftKey ? selectionStore.getState().toggleObject(id) : selectionStore.getState().setObjects([id]))}
     >
+      {num !== undefined && (
+        <span className="order-num obj-num" title={`Drawn ${num}${num === 1 ? 'st' : num === 2 ? 'nd' : num === 3 ? 'rd' : 'th'} (same number as the Order list)`}>
+          {num}
+        </span>
+      )}
       <span className="obj-swatch" style={{ background: swatch, borderColor: o.stroke.paint.kind === 'solid' ? o.stroke.paint.color : 'transparent' }} />
       <span className="obj-name">{o.name}</span>
       {!o.geometry.closed && <span className="tag">open</span>}
@@ -47,6 +53,12 @@ function LayerRow({ id, dragState, collapsed }: { id: string; dragState: [string
   const expanded = group ? !closed.has(id) : expandedObjects;
   const setExpanded = (v: boolean) => (group ? toggleClosed(id) : setExpandedObjects(v));
   const [over, setOver] = useState<'above' | 'below' | null>(null);
+  // Drawing order number of each shape (same as the Order list in Draw & colour animation).
+  const nums = useDocument((s) => {
+    const l = s.doc.layers[id];
+    return l?.drawAnim ? drawOrder(s.doc, l as typeof l & { drawAnim: NonNullable<typeof l.drawAnim> }).join(',') : '';
+  });
+  const numOf = new Map(nums ? nums.split(',').map((oid, i) => [oid, i + 1] as const) : []);
   if (!layer || (parent && closed.has(parent.id))) return null;
   const rename = (name: string) => {
     setEditing(false);
@@ -113,7 +125,7 @@ function LayerRow({ id, dragState, collapsed }: { id: string; dragState: [string
       {!group && expanded && layer.objectIds.length > 0 && (
         <div className="object-list">
           {[...layer.objectIds].reverse().map((oid) => (
-            <ObjectRow key={oid} id={oid} />
+            <ObjectRow key={oid} id={oid} num={numOf.get(oid)} />
           ))}
         </div>
       )}
