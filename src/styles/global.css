@@ -1477,6 +1477,7 @@ kbd {
 .order-list li.dragging { opacity: 0.4; }
 .order-list li.drop-before { border-top-color: var(--accent); }
 .order-list li.drop-after { border-bottom-color: var(--accent); }
+.obj-num { margin-right: 4px; flex: none; }
 .order-num { min-width: 22px; height: 18px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; }
 .order-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border-2); flex: none; }
 .order-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
