@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AudioClip } from '@/types/document';
-import { clipEnvelope, clipSegments, duckEnvelope, DUCK_LEVEL, envelopeAt, voiceSpans } from './audioMix';
+import { clipEnvelope, clipSegments, duckEnvelope, DUCK_LEVEL, envelopeAt, liveClip, softLimit, voiceSpans } from './audioMix';
 import { joinSpans } from '@/app/audioCommands';
 import { BUILTIN_SOUNDS } from '@/services/audio/builtinSounds';
 
@@ -43,6 +43,26 @@ describe('audio clip timing', () => {
     expect(envelopeAt(env, 1)).toBe(1);
     expect(envelopeAt(env, 3)).toBe(DUCK_LEVEL);
     expect(envelopeAt(env, 7)).toBe(1);
+  });
+
+  it('background music always lasts to the video end', () => {
+    const music = clip({ kind: 'music', start: 2, duration: 5, loop: true, toEnd: true });
+    expect(liveClip(music, 40).duration).toBe(38);
+    expect(liveClip(music, 4).duration).toBe(2);
+    expect(liveClip({ ...music, toEnd: false }, 40).duration).toBe(5);
+    expect(liveClip({ ...music, loop: false }, 40).duration).toBe(5);
+  });
+
+  it('leaves a normal mix alone and rounds off a mix that is too loud', () => {
+    expect(softLimit(0.5)).toBe(0.5);
+    expect(softLimit(-0.8)).toBe(-0.8);
+    let last = 0.8;
+    for (let x = 0.85; x < 1.5; x += 0.05) {
+      expect(softLimit(x)).toBeGreaterThan(last);
+      last = softLimit(x);
+    }
+    expect(softLimit(4)).toBeLessThan(1);
+    expect(softLimit(-4)).toBeGreaterThan(-1);
   });
 
   it('joins drawing spans that almost touch', () => {

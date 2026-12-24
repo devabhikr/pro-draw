@@ -9,12 +9,12 @@ import { useAnimation, useDocument, useUi } from '@/stores/hooks';
 import { animationStore } from '@/stores/animationStore';
 import { documentStore } from '@/stores/documentStore';
 import { toast } from '@/stores/uiStore';
-import { audioSettings, clipEnd } from '@/engine/audio/audioMix';
+import { audioSettings, clipEnd, liveClip } from '@/engine/audio/audioMix';
 import { BUILTIN_SOUNDS } from '@/services/audio/builtinSounds';
 import { SOUND_FILES, type SoundFile } from '@/services/audio/soundFiles';
 import { AUDIO_ACCEPT, loadSource, VoiceRecorder } from '@/services/audio/audioSources';
 import { previewSound, setPlaybackMuted } from '@/services/audio/audioPlayer';
-import { pause, play, seek } from '@/engine/animation/playback';
+import { pause, play, seek, togglePlay } from '@/engine/animation/playback';
 import * as audio from '@/app/audioCommands';
 import { NumberField, Slider } from '../common/Fields';
 import { Icon } from '../common/Icon';
@@ -187,14 +187,131 @@ function Recorder() {
   );
 }
 
+const LOUDNESS = [
+  { name: 'Soft', volume: 0.25 },
+  { name: 'Medium', volume: 0.5 },
+  { name: 'Loud', volume: 1 },
+];
+
+/** Music for the whole video: tap a tune, then set one volume. */
+function BackgroundMusic({ duck, preview }: { duck: boolean; preview: ReturnType<typeof usePreview> }) {
+  const stored = useDocument((s) => s.doc.audio);
+  const selected = useUi((s) => s.audioClipId);
+  const time = useAnimation((s) => s.time);
+  const playing = useAnimation((s) => s.playing);
+  const videoEnd = useDocument((s) => s.doc.timeline.duration);
+  const [here, setHere] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const list = audio.musicClips(stored);
+  const current = audio.currentMusic(stored, selected);
+  const volume = current?.volume ?? 0.5;
+  const canChangeHere = list.length > 0 && time >= 0.5 && time <= videoEnd - 0.5;
+  const pick = (t: audio.Tune) => {
+    preview.stop();
+    if (here && canChangeHere) {
+      audio.changeMusicHere(t);
+      setHere(false);
+      toast(`The music changes to "${t.name}" at ${sec(time)}.`, 'success');
+    } else audio.setMusic(t);
+  };
+  const onFile = async (f: File | undefined) => {
+    if (!f) return;
+    setLoading(true);
+    preview.stop();
+    try {
+      const c = await audio.setMusicFile(f);
+      if (c) toast(`Music: "${c.name}" (${sec(c.length)}).`, 'success');
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setLoading(false);
+      if (fileRef.current) fileRef.current.value = '';
+    }
+  };
+  const own = current && !audio.TUNES.some((t) => t.src === current.src);
+  return (
+    <section className="music-box" data-testid="background-music">
+      {current && (
+        <>
+          <div className="row wrap music-volume">
+            <span className="seg" role="group" aria-label="Music loudness">
+              {LOUDNESS.map((l) => (
+                <button key={l.name} type="button" className={Math.abs(volume - l.volume) < 0.01 ? 'active' : ''} onClick={() => audio.setMusicVolume(l.volume)} data-testid={`music-${l.name.toLowerCase()}`}>
+                  {l.name}
+                </button>
+              ))}
+            </span>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                preview.stop();
+                togglePlay();
+              }}
+              data-testid="music-play-video"
+            >
+              <Icon name={playing ? 'stop' : 'play'} size={12} /> {playing ? 'Stop' : 'Play the video'}
+            </button>
+          </div>
+          <ClipSlider label="Music volume" value={Math.round(volume * 100)} min={0} max={200} step={5} suffix="%" onCommit={(v) => audio.setMusicVolume(v / 100)} />
+          <label className="check small">
+            <input type="checkbox" checked={duck} onChange={(e) => audio.setDuck(e.target.checked)} /> Make music quieter while a voice talks
+          </label>
+        </>
+      )}
+      <div className="music-grid" role="group" aria-label="Background music">
+        <button type="button" className={`music-card none ${current ? '' : 'active'}`} onClick={() => current && audio.removeMusic()} aria-pressed={!current} data-testid="music-none">
+          <b>No music</b>
+        </button>
+        {own && (
+          <button type="button" className="music-card active" aria-pressed onClick={() => audio.selectClip(current.id)}>
+            <b>{current.name}</b>
+            <span>My file</span>
+          </button>
+        )}
+        {audio.TUNES.map((t) => {
+          const on = current?.src === t.src;
+          return (
+            <span key={t.src} className={`music-card ${on ? 'active' : ''}`}>
+              <button type="button" className="music-pick" onClick={() => pick(t)} aria-pressed={on} title="Play this tune behind the whole video" data-testid={`add-${t.src}`}>
+                <b>{t.name}</b>
+                <span>{t.mood}</span>
+              </button>
+              <button type="button" className="icon-btn" aria-label={`Listen to ${t.name}`} title="Listen" onClick={() => preview.toggle(t.src, t.src, 0, Math.max(0.25, volume))}>
+                <Icon name={preview.playing === t.src ? 'stop' : 'play'} size={13} />
+              </button>
+            </span>
+          );
+        })}
+      </div>
+      <div className="row wrap">
+        <button type="button" className="btn" onClick={() => fileRef.current?.click()} disabled={loading} data-testid="add-music-file">
+          <Icon name="music" size={13} /> {loading ? 'Reading the sound…' : 'My own music file'}
+        </button>
+        {canChangeHere && (
+          <label className="check small">
+            <input type="checkbox" checked={here} onChange={(e) => setHere(e.target.checked)} data-testid="music-here" /> Next tune I tap begins at {sec(time)}
+          </label>
+        )}
+      </div>
+      <input ref={fileRef} type="file" accept={AUDIO_ACCEPT} hidden onChange={(e) => onFile(e.target.files?.[0])} data-testid="music-file-input" />
+      <p className="note">
+        {list.length > 1 ? `This video has ${list.length} tunes. Tapping a tune changes "${current?.name}" (from ${sec(current?.start ?? 0)}). Pick another one under "Your sounds". ` : ''}
+        The music repeats until the video ends. These tunes are free to use on YouTube.
+      </p>
+    </section>
+  );
+}
+
 /** A row of ready-made sounds: tap to add, play button to listen. */
 function SoundChips({ items, preview }: { items: SoundFile[]; preview: ReturnType<typeof usePreview> }) {
   return (
     <div className="audio-chips">
       {items.map((s) => (
         <span key={s.src} className="audio-chip">
-          <button type="button" className="chip" onClick={() => audio.addSoundFile(s.src)} title={s.kind === 'music' ? 'Add as background music for the whole video' : 'Add at the playhead'} data-testid={`add-${s.src}`}>
-            <Icon name={s.kind === 'music' ? 'music' : s.kind === 'voice' ? 'mic' : 'plus'} size={11} /> {s.name}
+          <button type="button" className="chip" onClick={() => audio.addSoundFile(s.src)} title="Add at the playhead" data-testid={`add-${s.src}`}>
+            <Icon name={s.kind === 'voice' ? 'mic' : 'plus'} size={11} /> {s.name}
           </button>
           <button type="button" className="icon-btn" aria-label={`Listen to ${s.name}`} title="Listen" onClick={() => preview.toggle(s.src, s.src)}>
             <Icon name={preview.playing === s.src ? 'stop' : 'play'} size={11} />
@@ -212,13 +329,14 @@ export function AudioDialog() {
   const selected = useUi((s) => s.audioClipId);
   const preview = usePreview();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [fileKind, setFileKind] = useState<AudioKind>('music');
+  const [fileKind, setFileKind] = useState<AudioKind>('voice');
   const [loading, setLoading] = useState(false);
   const storyLang = useDocument((s) => s.doc.story?.lang ?? 'en');
   const [voiceLang, setVoiceLang] = useState<'en' | 'hi'>(storyLang);
   const clips = settings.clips.filter((c) => !c.auto);
   const autoClips = settings.clips.filter((c) => c.auto);
-  const clip = settings.clips.find((c) => c.id === selected && !c.auto) ?? null;
+  const found = settings.clips.find((c) => c.id === selected && !c.auto);
+  const clip = found ? liveClip(found, videoEnd) : null;
   const pickFile = (kind: AudioKind) => {
     setFileKind(kind);
     fileRef.current?.click();
@@ -241,14 +359,14 @@ export function AudioDialog() {
   return (
     <Dialog title="Sound" wide>
       <p className="note">
-        1. Add music, your voice or sound effects. 2. Pick a sound below to set when it starts and how loud it is. 3. Press Play to listen. 4. Export video: the sound is inside the video.
+        Pick background music, then add your voice or sound effects. Everything you hear here is inside the exported video.
       </p>
+
+      <h3 className="audio-h">Background music</h3>
+      <BackgroundMusic duck={settings.duck} preview={preview} />
 
       <h3 className="audio-h">Add sound</h3>
       <div className="row wrap">
-        <button type="button" className="btn" onClick={() => pickFile('music')} disabled={loading} data-testid="add-music-file">
-          <Icon name="music" size={13} /> Music file
-        </button>
         <button type="button" className="btn" onClick={() => pickFile('voice')} disabled={loading}>
           <Icon name="mic" size={13} /> Voice file
         </button>
@@ -262,10 +380,10 @@ export function AudioDialog() {
 
       <h3 className="audio-h">Simple sounds (made by the app)</h3>
       <div className="audio-chips">
-        {BUILTIN_SOUNDS.map((s) => (
+        {BUILTIN_SOUNDS.filter((s) => s.kind !== 'music').map((s) => (
           <span key={s.id} className="audio-chip">
-            <button type="button" className="chip" onClick={() => audio.addBuiltin(s.id)} title={s.kind === 'music' ? 'Add as background music for the whole video' : 'Add at the playhead'} data-testid={`add-${s.id}`}>
-              <Icon name={s.kind === 'music' ? 'music' : 'plus'} size={11} /> {s.name}
+            <button type="button" className="chip" onClick={() => audio.addBuiltin(s.id)} title="Add at the playhead" data-testid={`add-${s.id}`}>
+              <Icon name="plus" size={11} /> {s.name}
             </button>
             <button type="button" className="icon-btn" aria-label={`Listen to ${s.name}`} title="Listen" onClick={() => preview.toggle(s.id, s.id)}>
               <Icon name={preview.playing === s.id ? 'stop' : 'play'} size={11} />
@@ -273,9 +391,6 @@ export function AudioDialog() {
           </span>
         ))}
       </div>
-
-      <h3 className="audio-h">Music (real instruments)</h3>
-      <SoundChips items={SOUND_FILES.filter((s) => s.kind === 'music')} preview={preview} />
 
       <h3 className="audio-h">Fun sounds (real instruments)</h3>
       <SoundChips items={SOUND_FILES.filter((s) => s.kind === 'effect')} preview={preview} />
@@ -332,17 +447,13 @@ export function AudioDialog() {
               <Icon name={c.kind === 'voice' ? 'mic' : c.kind === 'music' ? 'music' : 'plus'} size={12} />
               <span className="audio-row-name">{c.name}</span>
               <span className="muted small">
-                {sec(c.start)} – {sec(Math.min(clipEnd(c), videoEnd))} · {Math.round(c.volume * 100)}%{c.muted ? ' · muted' : ''}
+                {sec(c.start)} – {sec(Math.min(clipEnd(liveClip(c, videoEnd)), videoEnd))} · {Math.round(c.volume * 100)}%{c.muted ? ' · muted' : ''}
               </span>
             </button>
           ))}
         </div>
       )}
       {clip && <ClipEditor clip={clip} preview={preview} />}
-
-      <label className="check small audio-duck">
-        <input type="checkbox" checked={settings.duck} onChange={(e) => audio.setDuck(e.target.checked)} /> Make music quieter while a voice talks
-      </label>
     </Dialog>
   );
 }

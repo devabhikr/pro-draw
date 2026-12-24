@@ -18,9 +18,12 @@ export const audioSettings = (doc: ProjectDocument): AudioSettings => doc.audio 
 /** Where the clip stops on the timeline (not cut by the video end). */
 export const clipEnd = (c: AudioClip) => c.start + Math.max(0, c.duration);
 
+/** The clip as it plays in a video of this length: music marked `toEnd` lasts exactly until the video ends. */
+export const liveClip = (c: AudioClip, videoEnd: number): AudioClip => (c.toEnd && c.loop && c.start < videoEnd ? { ...c, duration: videoEnd - c.start } : c);
+
 /** Clips that make sound inside a video of length `videoEnd`. */
 export const audibleClips = (doc: ProjectDocument, videoEnd = doc.timeline.duration) =>
-  [...audioSettings(doc).clips, ...funClips(doc), ...storyClips(doc)].filter((c) => !c.muted && c.volume > 0 && c.duration > 0 && c.start < videoEnd && c.length - c.trimStart > 0.001);
+  [...audioSettings(doc).clips.map((c) => liveClip(c, videoEnd)), ...funClips(doc), ...storyClips(doc)].filter((c) => !c.muted && c.volume > 0 && c.duration > 0 && c.start < videoEnd && c.length - c.trimStart > 0.001);
 
 export interface Segment {
   /** Timeline time the piece starts. */
@@ -107,6 +110,36 @@ function applyEnvelope(param: AudioParam, env: Envelope, from: number, at: numbe
   for (const [t, v] of env) if (t > from) param.linearRampToValueAtTime(v, at + (t - from));
 }
 
+/** Up to this level the mix is not touched at all. */
+const SOFT_FROM = 0.8;
+/** The loudest mix the limiter can take in (4 = four full-scale sounds at once). */
+const SOFT_RANGE = 4;
+
+/** Rounds off a mix that is too loud, so loud music plus a voice does not crackle. Never reaches 1. */
+export function softLimit(x: number): number {
+  const a = Math.abs(x);
+  if (a <= SOFT_FROM) return x;
+  const room = 1 - SOFT_FROM;
+  return Math.sign(x) * (SOFT_FROM + room * 0.99 * Math.tanh((a - SOFT_FROM) / room));
+}
+
+let softCurve: Float32Array<ArrayBuffer> | null = null;
+
+function softLimiter(ctx: BaseAudioContext, destination: AudioNode): AudioNode {
+  if (!softCurve) {
+    const n = 8001;
+    softCurve = new Float32Array(n);
+    for (let i = 0; i < n; i++) softCurve[i] = softLimit(((i / (n - 1)) * 2 - 1) * SOFT_RANGE);
+  }
+  const input = ctx.createGain();
+  input.gain.value = 1 / SOFT_RANGE; // a wave shaper only reads -1..1
+  const shaper = ctx.createWaveShaper();
+  shaper.curve = softCurve;
+  input.connect(shaper);
+  shaper.connect(destination);
+  return input;
+}
+
 export interface MixOptions {
   /** Timeline time to start from. */
   from: number;
@@ -124,13 +157,15 @@ export function scheduleMix(ctx: BaseAudioContext, doc: ProjectDocument, buffers
   const settings = audioSettings(doc);
   const clips = audibleClips(doc, o.videoEnd);
   const sources: AudioBufferSourceNode[] = [];
+  if (!clips.length) return sources;
+  const master = softLimiter(ctx, o.destination);
   let duckNode: GainNode | null = null;
   const musicOut = () => {
-    if (!settings.duck || !voiceSpans(clips, o.videoEnd).length) return o.destination;
+    if (!settings.duck || !voiceSpans(clips, o.videoEnd).length) return master;
     if (!duckNode) {
       duckNode = ctx.createGain();
       applyEnvelope(duckNode.gain, duckEnvelope(clips, o.videoEnd), o.from, o.at);
-      duckNode.connect(o.destination);
+      duckNode.connect(master);
     }
     return duckNode;
   };
@@ -141,7 +176,7 @@ export function scheduleMix(ctx: BaseAudioContext, doc: ProjectDocument, buffers
     if (!segs.length) continue;
     const gain = ctx.createGain();
     applyEnvelope(gain.gain, clipEnvelope(c, o.videoEnd), o.from, o.at);
-    gain.connect(c.kind === 'music' ? musicOut() : o.destination);
+    gain.connect(c.kind === 'music' ? musicOut() : master);
     for (const s of segs) {
       const skip = Math.max(0, o.from - s.when);
       const src = ctx.createBufferSource();

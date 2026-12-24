@@ -12,7 +12,7 @@
  */
 import { colorOfPaint } from '@/stores/toolStore';
 import { layerShown } from '../document/groups';
-import type { DrawAnimation, DrawOrderPreset, Id, Layer, PathObject, ProjectDocument, Vec2 } from '@/types/document';
+import type { DrawAnimation, DrawOrderPreset, Id, Layer, PathObject, ProjectDocument, ShapeMove, Vec2 } from '@/types/document';
 import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
@@ -31,6 +31,7 @@ import { glowMarkup, guessLen, guessOn, guessPicked, guessWords, guessWait, askM
 import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
 import { mirrorOrder, mirrorTwins } from './mirror';
+import { activeMoves, type ActiveMove, MOVE_LEN, movedBy, moveOf } from './shapeMoves';
 import { ownHandMarkup, ownHandOf } from '../theme/ownHand';
 import { colourLookOf, crayonDefs, lookOverlay } from '../theme/colourLook';
 import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -231,6 +232,8 @@ export interface DrawItem {
   ink?: boolean;
   /** Lines layer: black parts are filled in right after this line, until `end`; `id` is the last one. */
   inkAfter?: { end: number; id: Id };
+  /** The little move the shape does when its colour is done (for MOVE_LEN seconds after fillEnd). */
+  move?: ShapeMove;
 }
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
@@ -518,6 +521,14 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     const sl = silly.get(id);
     return { ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}), ...(sl ? { silly: sl.len, sillyColour: sl.colour } : {}) };
   };
+  // Shape moves: the next part is not worked on before the last one has settled (the trip to the colours may overlap).
+  let settled = 0;
+  const moveFor = (id: Id, fd: number, end: number) => {
+    const move = fd > 0 ? moveOf(doc, layer, id) : null;
+    if (!move) return {};
+    settled = end + MOVE_LEN;
+    return { move };
+  };
   if (a.sequence === 'shape-by-shape') {
     ids.forEach((id, i) => {
       t += i ? pauseBefore(ids[i - 1], id) : 0;
@@ -525,6 +536,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const dd = drawTime(id);
       const pk = fillDuration(doc.objects[id], a, bg, doc) > 0 ? pickAfter(ids[i - 1], id) : 0;
       const fd = fillTime(id, pk, dd > 0);
+      t = Math.max(t, dd > 0 ? settled : settled - pk);
       // Shapes: wait after the line (or after the colour when it is not drawn) while the name shows.
       const kind = named(id);
       const sh = kind && (dd > 0 || fd > 0) ? SHAPE_HOLD : 0;
@@ -532,7 +544,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const d0 = t + dd + (shapeAfterDraw ? sh : 0);
       const ds = linesShown ? 0 : t;
       talk(id, dd > 0 ? t : d0);
-      items.push({ objectId: id, drawStart: ds, drawEnd: linesShown ? 0 : t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}) });
+      items.push({ objectId: id, drawStart: ds, drawEnd: linesShown ? 0 : t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}), ...moveFor(id, fd, d0 + pk + fd) });
       t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
       addInk(id, items[items.length - 1]);
       maybePause(dd);
@@ -572,10 +584,14 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       }
       const pk = fd > 0 ? pk0 : 0;
       if (pk > 0) Object.assign(it, guessOf(it.objectId));
-      if (fd > 0) Object.assign(it, countOf(it.objectId));
+      if (fd > 0) {
+        Object.assign(it, countOf(it.objectId));
+        t = Math.max(t, settled - pk);
+      }
       it.pickStart = t;
       it.fillStart = t + pk;
       it.fillEnd = t + pk + fd;
+      Object.assign(it, moveFor(it.objectId, fd, it.fillEnd));
       if (fd > 0) t += pk + fd + gap + countPause(it.objectId);
       // Colour-only layers: the shape is named when it is coloured.
       const kind = fd > 0 && a.colourOnly ? named(it.objectId) : undefined;
@@ -593,7 +609,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       if (at) items.push({ objectId: id, drawStart: at[0], drawEnd: at[0], pickStart: at[0], fillStart: at[0], fillEnd: at[1], ink: true });
     }
   const inkEnd = Math.max(0, ...[...inkAt.values()].map((x) => x[1]));
-  const total = Math.max(inkEnd, talkEnd, items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0);
+  const total = Math.max(inkEnd, talkEnd, settled, items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0);
   const res = { doc: doc.objects, layers: doc.layers, ink: inkAt.size ? inkAt : undefined, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
   scheduleCache.set(layer, res);
   return res;
@@ -1284,7 +1300,43 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   // Colour from picture: shapes show their part of a coloured picture.
   const pic = colourPictureOf(layer);
   let picUsed = false;
+  // Shape moves: a part that was just coloured jumps, spins, … with everything on it and its outline.
+  const moves = activeMoves(doc, t);
+  const carried = new Map<Id, string>();
+  /** A moving shape and its lines pass behind the parts stacked above it, and behind white parts that wait for their colour. */
+  const behind = (mv: ActiveMove | undefined, body: string) => {
+    const own = mv && doc.layers[mv.layerId];
+    if (!mv || !hasDrawAnim(own)) return body;
+    const waiting = new Set(drawSchedule(doc, own).items.filter((i) => frameOf(i, t).fill < 1).map((i) => i.objectId));
+    const shape = (id: Id, look: string) => {
+      const u = doc.objects[id];
+      return u ? `<path d="${toSvgPathData(u.geometry)}" transform="${toSvgMatrix(fromTransform(u.transform))}" fill-rule="${u.fillRule}" ${look}/>` : '';
+    };
+    const under = mv.beside.filter((n) => !n.above && waiting.has(n.id));
+    const over = mv.beside.filter((n) => n.above);
+    if (!under.length && !over.length) return body;
+    // The place where the shape rests stays free, with its outline, so nothing blinks when the move starts or ends.
+    const m = fromTransform(doc.objects[mv.id].transform);
+    const edge = (doc.canvas.width * 0.012) / (Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1);
+    const cut = under.map((n) => shape(n.id, 'fill="#000"')).join('') + shape(mv.id, `fill="#fff" stroke="#fff" stroke-width="${edge.toFixed(2)}"`) + over.map((n) => shape(n.id, 'fill="#000"')).join('') + (mv.layerId === layer.id ? '' : shape(mv.id, `fill="none" stroke="#fff" stroke-width="${edge.toFixed(2)}"`));
+    const { width, height } = doc.canvas;
+    const mid = `mvb-${esc(mv.id)}`;
+    return `<mask id="${mid}" maskUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="#fff"/>${cut}</mask><g mask="url(#${mid})">${body}</g>`;
+  };
+  /** Wraps what shape `id` added to `parts` (from index `from`) in its move. */
+  const settle = (id: Id, from: number) => {
+    if (parts.length === from) return;
+    const own = parts.splice(from).join('');
+    if (moves.some((mv) => mv.shared.has(id))) carried.set(id, own);
+    const m = movedBy(moves, id);
+    parts.push(m ? behind(moves.find((mv) => mv.members.has(id)), `<g data-move="" transform="${toSvgMatrix(m)}">${own}</g>`) : own);
+  };
+  let last: { id: Id; from: number } | null = null;
   for (const id of layer.objectIds) {
+    if (moves.length) {
+      if (last) settle(last.id, last.from);
+      last = { id, from: parts.length };
+    }
     const o = doc.objects[id];
     const item = byId.get(id);
     if (!o || !o.visible || !item) continue;
@@ -1451,6 +1503,23 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       parts.push(`<path d="${r.d}" transform="${matrix}" fill="none" ${strokeAttrs} pathLength="1" stroke-dasharray="${f.toFixed(5)} 2"/>`);
       if (f < 1 && a.pencil) tool = ownHand ? ownHandMarkup(doc, pointAlong(r, f), t) : penMarkup(a, pointAlong(r, f), toolSize);
     }
+  }
+
+  if (last) settle(last.id, last.from);
+  // A line shared with a neighbour stays there; a copy of the piece along the moving shape goes with it.
+  for (const mv of moves) {
+    if (mv.layerId === layer.id) continue;
+    const lines = layer.objectIds.filter((id) => mv.shared.has(id) && carried.has(id));
+    if (!lines.length) continue;
+    const s = doc.objects[mv.id];
+    const m = fromTransform(s.transform);
+    const wide = Math.max(...lines.map((id) => doc.objects[id].stroke.width)) * 2.2;
+    const mid = `mv-${esc(mv.id)}`;
+    const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
+    parts.push(
+      `<mask id="${mid}" maskUnits="userSpaceOnUse"><path d="${toSvgPathData(s.geometry)}" transform="${toSvgMatrix(m)}" fill="#fff" fill-rule="${s.fillRule}" stroke="#fff" stroke-width="${(wide / scale).toFixed(2)}" stroke-linejoin="round"/></mask>`,
+      behind(mv, `<g data-move="" transform="${toSvgMatrix(mv.matrix)}"><g mask="url(#${mid})">${lines.map((id) => carried.get(id)).join('')}</g></g>`),
+    );
   }
 
   // Between two lines the pen lifts and moves to where the next line starts, instead of vanishing.
