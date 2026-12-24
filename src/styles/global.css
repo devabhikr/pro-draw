@@ -1503,7 +1503,6 @@ kbd {
   padding-bottom: env(safe-area-inset-bottom);
   padding-top: env(safe-area-inset-top);
 }
-.app.mobile .topbar,
 .app.mobile .tool-options {
   overflow-x: auto;
   overflow-y: hidden;
@@ -1511,12 +1510,10 @@ kbd {
   gap: 6px;
   padding: 0 6px;
 }
-.app.mobile .topbar::-webkit-scrollbar,
 .app.mobile .tool-options::-webkit-scrollbar,
 .app.mobile .left-tools::-webkit-scrollbar {
   display: none;
 }
-.app.mobile .topbar > *,
 .app.mobile .tool-options > * {
   flex: none;
 }
@@ -1603,8 +1600,9 @@ kbd {
   gap: 6px;
   position: absolute;
   z-index: 6;
+  grid-area: center;
   right: 10px;
-  top: calc(46px + 40px + 10px + env(safe-area-inset-top));
+  top: 10px;
   padding: 8px 12px;
   border-radius: 20px;
   border: 1px solid var(--border-2);
@@ -1656,6 +1654,112 @@ kbd {
 }
 .app.mobile .empty-hint {
   bottom: 52px;
+}
+
+/* Phone: the top bar and the timeline bar wrap into rows, so every button is on the screen. */
+.app.mobile .topbar {
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 5px 6px;
+}
+.app.mobile .topbar .brand + .tb-group {
+  border-left: 0;
+}
+.app.mobile .topbar .btn {
+  padding: 0 8px;
+}
+.app.mobile .topbar .zoom-readout {
+  min-width: 41px;
+}
+.app.mobile .all-tools-state {
+  display: none;
+}
+.app.mobile .all-tools-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.app.mobile .tl-toolbar {
+  flex-wrap: wrap;
+  overflow: visible;
+  gap: 5px 6px;
+  padding: 5px 6px;
+}
+.app.mobile .tl-frame {
+  display: none;
+}
+.app.mobile .export-video-btn {
+  order: 1;
+  margin-left: auto;
+  height: 34px;
+  font-size: 12px;
+}
+.app.mobile .tl-looks {
+  order: 2;
+  flex: 1 1 340px;
+  display: flex;
+  gap: 4px;
+}
+.app.mobile .tl-looks .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 42px;
+  padding: 0 2px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  font-size: 10.5px;
+  line-height: 1.1;
+}
+.app.mobile .tl-settings {
+  order: 3;
+  flex: 1 1 340px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+}
+.app.mobile .tl-settings .field-suffix {
+  min-width: 0;
+  margin-left: -2px;
+}
+.app.mobile .timeline {
+  height: auto;
+}
+.app.mobile .tl-body {
+  flex: none;
+  height: 70px;
+}
+.app.mobile .bottom.collapsed .tl-settings,
+.app.mobile .bottom.collapsed .tl-body {
+  display: none;
+}
+/* Upright phones: files and Export on the first row, the rest on the second. */
+@media (max-width: 760px) {
+  .app.mobile .topbar .export-btn {
+    order: 1;
+    margin-left: auto;
+  }
+  .app.mobile .topbar .tb-spacer {
+    display: block;
+    order: 2;
+    flex: 0 0 100%;
+    height: 0;
+    margin-top: -4px;
+  }
+  .app.mobile .topbar .brand + .tb-group ~ .tb-group {
+    order: 3;
+  }
+}
+@media (max-width: 400px) {
+  .app.mobile .topbar .zoom-readout {
+    display: none;
+  }
+}
+/* Phones on their side have little height. */
+@media (max-height: 500px) {
+  .app.mobile .tl-body {
+    height: 46px;
+  }
 }
 
 /* Fill tool: tap-to-colour palette */
@@ -1811,6 +1915,10 @@ kbd {
 }
 .sound-btn {
   flex: none;
+}
+.tl-looks,
+.tl-settings {
+  display: contents;
 }
 .audio-h {
   margin: 14px 0 6px;

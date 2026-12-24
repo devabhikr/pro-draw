@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { IMPORT_ACCEPT } from '@/services/importService';
 import { useAllTools, useDocument, useView } from '@/stores/hooks';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { prefsStore } from '@/stores/prefsStore';
 import { Icon } from '../common/Icon';
 import { IconButton } from '../common/Fields';
@@ -33,6 +34,7 @@ export function TopBar() {
   const redoLabel = useDocument((s) => s.future[0]?.label);
   const zoom = useView((s) => s.zoom);
   const all = useAllTools();
+  const mobile = useIsMobile();
   return (
     <header className="topbar">
       <div className="brand">
@@ -80,7 +82,7 @@ export function TopBar() {
       <div className="tb-spacer" />
       <div className="tb-group">
         <IconButton icon="canvas" title="Canvas settings" onClick={() => cmd.openDialog('canvas')} />
-        {all && <IconButton icon="keyboard" title="Keyboard shortcuts (?)" onClick={() => cmd.openDialog('shortcuts')} />}
+        {all && !mobile && <IconButton icon="keyboard" title="Keyboard shortcuts (?)" onClick={() => cmd.openDialog('shortcuts')} />}
         {all && <IconButton icon="settings" title="Settings" onClick={() => cmd.openDialog('settings')} />}
         <button
           type="button"
@@ -90,12 +92,12 @@ export function TopBar() {
           title={all ? 'Showing every tool. Tap to hide the ones a video does not need.' : 'Some tools are hidden to keep the screen simple. Tap to show all tools.'}
           onClick={() => prefsStore.getState().set({ allTools: !all })}
         >
-          {all ? 'All tools: on' : 'All tools: off'}
-        </button>
-        <button type="button" className="btn primary" onClick={() => cmd.openDialog('export')}>
-          <Icon name="export" size={16} /> Export
+          <span>All tools<span className="all-tools-state">{all ? ': on' : ': off'}</span></span>
         </button>
       </div>
+      <button type="button" className="btn primary export-btn" onClick={() => cmd.openDialog('export')}>
+        <Icon name="export" size={16} /> Export
+      </button>
     </header>
   );
 }
