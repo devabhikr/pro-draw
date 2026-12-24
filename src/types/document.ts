@@ -217,7 +217,7 @@ export interface DrawAnimation {
   brushSize?: number;
   /** Extra pause (s) before a new part of the picture: a shape that does not touch the one before it. */
   partPause?: number;
-  overrides: Record<Id, { draw?: number; fill?: number; guess?: boolean }>;
+  overrides: Record<Id, { draw?: number; fill?: number; guess?: boolean; move?: ShapeMove | 'none' }>;
   /**
    * Colour from picture: every shape is coloured with its own part of this
    * coloured picture (shading, shine and glitter included) instead of its flat colour.
@@ -225,6 +225,9 @@ export interface DrawAnimation {
    */
   picture?: ColourPicture;
 }
+
+/** A little move a shape does when its colouring is done. */
+export type ShapeMove = 'jump' | 'pop' | 'wiggle' | 'shake' | 'spin' | 'jelly' | 'flip' | 'swing' | 'heartbeat';
 
 /** A coloured picture placed on the page (document px). */
 export interface ColourPicture {
@@ -381,6 +384,8 @@ export interface VideoTheme {
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */
   bounceFx?: boolean;
+  /** The move every part does when it is coloured ('mix': a different one each time). A shape's own choice wins. */
+  partMove?: ShapeMove | 'mix';
   /** Magic effects: glowing sparkles burst out in the colour when a colour is picked. */
   magicPick?: boolean;
   /** Magic effects: little stars pop out of each part when it is coloured. */
