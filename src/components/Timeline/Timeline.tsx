@@ -21,6 +21,7 @@ import * as cmd from '@/app/commands';
 import * as audioCmd from '@/app/audioCommands';
 import { clipEnd } from '@/engine/audio/audioMix';
 import { styleInfo, styleOf } from '@/engine/theme/style';
+import { templateInfo, templateOf } from '@/engine/theme/templates';
 
 /** Recorded reveal strokes as blocks on the cover layer's lane. */
 /** Draw (outline) and colour blocks of each shape on an animated vector layer's lane. Click selects the shape. */
@@ -316,7 +317,8 @@ export function Timeline() {
   const mobile = useIsMobile();
   const style = useDocument((s) => styleOf(s.doc));
   const storyOn = useDocument((s) => !!s.doc.story?.on);
-  const info = styleInfo(style);
+  const template = useDocument((s) => templateOf(s.doc));
+  const info = templateInfo(template) ?? styleInfo(style);
   const setTimeline = (patch: Partial<{ duration: number; fps: 24 | 30 | 60 }>) => documentStore.getState().apply('Timeline settings', (d) => ({ ...d, timeline: { ...d.timeline, ...patch } }));
   return (
     <div className="timeline">
@@ -331,8 +333,8 @@ export function Timeline() {
         <span className="muted small tl-frame">frame {Math.round(time * fps)}</span>
         {/* On phones these two groups become their own rows, so nothing sits off the screen. */}
         <div className="tl-looks">
-          <button type="button" className="btn small sound-btn style-btn" onClick={() => cmd.openDialog('style')} title="Video style: draw then colour, colour only, teaching or colour names" data-testid="open-style">
-            <span aria-hidden>{info.icon}</span> {mobile ? 'Style' : info.name}
+          <button type="button" className="btn small sound-btn style-btn" onClick={() => cmd.openDialog('style')} title="Ready-made videos (templates) and video style" data-testid="open-style">
+            <span aria-hidden>{info.icon}</span> {mobile ? 'Templates' : info.name}
           </button>
           <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('audio')} title="Music, voice and sound effects for the video" data-testid="open-sound">
             <Icon name="music" size={13} /> Sound

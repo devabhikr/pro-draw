@@ -42,6 +42,7 @@ import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
 import type { DrawAnimation, DrawOrderPreset, RevealData, VideoStyle, VideoTheme } from '@/types/document';
 import { storyOf } from '@/engine/story/story';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
+import { lastTemplate, rememberTemplate, templateInfo, templateTheme, type TemplateId } from '@/engine/theme/templates';
 import { STICKER_BOX, stickersEnd, type StickerInfo } from '@/engine/theme/stickers';
 import { nameTraceEnd } from '@/engine/theme/nameTrace';
 import { loopEnd } from '@/engine/theme/loop';
@@ -118,7 +119,7 @@ export async function importProjectText(text: string, notes: string[] = [], ai: 
   const fromAi = isAiDrawing(data);
   let doc: ProjectDocument;
   let rasters: Record<Id, string> | undefined;
-  if (fromAi) doc = withStyle(aiDrawingToProject(data, notes, ai), lastStyle());
+  if (fromAi) doc = withLastLook(aiDrawingToProject(data, notes, ai));
   else {
     const { rasterAssets, ...rest } = data as { rasterAssets?: Record<Id, string> };
     doc = validateProject(rest);
@@ -149,7 +150,7 @@ export async function tracePictureFile(file: File) {
   const s = documentStore.getState();
   if (s.revision !== s.savedRevision) await saveNow(true);
   const { width, height } = doc().canvas;
-  await loadDocument(withStyle(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }), lastStyle()));
+  await loadDocument(withLastLook(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false })));
   const id = await importImageFile(file, { big: true });
   sel().setActiveLayer(id);
   uiStore.getState().openDialog('trace');
@@ -209,19 +210,34 @@ const blobToDataUrl = (blob: Blob) =>
     r.readAsDataURL(blob);
   });
 
-export function newProject(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle) {
+export function newProject(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle, template?: TemplateId | null) {
   const fresh = createDocument(name, { width, height, background: '#ffffff', transparent: false });
-  void loadDocument(style ? withStyle(fresh, style) : fresh);
+  void loadDocument(template ? withTemplate(fresh, template) : style ? withStyle(fresh, style) : fresh);
   toast('New project created', 'success');
 }
 
 /** Clears the whole editor for a new picture: new page, no history, playhead at 0, Select tool. */
-export function startFresh(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle) {
+export function startFresh(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle, template?: TemplateId | null) {
   animationStore.getState().setPlaying(false);
   animationStore.getState().setTime(0);
   toolStore.getState().setActive('select');
   uiStore.getState().setContextMenu(null);
-  newProject(name, width, height, style);
+  newProject(name, width, height, style, template);
+}
+
+/** Shows or hides the colour box on every layer that colours shapes in (not a Lines layer). */
+function withColourBox(x: ProjectDocument, palette: boolean): ProjectDocument {
+  let d = x;
+  for (const id of x.layerOrder) {
+    const l = x.layers[id];
+    if (!hasDrawAnim(l) || !!l.drawAnim.palette === palette) continue;
+    const colours = l.objectIds.some((oid) => {
+      const o = x.objects[oid];
+      return !!o && o.fill.kind !== 'none';
+    });
+    if (colours) d = updateLayer(d, id, { drawAnim: { ...l.drawAnim, palette } });
+  }
+  return d;
 }
 
 /**
@@ -234,11 +250,7 @@ export function withStyle(d: ProjectDocument, style: VideoStyle): ProjectDocumen
   const theme = themeOf(d);
   const names = style === 'colour-names';
   if (names !== !!theme.learn) next = { ...next, theme: { ...theme, learn: names } };
-  if (names)
-    for (const id of next.layerOrder) {
-      const l = next.layers[id];
-      if (hasDrawAnim(l) && !l.drawAnim.palette && l.objectIds.some((o) => next.objects[o]?.fill.kind !== 'none')) next = updateLayer(next, id, { drawAnim: { ...l.drawAnim, palette: true } });
-    }
+  if (names) next = withColourBox(next, true);
   // Trace the picture: dotted lines to ink over, and the finished picture in a corner to copy.
   const trace = style === 'trace';
   const th = themeOf(next);
@@ -253,7 +265,35 @@ export function withStyle(d: ProjectDocument, style: VideoStyle): ProjectDocumen
 /** Changes the kind of video (one undo step). */
 export function setVideoStyle(style: VideoStyle) {
   rememberStyle(style);
+  rememberTemplate(null);
   apply('Video style', (d) => growTimeline(withStyle(d, style)));
+}
+
+/** A ready-made video: style, board, colour box, game and effects together. The picture and the story voice stay. */
+export function withTemplate(d: ProjectDocument, id: TemplateId): ProjectDocument {
+  const t = templateInfo(id);
+  if (!t) return d;
+  const next = withColourBox(withStyle(d, t.style), true);
+  return { ...next, theme: templateTheme(themeOf(d), t), story: d.story };
+}
+
+/** Changes the video to a ready-made one (one undo step). */
+export function setVideoTemplate(id: TemplateId) {
+  const t = templateInfo(id);
+  if (!t) return;
+  rememberStyle(t.style);
+  rememberTemplate(id);
+  apply('Video template', (d) => {
+    const next = withTemplate(d, id);
+    // A length that just fits the animation keeps fitting; a length set by hand only grows.
+    return d.timeline.duration === fitLength(d) ? { ...next, timeline: { ...next.timeline, duration: fitLength(next) } } : growTimeline(next);
+  });
+}
+
+/** A new video starts with the template (or style) picked last time. */
+function withLastLook(d: ProjectDocument): ProjectDocument {
+  const t = lastTemplate();
+  return t ? withTemplate(d, t) : withStyle(d, lastStyle());
 }
 
 export async function saveNow(silent = false): Promise<boolean> {
@@ -715,9 +755,12 @@ export function fitTimelineToAnimation() {
 
 /** Grows the timeline so the whole animation fits (never shrinks it). */
 export const growTimeline = (d: ProjectDocument): ProjectDocument => {
-  const need = Math.ceil((animationTotal(d) + 1.5) * 10) / 10;
+  const need = fitLength(d);
   return need > d.timeline.duration ? { ...d, timeline: { ...d.timeline, duration: need } } : d;
 };
+
+/** Video length that just fits the animation, seconds. */
+const fitLength = (d: ProjectDocument) => Math.ceil((animationTotal(d) + 1.5) * 10) / 10;
 
 // ---------------------------------------------------------------- draw & colour animation
 /** Turns on the auto "draw the lines, then colour in" animation for a vector layer. */
@@ -959,7 +1002,7 @@ export async function outlineKeyPictureFile(file: File) {
   const s = documentStore.getState();
   if (s.revision !== s.savedRevision) await saveNow(true);
   const { width, height } = doc().canvas;
-  await loadDocument(withStyle(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false }), lastStyle()));
+  await loadDocument(withLastLook(createDocument(file.name.replace(/\.[^.]+$/, '') || 'My picture', { width, height, background: '#ffffff', transparent: false })));
   const id = await importImageFile(file, { big: true });
   sel().setActiveLayer(id);
   uiStore.getState().openDialog('outlinekey');
@@ -1014,21 +1057,7 @@ export function setTheme(patch: Partial<VideoTheme>) {
 
 /** Shows or hides the colour box on every draw & colour layer. */
 export function setColourBoxForAll(palette: boolean) {
-  apply(palette ? 'Show colour box' : 'Hide colour box', (x) => {
-    let d = x;
-    for (const id of x.layerOrder) {
-      const l = x.layers[id];
-      // Only layers that colour shapes in (not a Lines layer).
-      const colours =
-        hasDrawAnim(l) &&
-        l.objectIds.some((oid) => {
-          const o = x.objects[oid];
-          return !!o && o.fill.kind !== 'none';
-        });
-      if (hasDrawAnim(l) && colours) d = updateLayer(d, id, { drawAnim: { ...l.drawAnim, palette } });
-    }
-    return d;
-  });
+  apply(palette ? 'Show colour box' : 'Hide colour box', (x) => withColourBox(x, palette));
 }
 
 /**

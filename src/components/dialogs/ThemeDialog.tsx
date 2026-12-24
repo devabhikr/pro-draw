@@ -8,17 +8,14 @@ import type { OwnHand, ThemeLogo, VideoTheme } from '@/types/document';
 import { OWN_HAND_SPEEDS } from '@/engine/theme/ownHand';
 import { loadOwnHand, setOwnHandTip } from '@/services/ownHand';
 import { useDocument } from '@/stores/hooks';
-import { colourBoxFor, NEON_LINES, themeBackMarkup, themeFrontMarkup, themeOf } from '@/engine/theme/theme';
-import { brushMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
+import { NEON_LINES, themeOf } from '@/engine/theme/theme';
+import { hasDrawAnim } from '@/engine/animation/drawAnim';
 import { play } from '@/engine/animation/playback';
 import * as cmd from '@/app/commands';
 import { closeDialog, Dialog } from './Dialogs';
+import { themeThumb } from './themeThumb';
 import { GUIDE_AT, GUIDE_SIZE } from '@/engine/theme/guessCard';
 import { uiStore } from '@/stores/uiStore';
-
-const TW = 320;
-const TH = 180;
-const SAMPLE = ['#ff595e', '#ffca3a', '#8ac926', '#1982c4'];
 
 const BOARDS: [VideoTheme['board'], string][] = [
   ['none', 'Plain page'],
@@ -106,17 +103,6 @@ const WAITS: [string, string][] = [
   ['5', '5 s'],
   ['8', '8 s'],
 ];
-
-/** A small picture of a theme: board, a sample drawing, the colour box and the frame. */
-function themeThumb(theme: VideoTheme, opts: { box?: boolean; tool?: VideoTheme['brush'] } = {}): string {
-  const mini = { theme, canvas: { width: TW, height: TH, background: '#ffffff', transparent: false } };
-  const chalk = theme.board === 'chalkboard';
-  const ink = chalk ? '#f2f0e6' : '#1d1d24';
-  const sample = `<circle cx="${TW / 2}" cy="${TH * 0.42}" r="${TH * 0.2}" fill="#ffca3a" stroke="${ink}" stroke-width="3"/><path d="M${TW / 2 - 14} ${TH * 0.38}h1M${TW / 2 + 14} ${TH * 0.38}h1" stroke="${ink}" stroke-width="7" stroke-linecap="round"/><path d="M${TW / 2 - 16} ${TH * 0.47} Q${TW / 2} ${TH * 0.57} ${TW / 2 + 16} ${TH * 0.47}" fill="none" stroke="${ink}" stroke-width="3" stroke-linecap="round"/>`;
-  const box = opts.box ? colourBoxFor(mini, SAMPLE).markup(SAMPLE[1]) : '';
-  const tool = opts.tool ? brushMarkup({ hand: false }, { x: TW * 0.56, y: TH * 0.52 }, 110, '#ff595e', undefined, opts.tool) : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TW} ${TH}"><rect width="${TW}" height="${TH}" fill="${theme.board === 'none' ? '#ffffff' : 'none'}"/>${themeBackMarkup(mini)}${sample}${themeFrontMarkup(mini)}${box}${tool}</svg>`;
-}
 
 function Choice<T extends string>({ items, value, onPick, thumb, testid }: { items: [T, string][]; value: T; onPick: (v: T) => void; thumb?: (v: T) => string; testid: string }) {
   return (
@@ -280,8 +266,8 @@ function LogoPicker({ logo }: { logo: ThemeLogo | undefined }) {
   );
 }
 
-/** The answer for "guess the picture": saved when you leave the box or press Enter. */
-function PictureName({ value, placeholder, testid = 'picture-name' }: { value: string; placeholder: string; testid?: string }) {
+/** The picture's name (written at the end, and the answer for "guess the picture"): saved when you leave the box or press Enter. */
+export function PictureName({ value, placeholder, testid = 'picture-name' }: { value: string; placeholder: string; testid?: string }) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
   const save = () => text !== value && cmd.setTheme({ pictureName: text.slice(0, 40) });
