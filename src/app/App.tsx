@@ -4,6 +4,7 @@ import { cursorStore } from '@/stores/cursorStore';
 import { TopBar } from '@/components/Toolbar/TopBar';
 import { ToolOptions } from '@/components/Toolbar/ToolOptions';
 import { LeftTools } from '@/components/LeftTools/LeftTools';
+import { CopyReminder } from '@/components/CanvasWorkspace/CopyReminder';
 import { Workspace } from '@/components/CanvasWorkspace/Workspace';
 import { PropertiesPanel } from '@/components/RightPanel/PropertiesPanel';
 import { LayerPanel } from '@/components/LayerPanel/LayerPanel';
@@ -82,6 +83,7 @@ export function App() {
       if (f.name.endsWith('.json') || f.type === 'application/json') {
         try {
           await cmd.importProjectText(await f.text());
+          await cmd.saveNow(true);
           toast(`Opened "${f.name}"`, 'success');
         } catch (err) {
           toast(`Could not open file: ${(err as Error).message}`, 'error');
@@ -113,6 +115,7 @@ export function App() {
       <LeftTools />
       <main className="center">
         <Workspace />
+        <CopyReminder />
         {mobile && (
           <button type="button" className="tl-mobile-toggle" onClick={() => prefsStore.getState().toggleCollapsed('timelineHeight')}>
             <Icon name={tlCollapsed ? 'up' : 'down'} size={12} /> {tlCollapsed ? 'Timeline' : 'Hide timeline'}

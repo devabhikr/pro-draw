@@ -48,6 +48,7 @@ Every push to `main` builds the app and publishes it to GitHub Pages (`.github/w
 - **Keyframes:** select shapes and click "Add keyframe" on the timeline. Then move the playhead and move, scale, rotate or fade the shape, and the change becomes a keyframe automatically. Pick the easing for each keyframe, drag diamonds on the timeline to retime them, and use "Delete key" to remove one.
 - **Video export:** Export → Video, or "Export video" on the timeline. Saves an MP4 (H.264, plays on phones, YouTube and video editors) or a WebM (VP9) at 720p, 1080p or 4K and 24, 30 or 60 fps, with a progress bar and Cancel. MP4 is the default when the browser can encode H.264. Otherwise that option is shown as not supported and WebM is used. Every frame is rendered at its exact time, so the video plays smoothly even on a slow computer.
 - **Undo/redo** for every edit (patch-based), autosave to IndexedDB, and an open/import/delete project dialog.
+- **Save a copy:** work lives only in the browser, so the Save button (and a reminder above the picture) offers a project file for your downloads. Open → Import project file brings it back; if that project is still in the browser and differs, both are kept.
 - **Export:** PNG/JPG (0.5× to 4×, optional transparency), SVG (stays vector), and the project JSON file.
 - **Timeline:** play/pause/stop, frame stepping, scrubbing, 24/30/60 fps, duration, speed, loop, fit to animation, and blocks/diamonds for every animated thing.
 

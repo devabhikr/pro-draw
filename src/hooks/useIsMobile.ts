@@ -14,3 +14,6 @@ export function useIsMobile(): boolean {
   }, []);
   return mobile;
 }
+
+/** What to call this device in messages. */
+export const useDeviceName = () => (useIsMobile() ? 'phone' : 'computer');

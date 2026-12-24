@@ -21,6 +21,7 @@ import { StoryDialog } from './StoryDialog';
 import { RealBrushDialog } from './RealBrushDialog';
 import { StyleDialog, StylePicker } from './StyleDialog';
 import { StickerDialog } from './StickerDialog';
+import { SaveDialog } from './SaveDialog';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
 import type { VideoStyle } from '@/types/document';
 import { audibleClips } from '@/engine/audio/audioMix';
@@ -278,6 +279,7 @@ function OpenDialog() {
       {error && <p className="error">{error}</p>}
       {!list && !error && <p className="muted">Loading saved projects…</p>}
       {list && list.length === 0 && <div className="panel-empty">No saved projects yet. Projects autosave to this browser while you work.</div>}
+      {list && list.length > 0 && <p className="save-warn">These are saved only in this browser. Clearing the browser deletes them, so save a copy of the ones you want to keep.</p>}
       {list && list.length > 0 && (
         <div className="project-list">
           {list.map((p) => (
@@ -289,6 +291,9 @@ function OpenDialog() {
                 </span>
               </div>
               <div className="row">
+                <button type="button" className="btn small" title="Save this project as a file in your downloads" onClick={() => void cmd.saveStoredCopy(p.id)}>
+                  Save copy
+                </button>
                 <button
                   type="button"
                   className="btn small primary"
@@ -521,7 +526,7 @@ function ExportDialog({ initial = 'png' }: { initial?: ExportFormat }) {
       footer={
         format === 'webm' ? undefined : (
           <>
-            <button type="button" className="btn" onClick={() => downloadBlob(cmd.projectFileBlob(), `${safeFileName(doc.name)}.prodraw.json`)}>
+            <button type="button" className="btn" onClick={() => cmd.saveCopy()}>
               Download project file
             </button>
             <button type="button" className="btn primary" disabled={busy} onClick={run}>
@@ -664,6 +669,8 @@ export function Dialogs() {
       return <StoryDialog />;
     case 'style':
       return <StyleDialog />;
+    case 'save':
+      return <SaveDialog />;
     case 'stickers':
       return <StickerDialog />;
     case 'realbrush':
