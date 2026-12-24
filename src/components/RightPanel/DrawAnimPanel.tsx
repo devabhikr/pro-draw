@@ -6,10 +6,11 @@
 import { useState } from 'react';
 import { useAllTools, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
-import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject } from '@/types/document';
+import type { DrawAnimation, DrawOrderPreset, Id, Layer, ProjectDocument, SceneObject, ShapeMove, VideoTheme } from '@/types/document';
 import { backgroundColour, drawDuration, drawOrder, drawSchedule, fillDuration, hasDrawAnim, mirrorOn, twinsOf } from '@/engine/animation/drawAnim';
 import { guessOn } from '@/engine/theme/guess';
 import { play, seek } from '@/engine/animation/playback';
+import { SHAPE_MOVES } from '@/engine/animation/shapeMoves';
 import { outlinesFromStart } from '@/engine/theme/style';
 import { ColorField, IconButton, NumberField, Section, Select, Slider } from '../common/Fields';
 import * as cmd from '@/app/commands';
@@ -154,6 +155,51 @@ function OrderList({ doc, layer }: { doc: ProjectDocument; layer: Layer & { draw
   );
 }
 
+/** The move every part does when it is coloured (the whole video); one shape can have its own. */
+export function PartMoveSelect({ move }: { move: VideoTheme['partMove'] }) {
+  return (
+    <div data-testid="part-move">
+      <Select
+        label="When a part is coloured, it does"
+        value={move ?? ''}
+        options={[{ value: '', label: 'Nothing' }, { value: 'mix', label: 'A mix of moves' }, ...SHAPE_MOVES]}
+        onChange={(v) => cmd.setTheme({ partMove: v || undefined })}
+        title="Every part does this move when its colouring is done. Tap one shape to give it its own move."
+      />
+    </div>
+  );
+}
+
+/** One shape's own move, with a button to watch it. */
+function ShapeMoveRow({ id, own, end, all }: { id: Id; own: ShapeMove | 'none' | undefined; end: number | undefined; all: VideoTheme['partMove'] }) {
+  const allName = all === 'mix' ? 'a mix' : (SHAPE_MOVES.find((m) => m.value === all)?.label ?? 'nothing');
+  return (
+    <div className="row" data-testid="shape-move">
+      <Select
+        label="Move when coloured"
+        value={own ?? ''}
+        options={[{ value: '', label: `Same as all parts (${allName})` }, { value: 'none', label: 'Stay still' }, ...SHAPE_MOVES]}
+        onChange={(v) => cmd.setShapeMove(id, v || undefined)}
+        title="What this shape does when its colouring is done"
+      />
+      {end !== undefined && (
+        <button
+          type="button"
+          className="btn small"
+          data-testid="shape-move-play"
+          title="Play from just before this shape moves"
+          onClick={() => {
+            seek(Math.max(0, end - 0.4));
+            play();
+          }}
+        >
+          ▶ See it
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** Other animated layers this one can wait for. */
 function afterOptions(doc: ProjectDocument, self: Id) {
   return [{ value: '', label: 'Nothing (use Start at)' }, ...doc.layerOrder.filter((id) => id !== self && hasDrawAnim(doc.layers[id])).map((id) => ({ value: id, label: doc.layers[id].name }))];
@@ -215,6 +261,7 @@ export function DrawAnimLayerSection() {
       <LineThickness doc={doc} layerId={layer.id} />
       <Select label="Order" value={a.orderPreset} options={PRESETS} onChange={(v) => v !== 'custom' && set({ orderPreset: v })} title="Which shapes are drawn first. Pick one, then fine-tune below." />
       <MirrorButton doc={doc} layer={layer} />
+      <PartMoveSelect move={doc.theme?.partMove} />
       <OrderList doc={doc} layer={layer} />
       <label className="check">
         <input type="checkbox" checked={!!a.colourOnly} onChange={(e) => set({ colourOnly: e.target.checked })} /> Colour only (lines are on another layer)
@@ -381,6 +428,7 @@ export function DrawAnimObjectSection({ obj }: { obj: SceneObject }) {
           <input type="checkbox" checked={!!item?.guess} onChange={(e) => cmd.setShapeGuess(obj.id, e.target.checked)} /> Ask &quot;What colour?&quot; for this shape (guessing game)
         </label>
       )}
+      {fillDuration(obj, layer.drawAnim, backgroundColour(doc), doc) > 0 && <ShapeMoveRow id={obj.id} own={ov.move} end={item?.move ? item.fillEnd : undefined} all={doc.theme?.partMove} />}
       {(ov.draw !== undefined || ov.fill !== undefined) && (
         <button type="button" className="btn small" onClick={() => cmd.setDrawOverride(obj.id, { draw: undefined, fill: undefined })}>
           Use automatic timing
