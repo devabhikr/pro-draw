@@ -324,6 +324,8 @@ export interface AudioClip {
   fadeOut: number;
   loop: boolean;
   muted: boolean;
+  /** Background music: always repeats until the video ends, also when the video gets longer or shorter. */
+  toEnd?: boolean;
   /** Made by "Add drawing sounds" (replaced when that runs again). */
   auto?: boolean;
 }
