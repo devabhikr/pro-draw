@@ -11,6 +11,11 @@ let raf = 0;
 let last = 0;
 let exact = 0;
 
+// A sound edit while the video plays (louder music, another tune) is heard at once.
+documentStore.subscribe((s, prev) => {
+  if (raf && s.doc.audio !== prev.doc.audio && animationStore.getState().playing) void startAudio(exact);
+});
+
 function tick(now: number) {
   const a = animationStore.getState();
   if (!a.playing) return;
@@ -24,6 +29,7 @@ function tick(now: number) {
       startAudio(exact);
     } else {
       stopAudio();
+      raf = 0;
       animationStore.setState({ time: duration, playing: false });
       return;
     }
@@ -60,6 +66,7 @@ let playToken = 0;
 export function pause() {
   playToken++;
   cancelAnimationFrame(raf);
+  raf = 0;
   stopAudio();
   animationStore.getState().setPlaying(false);
 }

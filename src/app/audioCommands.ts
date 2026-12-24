@@ -4,9 +4,9 @@ import { documentStore } from '@/stores/documentStore';
 import { animationStore } from '@/stores/animationStore';
 import { toast, uiStore } from '@/stores/uiStore';
 import { uid } from '@/utils/id';
-import { audioSettings } from '@/engine/audio/audioMix';
-import { builtinSound } from '@/services/audio/builtinSounds';
-import { soundFile } from '@/services/audio/soundFiles';
+import { audioSettings, clipEnd, liveClip } from '@/engine/audio/audioMix';
+import { BUILTIN_SOUNDS, builtinSound } from '@/services/audio/builtinSounds';
+import { SOUND_FILES, soundFile } from '@/services/audio/soundFiles';
 import { readAudioBlob } from '@/services/audio/audioSources';
 import { drawSchedule, hasDrawAnim } from '@/engine/animation/drawAnim';
 
@@ -34,6 +34,7 @@ export function addClip(c: Pick<AudioClip, 'name' | 'kind' | 'src' | 'length'> &
     fadeOut: c.kind === 'music' ? 2 : 0,
     loop: c.kind === 'music',
     muted: false,
+    ...(c.kind === 'music' ? { toEnd: true } : {}),
     ...given,
     name: c.name,
     kind: c.kind,
@@ -60,9 +61,11 @@ export async function addFile(file: Blob & { name?: string }, kind: AudioKind, s
 }
 
 export function updateClip(id: string, patch: Partial<AudioClip>, label = 'Change sound') {
-  const c = audioSettings(doc()).clips.find((x) => x.id === id);
+  const d = doc();
+  const c = audioSettings(d).clips.find((x) => x.id === id);
   if (!c) return;
-  const next = fixClip({ ...c, ...patch });
+  // Typing a length means "stop there": the music no longer follows the video end.
+  const next = fixClip({ ...liveClip(c, d.timeline.duration), ...('duration' in patch ? { toEnd: false } : {}), ...patch });
   if ((Object.keys(next) as (keyof AudioClip)[]).every((k) => next[k] === c[k])) return; // nothing changed: no undo step
   setAudio(label, (a) => ({ ...a, clips: a.clips.map((x) => (x.id === id ? next : x)) }));
 }
@@ -89,7 +92,7 @@ export function fillToEnd(id: string) {
   const d = doc();
   const c = audioSettings(d).clips.find((x) => x.id === id);
   if (!c) return;
-  updateClip(id, { loop: true, duration: Math.max(0.1, d.timeline.duration - c.start) }, 'Sound to the end');
+  updateClip(id, { loop: true, toEnd: true, duration: Math.max(0.1, d.timeline.duration - c.start) }, 'Sound to the end');
 }
 
 /** Joins time spans that are less than `gap` apart. */
@@ -165,4 +168,82 @@ export function addSoundFile(src: string, start?: number) {
   const s = soundFile(src);
   if (!s) return null;
   return addClip({ name: s.name, kind: s.kind, src: s.src, length: s.length, start, loop: s.kind === 'music' });
+}
+
+/** A tune to use as background music: a ready-made one, or the person's own file. */
+export type Tune = Pick<AudioClip, 'name' | 'src' | 'length'>;
+
+/** Every ready-made tune, nicest first. */
+export const TUNES: (Tune & { mood: string })[] = [
+  ...SOUND_FILES.filter((s) => s.kind === 'music').map((s) => ({ name: s.name, src: s.src, length: s.length, mood: s.mood ?? '' })),
+  ...BUILTIN_SOUNDS.filter((s) => s.kind === 'music').map((s) => ({ name: s.name, src: s.id, length: s.length, mood: 'Simple beeps' })),
+];
+
+/** The music clips, in the order they play. */
+export const musicClips = (a: AudioSettings | undefined): AudioClip[] => (a?.clips ?? []).filter((c) => c.kind === 'music' && !c.auto).sort((x, y) => x.start - y.start);
+
+/** The tune that the music buttons change: the selected one, else the first. */
+export function currentMusic(a: AudioSettings | undefined, selected: string | null): AudioClip | null {
+  const list = musicClips(a);
+  return list.find((c) => c.id === selected) ?? list[0] ?? null;
+}
+
+/** Plays this tune behind the video. It takes the place of the tune that is there, at the same volume. */
+export function setMusic(t: Tune) {
+  const cur = currentMusic(doc().audio, uiStore.getState().audioClipId);
+  if (!cur) return addClip({ ...t, kind: 'music', start: 0 });
+  updateClip(cur.id, { name: t.name, src: t.src, length: t.length, trimStart: 0, loop: true, muted: false }, `Music: ${t.name}`);
+  selectClip(cur.id);
+  return cur;
+}
+
+const CHANGE_FADE = 1;
+
+/** Changes to another tune at the playhead: the tune before fades out there, the new one plays on. */
+export function changeMusicHere(t: Tune) {
+  const d = doc();
+  const end = d.timeline.duration;
+  const at = animationStore.getState().time;
+  const list = musicClips(d.audio).map((c) => liveClip(c, end));
+  if (!list.length || at < 0.5 || at > end - 0.5) return setMusic(t);
+  const next = list.find((c) => c.start > at + 0.05);
+  const clip: AudioClip = {
+    ...(list.filter((c) => c.start <= at).pop() ?? list[0]),
+    id: uid('a'),
+    name: t.name,
+    src: t.src,
+    length: t.length,
+    start: at,
+    duration: (next?.start ?? end) - at,
+    trimStart: 0,
+    fadeIn: CHANGE_FADE,
+    fadeOut: 2,
+    loop: true,
+    muted: false,
+    toEnd: !next,
+  };
+  const keep = (c: AudioClip): AudioClip | null => {
+    const l = liveClip(c, end);
+    if (c.kind !== 'music' || c.auto || l.start > at + 0.05 || clipEnd(l) <= at) return c;
+    return at - l.start < 0.1 ? null : { ...l, duration: at + CHANGE_FADE / 2 - l.start, fadeOut: CHANGE_FADE, toEnd: false };
+  };
+  setAudio(`Music: ${t.name}`, (a) => ({ ...a, clips: [...a.clips.map(keep).filter((c) => c !== null), clip] }));
+  selectClip(clip.id);
+  return clip;
+}
+
+export function removeMusic() {
+  setAudio('No music', (a) => ({ ...a, clips: a.clips.filter((c) => c.kind !== 'music' || c.auto) }));
+  selectClip(null);
+}
+
+/** One volume for all the background music. */
+export function setMusicVolume(volume: number) {
+  setAudio('Music volume', (a) => ({ ...a, clips: a.clips.map((c) => (c.kind === 'music' && !c.auto ? { ...c, volume, muted: false } : c)) }));
+}
+
+/** Uses the person's own file as the background music. */
+export async function setMusicFile(file: File) {
+  const { src, length } = await readAudioBlob(file);
+  return setMusic({ name: file.name.replace(/\.[^.]+$/, '') || 'Music', src, length });
 }
