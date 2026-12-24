@@ -9,6 +9,8 @@ import { viewStore } from '@/stores/viewStore';
 import { toolStore } from '@/stores/toolStore';
 import { prefsStore } from '@/stores/prefsStore';
 import { toast, uiStore } from '@/stores/uiStore';
+import { markCopied } from '@/stores/copyStore';
+import { downloadBlob, safeFileName } from '@/services/exportService';
 import {
   addLayer,
   duplicateObjects,
@@ -108,19 +110,37 @@ export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, stri
 /**
  * Opens a project file (JSON with optional embedded painting-layer PNGs), or an
  * "AI drawing" JSON written by an AI chat. Small mistakes in the JSON are fixed
- * and listed in `notes`.
+ * and listed in `notes`. Work already in the browser is never replaced: an older
+ * or newer copy of a saved project opens next to it as its own project.
  */
 export async function importProjectText(text: string, notes: string[] = [], ai: AiImportOptions & { guide?: (doc: ProjectDocument) => { layer: Layer; png: string } | null } = {}) {
   const data = parseLooseJson(text, notes);
-  let doc = isAiDrawing(data) ? withStyle(aiDrawingToProject(data, notes, ai), lastStyle()) : validateProject(data);
-  let rasters = isAiDrawing(data) ? undefined : (data as { rasterAssets?: Record<Id, string> }).rasterAssets;
+  const fromAi = isAiDrawing(data);
+  let doc: ProjectDocument;
+  let rasters: Record<Id, string> | undefined;
+  if (fromAi) doc = withStyle(aiDrawingToProject(data, notes, ai), lastStyle());
+  else {
+    const { rasterAssets, ...rest } = data as { rasterAssets?: Record<Id, string> };
+    doc = validateProject(rest);
+    rasters = rasterAssets;
+  }
+  const cur = documentStore.getState();
+  if (cur.revision !== cur.savedRevision) await saveNow(true);
+  if (!fromAi) {
+    const mine = await storage.loadProject(doc.id).catch(() => null);
+    if (mine && JSON.stringify(mine) !== JSON.stringify(doc)) {
+      doc = { ...doc, id: uid('p'), name: doc.name.endsWith(' (from file)') ? doc.name : `${doc.name} (from file)` };
+      toast('This project was already here, so both are kept.');
+    }
+  }
   // The picture the AI traced, as a hidden sketch layer at the bottom (never in the video).
-  const g = isAiDrawing(data) && ai.guide ? ai.guide(doc) : null;
+  const g = fromAi && ai.guide ? ai.guide(doc) : null;
   if (g) {
     doc = { ...doc, layers: { ...doc.layers, [g.layer.id]: g.layer }, layerOrder: [g.layer.id, ...doc.layerOrder] };
     rasters = { [g.layer.id]: g.png };
   }
   await loadDocument(doc, rasters);
+  if (!fromAi) markCopied(doc.id);
   return doc;
 }
 
@@ -145,6 +165,49 @@ export function projectFileBlob(): Blob {
   }
   return new Blob([JSON.stringify({ ...d, rasterAssets })], { type: 'application/json' });
 }
+
+const saveProjectFile = (blob: Blob, id: Id, name: string) => {
+  const d = new Date();
+  const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+  downloadBlob(blob, `${safeFileName(name)}-${day}.prodraw.json`);
+  markCopied(id);
+  toast('Copy sent to your downloads', 'success');
+};
+
+/** Saves the open project as a file on this phone or computer. */
+export function saveCopy() {
+  const s = documentStore.getState();
+  if (s.txBase) s.commit('Edit');
+  try {
+    saveProjectFile(projectFileBlob(), doc().id, doc().name);
+  } catch (e) {
+    toast(`Could not save a copy: ${(e as Error).message}`, 'error');
+  }
+}
+
+/** Saves any project from the Open list as a file, without opening it. */
+export async function saveStoredCopy(id: Id) {
+  if (id === doc().id) return saveCopy();
+  try {
+    const d = await storage.loadProject(id);
+    const rasterAssets: Record<Id, string> = {};
+    for (const lid of d.layerOrder) {
+      const blob = d.layers[lid].type === 'vector' ? undefined : await storage.getAsset(assetKey(id, lid));
+      if (blob) rasterAssets[lid] = await blobToDataUrl(blob);
+    }
+    saveProjectFile(new Blob([JSON.stringify({ ...d, rasterAssets })], { type: 'application/json' }), id, d.name);
+  } catch (e) {
+    toast(`Could not save a copy: ${(e as Error).message}`, 'error');
+  }
+}
+
+const blobToDataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error ?? new Error('Could not read the picture.'));
+    r.readAsDataURL(blob);
+  });
 
 export function newProject(name = 'Untitled', width = 1920, height = 1080, style?: VideoStyle) {
   const fresh = createDocument(name, { width, height, background: '#ffffff', transparent: false });
@@ -213,7 +276,7 @@ export async function saveNow(silent = false): Promise<boolean> {
     } catch {
       /* ignore */
     }
-    if (!silent) toast('Project saved to this browser', 'success');
+    if (!silent) toast('Saved, only in this browser', 'success');
     return true;
   } catch (e) {
     toast(`Save failed: ${(e as Error).message}`, 'error');

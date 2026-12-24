@@ -20,7 +20,7 @@ function ProjectName() {
         }}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       />
-      <span className={`save-dot ${dirty ? 'dirty' : ''}`} title={dirty ? 'Unsaved changes (autosave pending)' : 'All changes saved'} />
+      <span className={`save-dot ${dirty ? 'dirty' : ''}`} title={dirty ? 'Unsaved changes (autosave pending)' : 'All changes saved in this browser'} />
     </div>
   );
 }
@@ -46,7 +46,7 @@ export function TopBar() {
           <Icon name="new" size={16} /> New
         </button>
         <IconButton icon="open" title="Open project (Ctrl+O)" onClick={() => cmd.openDialog('open')} />
-        <IconButton icon="save" title="Save project (Ctrl+S)" onClick={() => cmd.saveNow()} />
+        <IconButton icon="save" title="Save project (Ctrl+S)" onClick={() => cmd.openDialog('save')} />
         <IconButton icon="image" title="Import image (PNG, JPG, WebP, SVG) as a reference layer" onClick={() => fileInput.current?.click()} />
         <IconButton icon="trace" title="Trace image into editable shapes" onClick={cmd.openTraceDialog} />
         <IconButton icon="outlineKey" title="Trace by outline colours: each part's outline colour sets the drawing order" onClick={cmd.openOutlineKeyDialog} />

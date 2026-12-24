@@ -2288,3 +2288,49 @@ kbd {
 .voice-time { margin: 2px 0 4px; font-variant-numeric: tabular-nums; }
 .voice-file .small.warn { color: var(--warn); }
 .voice-editor .btn.small { gap: 4px; }
+
+/* ---------- save a copy ---------- */
+.save-line {
+  margin: 0;
+  font-size: 14px;
+}
+.save-line.ok {
+  color: var(--ok);
+}
+.save-warn {
+  margin: 0;
+  padding: 8px 10px;
+  border-left: 3px solid var(--warn);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text);
+}
+.btn.save-copy {
+  justify-content: center;
+  padding: 10px;
+}
+.copy-reminder {
+  position: absolute;
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  width: max-content;
+  max-width: calc(100% - 56px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-2);
+  border-left: 3px solid var(--warn);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+.app.mobile .copy-reminder {
+  width: calc(100% - 16px);
+  max-width: none;
+  /* below the Layers button */
+  top: 56px;
+}
