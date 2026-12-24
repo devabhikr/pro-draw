@@ -99,6 +99,7 @@ export function validateProject(data: unknown): ProjectDocument {
     const ids = l.objectIds.filter((id) => d.objects![id]);
     if (ids.length !== l.objectIds.length) layers[lid] = { ...l, objectIds: ids };
   }
+  linkOldColourLayers(layers, d.layerOrder);
   if (d.layerOrder.length === 0) {
     const l = createLayer('Layer 1');
     layers[l.id] = l;
@@ -116,4 +117,22 @@ export function validateProject(data: unknown): ProjectDocument {
     timeline: d.timeline ?? { duration: 10, fps: 30, tracks: [] },
     style: d.style && ['draw-fill', 'colour-only', 'teaching', 'colour-names', 'trace'].includes(d.style) ? d.style : undefined,
   };
+}
+
+/**
+ * Older projects (made before "Start after") start their Colours layer at a fixed
+ * time. If the lines get slower (or the start moves), the brush colours while the
+ * pen still draws, so both run at once. Link such a Colours layer to its Lines
+ * layer, so the colouring always waits for the pen to finish.
+ */
+function linkOldColourLayers(layers: Record<string, Layer>, order: string[]) {
+  const anim = order.map((id) => layers[id]).filter((l) => l?.drawAnim);
+  const pens = anim.filter((l) => l.drawAnim!.pencil && !l.drawAnim!.palette && !l.drawAnim!.colourOnly);
+  if (pens.length !== 1) return;
+  const lines = pens[0];
+  for (const l of anim) {
+    const a = l.drawAnim!;
+    if (l === lines || a.startAfter || a.colourOnly || !a.palette || a.pencil || a.lineWidth > 0) continue;
+    layers[l.id] = { ...l, drawAnim: { ...a, startAfter: lines.id, colourOnly: true, startAt: Math.min(a.startAt, 0.3) } };
+  }
 }

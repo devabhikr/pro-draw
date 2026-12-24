@@ -80,7 +80,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
       const { documentStore, drawAnim } = window.prodraw;
       documentStore.getState().apply('demo', (d) => {
         const layers = { ...d.layers };
-        for (const id of d.layerOrder) if (layers[id].drawAnim) layers[id] = { ...layers[id], drawAnim: { ...layers[id].drawAnim, drawSpeed: 900, maxDraw: 1.2, minDraw: 0.25, fillDuration: 0.9, fillSpeed: undefined, partPause: 0.15, pickDuration: 0.6, gap: 0.05, startAt: 1 } };
+        for (const id of d.layerOrder) if (layers[id].drawAnim) layers[id] = { ...layers[id], drawAnim: { ...layers[id].drawAnim, drawSpeed: 900, maxDraw: 1.2, minDraw: 0.25, fillDuration: 0.9, fillSpeed: undefined, partPause: 0.15, pickDuration: 0.6, gap: 0.05, startAt: layers[id].drawAnim.startAfter ? 0.3 : 1 } };
         return { ...d, layers, theme: { ...d.theme, guideAt: { x: 0.86, y: 0.22 }, guideSize: 0.24 } };
       });
       const d = documentStore.getState().doc;
@@ -88,6 +88,19 @@ const BASE = process.env.BASE_URL || 'http://localhost:4173';
       for (const id of d.layerOrder) if (d.layers[id].drawAnim) total = Math.max(total, drawAnim.drawSchedule(d, d.layers[id]).total);
       documentStore.getState().apply('len', (x) => ({ ...x, timeline: { ...x.timeline, duration: total + 2 } }));
     });
+    // The pen and the brush take turns: colouring starts only after the last line is drawn.
+    const turns = await page.evaluate(() => {
+      const { documentStore, drawAnim } = window.prodraw;
+      const d = documentStore.getState().doc;
+      const ls = d.layerOrder.map((id) => d.layers[id]).filter((l) => l.drawAnim);
+      const pen = ls.filter((l) => l.drawAnim.pencil && !l.drawAnim.colourOnly);
+      const brush = ls.filter((l) => l.drawAnim.colourOnly);
+      const penEnd = Math.max(0, ...pen.flatMap((l) => drawAnim.drawSchedule(d, l).items.map((i) => i.drawEnd)));
+      const brushStart = Math.min(Infinity, ...brush.flatMap((l) => drawAnim.drawSchedule(d, l).items.filter((i) => i.fillEnd > i.fillStart && !i.ink).map((i) => i.pickStart)));
+      return { penEnd, brushStart };
+    });
+    console.log('pen ends', turns.penEnd.toFixed(2), 'brush starts', turns.brushStart.toFixed(2));
+    assert.ok(turns.brushStart >= turns.penEnd - 0.01, 'brush waits for the pen');
     const mp4Ok = await page.evaluate(async () => typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, avc: { format: 'avc' } })).supported);
     const type = mp4Ok ? 'mp4' : 'webm';
     await page.click('button:has-text("Export video")');
