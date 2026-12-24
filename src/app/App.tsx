@@ -101,7 +101,7 @@ export function App() {
       className={`app ${mobile ? 'mobile' : ''} ${mobile && sheetOpen ? 'sheet-open' : ''}`}
       style={
         mobile
-          ? { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: `46px 40px minmax(0, 1fr) ${tlCollapsed ? '34px' : `min(${Math.min(tlH, 170)}px, 26dvh)`} 54px` }
+          ? { gridTemplateColumns: 'minmax(0, 1fr)', gridTemplateRows: 'auto 40px minmax(0, 1fr) auto 54px' }
           : {
               gridTemplateColumns: `48px 1fr ${rightCollapsed ? 0 : rightW}px`,
               gridTemplateRows: `44px 36px 1fr ${tlCollapsed ? 34 : tlH}px 22px`,

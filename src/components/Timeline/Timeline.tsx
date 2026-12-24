@@ -6,6 +6,7 @@
  */
 import { useRef } from 'react';
 import { useAllTools, useAnimation, useDocument, useSelection, useUi } from '@/stores/hooks';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { documentStore } from '@/stores/documentStore';
 import { animationStore } from '@/stores/animationStore';
 import { pause, play, seek, stepFrame, stop } from '@/engine/animation/playback';
@@ -312,6 +313,7 @@ export function Timeline() {
   const { duration, fps } = useDocument((s) => s.doc.timeline);
   const realOn = useDocument((s) => !!s.doc.theme?.realBrush?.on);
   const all = useAllTools();
+  const mobile = useIsMobile();
   const style = useDocument((s) => styleOf(s.doc));
   const storyOn = useDocument((s) => !!s.doc.story?.on);
   const info = styleInfo(style);
@@ -326,55 +328,60 @@ export function Timeline() {
         <span className="timecode" title="Current time (mm:ss:frame)">
           {fmt(time, fps)}
         </span>
-        <span className="muted small">frame {Math.round(time * fps)}</span>
-        <button type="button" className="btn small sound-btn style-btn" onClick={() => cmd.openDialog('style')} title="Video style: draw then colour, colour only, teaching or colour names" data-testid="open-style">
-          <span aria-hidden>{info.icon}</span> {info.name}
-        </button>
-        <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('audio')} title="Music, voice and sound effects for the video" data-testid="open-sound">
-          <Icon name="music" size={13} /> Sound
-        </button>
-        <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('stickers')} title="Moving stickers: eyes that blink, mouths that talk, twinkling stars, sparkles" data-testid="open-stickers">
-          <span aria-hidden>👀</span> Stickers
-        </button>
-        <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('theme')} title="Video look: board, frame, colour box and colouring tool" data-testid="open-theme">
-          <Icon name="theme" size={13} /> Theme
-        </button>
-        <button type="button" className={`btn small sound-btn ${storyOn ? 'active' : ''}`} onClick={() => cmd.openDialog('story')} title="Story voice: a line for each step, said by a free voice or your own" data-testid="open-story">
-          <Icon name="mic" size={13} /> Story
-        </button>
-        <button type="button" className={`btn small sound-btn ${realOn ? 'active' : ''}`} onClick={() => cmd.openDialog('realbrush')} title="Real brush: hand-made pencil, charcoal, marker and watercolour look (separate from the normal pen and brush)" data-testid="open-realbrush">
-          <Icon name="brush" size={13} /> Real brush{realOn ? ' (on)' : ''}
-        </button>
+        <span className="muted small tl-frame">frame {Math.round(time * fps)}</span>
+        {/* On phones these two groups become their own rows, so nothing sits off the screen. */}
+        <div className="tl-looks">
+          <button type="button" className="btn small sound-btn style-btn" onClick={() => cmd.openDialog('style')} title="Video style: draw then colour, colour only, teaching or colour names" data-testid="open-style">
+            <span aria-hidden>{info.icon}</span> {mobile ? 'Style' : info.name}
+          </button>
+          <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('audio')} title="Music, voice and sound effects for the video" data-testid="open-sound">
+            <Icon name="music" size={13} /> Sound
+          </button>
+          <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('stickers')} title="Moving stickers: eyes that blink, mouths that talk, twinkling stars, sparkles" data-testid="open-stickers">
+            <span aria-hidden>👀</span> Stickers
+          </button>
+          <button type="button" className="btn small sound-btn" onClick={() => cmd.openDialog('theme')} title="Video look: board, frame, colour box and colouring tool" data-testid="open-theme">
+            <Icon name="theme" size={13} /> Theme
+          </button>
+          <button type="button" className={`btn small sound-btn ${storyOn ? 'active' : ''}`} onClick={() => cmd.openDialog('story')} title="Story voice: a line for each step, said by a free voice or your own" data-testid="open-story">
+            <Icon name="mic" size={13} /> Story
+          </button>
+          <button type="button" className={`btn small sound-btn ${realOn ? 'active' : ''}`} onClick={() => cmd.openDialog('realbrush')} title="Real brush: hand-made pencil, charcoal, marker and watercolour look (separate from the normal pen and brush)" data-testid="open-realbrush">
+            <Icon name="brush" size={13} /> Real brush{realOn && !mobile ? ' (on)' : ''}
+          </button>
+        </div>
         <div className="tb-spacer" />
-        <label className="check small">
-          <input type="checkbox" checked={loop} onChange={(e) => animationStore.getState().setLoop(e.target.checked)} /> Loop
-        </label>
-        <Select
-          title="Playback speed"
-          value={String(speed) as '0.5' | '1' | '2'}
-          options={[
-            { value: '0.5', label: '0.5×' },
-            { value: '1', label: '1×' },
-            { value: '2', label: '2×' },
-          ]}
-          onChange={(v) => animationStore.getState().setSpeed(Number(v))}
-        />
-        {all && <Select
-          title="Frames per second"
-          value={String(fps) as '24' | '30' | '60'}
-          options={[
-            { value: '24', label: '24 fps' },
-            { value: '30', label: '30 fps' },
-            { value: '60', label: '60 fps' },
-          ]}
-          onChange={(v) => setTimeline({ fps: Number(v) as 24 | 30 | 60 })}
-        />}
-        <NumberField label="Duration" value={duration} min={1} max={3600} suffix="s" precision={1} onChange={(v) => setTimeline({ duration: v })} />
-        <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation} title="Set the duration to the end of the animation">
-          <Icon name="reveal" size={13} /> Fit to animation
-        </button>
-        {all && <KeyControls />}
-        <button type="button" className="btn small primary" onClick={() => cmd.openDialog('export-video')} title="Export the animation as a WebM video (720p, 1080p or 4K)">
+        <div className="tl-settings">
+          <label className="check small">
+            <input type="checkbox" checked={loop} onChange={(e) => animationStore.getState().setLoop(e.target.checked)} /> Loop
+          </label>
+          <Select
+            title="Playback speed"
+            value={String(speed) as '0.5' | '1' | '2'}
+            options={[
+              { value: '0.5', label: '0.5×' },
+              { value: '1', label: '1×' },
+              { value: '2', label: '2×' },
+            ]}
+            onChange={(v) => animationStore.getState().setSpeed(Number(v))}
+          />
+          {all && <Select
+            title="Frames per second"
+            value={String(fps) as '24' | '30' | '60'}
+            options={[
+              { value: '24', label: '24 fps' },
+              { value: '30', label: '30 fps' },
+              { value: '60', label: '60 fps' },
+            ]}
+            onChange={(v) => setTimeline({ fps: Number(v) as 24 | 30 | 60 })}
+          />}
+          <NumberField label="Duration" value={duration} min={1} max={3600} suffix="s" precision={1} onChange={(v) => setTimeline({ duration: v })} />
+          <button type="button" className="btn small" onClick={cmd.fitTimelineToAnimation} title="Set the duration to the end of the animation">
+            <Icon name="reveal" size={13} /> Fit to animation
+          </button>
+          {all && <KeyControls />}
+        </div>
+        <button type="button" className="btn small primary export-video-btn" onClick={() => cmd.openDialog('export-video')} title="Export the animation as a WebM video (720p, 1080p or 4K)">
           Export video
         </button>
       </div>
