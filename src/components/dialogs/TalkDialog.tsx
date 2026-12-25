@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Feeling, Id, StorySettings, TalkMove } from '@/types/document';
 import { useDocument } from '@/stores/hooks';
 import { toast } from '@/stores/uiStore';
-import { storyOf, storySteps } from '@/engine/story/story';
+import { penKey, storyOf, storySteps } from '@/engine/story/story';
 import { FEELINGS, NATURES, TALK_MOVES, readTalkAnswer, talkPrompt } from '@/engine/story/talkPrompt';
 import { downloadBlob, safeFileName } from '@/services/exportService';
 import type { VoiceRecorder } from '@/services/audio/audioSources';
@@ -37,6 +37,7 @@ export function TalkDialog() {
   const [order, setOrder] = useState(true);
   const [hideOwn, setHideOwn] = useState(true);
   const [joke, setJoke] = useState(true);
+  const [pen, setPen] = useState(true);
   const [rec, setRec] = useState<{ id: Id; r: VoiceRecorder } | null>(null);
   const listen = useListen();
   useEffect(() => () => rec?.r.cancel(), [rec]);
@@ -89,7 +90,7 @@ export function TalkDialog() {
     try {
       const settings = t.steps.length ? t : talk.prepareTalk({ what, nature }, lang);
       const a = readTalkAnswer(answer, settings.steps.length);
-      const { lines } = talk.applyTalkAnswer(a, { order, hideOwn, joke });
+      const { lines } = talk.applyTalkAnswer(a, { order, hideOwn, joke, pen });
       const missing = [!a.eyes && 'eyes', !a.mouth && 'mouth'].filter(Boolean).join(' and ');
       toast(`Your picture has ${lines} talking lines now.${missing ? ` The AI gave no place for the ${missing}, so the app chose one.` : ''}`, 'success');
       setAnswer('');
@@ -189,6 +190,9 @@ export function TalkDialog() {
               <label className="check small">
                 <input type="checkbox" checked={joke} onChange={(e) => setJoke(e.target.checked)} /> Wrong-colour joke
               </label>
+              <label className="check small">
+                <input type="checkbox" checked={pen} onChange={(e) => setPen(e.target.checked)} /> Pen and brush talk back
+              </label>
             </div>
             {error && <p className="error ai-error">{error}</p>}
             <div className="new-dialog-actions">
@@ -219,6 +223,12 @@ export function TalkDialog() {
                 />{' '}
                 Wrong-colour joke: the brush takes a wrong colour, the picture says no, then the right colour comes
               </label>
+              <div className="row wrap">
+                <label className="check small">
+                  <input type="checkbox" checked={talk.penOn(doc)} data-testid="talk-pen" onChange={(e) => talk.setPen(e.target.checked)} /> Pen and brush talk back: they pop up with a face and answer the picture
+                </label>
+                {talk.penOn(doc) && <Select label="Pen's voice" value={t.penVoice ?? s.voice} options={voiceChoices(s.lang, t.penVoice ?? s.voice)} onChange={talk.setPenVoice} />}
+              </div>
               <div className="story-list talk-lines">
                 {said.map(({ st, n }) => (
                   <StepRow
@@ -231,9 +241,14 @@ export function TalkDialog() {
                     rec={rec}
                     setRec={setRec}
                     extra={
-                      <>
+                      st.pen ? undefined : <>
                         <Select title="How it feels: its face" value={s.lines[st.id].feel ?? 'happy'} options={FEELINGS} onChange={(v: Feeling) => talk.setLineFeel(st.id, v)} />
                         <Select<TalkMove | 'auto'> title="Its move while it says this" value={s.lines[st.id].move ?? 'auto'} options={[{ value: 'auto', label: 'Move: auto' }, ...TALK_MOVES.map(({ value, label }) => ({ value, label }))]} onChange={(v) => talk.setLineMove(st.id, v === 'auto' ? null : v)} />
+                        {talk.penOn(doc) && !s.lines[penKey(st.id)] && (
+                          <button type="button" className="btn small" data-testid="talk-answer-add" onClick={() => talk.addAnswer(st.id)} title="The pen (or brush) answers this line">
+                            + Answer
+                          </button>
+                        )}
                       </>
                     }
                   />

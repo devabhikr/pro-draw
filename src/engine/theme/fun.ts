@@ -9,6 +9,8 @@ import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/docum
 import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, picturePause, sameColour, type DrawItem } from '../animation/drawAnim';
 import { pictureGameMarkup, pictureWait } from './picture';
 import { talkSounds } from '../story/talk';
+import { friendPops } from '../story/friend';
+import { friendMarkup } from './friend';
 import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
 import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
 import { guessClips, guessVoiceOn, guessWait, WRONG_DIP, WRONG_LEN } from './guess';
@@ -415,7 +417,7 @@ export function finishMarkup(doc: ProjectDocument, t: number): string {
   const r = recapOf(doc);
   const c = countRecapOf(doc);
   const gp = picturePause(doc);
-  return rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + guessCardMarkup(doc, t) + magicMarkup(doc, t) + finishShowMarkup(doc, t);
+  return friendMarkup(doc, t) + rainbowMarkup(doc, t) + nameTraceMarkup(doc, t) + (gp ? pictureGameMarkup(doc, gp.drawFrom, gp.at, t) : '') + (r ? recapMarkup(doc, r.colours, t - r.start) : '') + (c ? countRecapMarkup(doc, c.groups, t - c.start) : '') + shapeCard(doc, t) + guessCardMarkup(doc, t) + magicMarkup(doc, t) + finishShowMarkup(doc, t);
 }
 
 function shapeCard(doc: ProjectDocument, t: number): string {
@@ -545,6 +547,7 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   }
   sillyTimes(doc).forEach((x, i) => out.push(clip(`silly-oops-${i}`, 'sfx:wrong', x.oops, 0.7, 0.55), clip(`silly-wipe-${i}`, 'sfx:whoosh', x.wipe, 0.8, 0.45)));
   talkSounds(doc).forEach((x, i) => out.push(clip(`talk-move-${i}`, x.sound, x.at, x.length, 0.35)));
+  friendPops(doc).forEach((at, i) => out.push(clip(`talk-pen-${i}`, 'sfx:pop', at, 0.25, 0.4)));
   namedShapes(doc).forEach((n, i) => out.push(clip(`shape-ding-${i}`, 'sfx:ding', n.at, 1.5, 0.45)));
   const sr = shapeRecapOf(doc);
   sr?.kinds.forEach((_, i) => out.push(clip(`shape-card-${i}`, 'sfx:pop', sr.start + 0.4 + i * SHAPE_RECAP_PER, 0.25, 0.6)));

@@ -5,10 +5,11 @@ import { hasDrawAnim } from '@/engine/animation/drawAnim';
 import { addObject, removeObjects, updateLayer, updateObject } from '@/engine/document/mutations';
 import { buildShape } from '@/engine/paths/primitives';
 import { isFacePart, STICKER_BOX } from '@/engine/theme/stickers';
-import { jokeKey, storyOf } from '@/engine/story/story';
+import { jokeKey, PEN_START, penKey, storyOf, storySteps } from '@/engine/story/story';
 import { facePlan, planJoke, faceSteps, ownFace, talkSteps, type FacePlan, type TalkAnswer } from '@/engine/story/talkPrompt';
 import { talkPictureSvg } from '@/engine/story/talkPicture';
-import { defaultVoice } from '@/services/story/piper';
+import { penAnswer, penHello, penSorry } from '@/engine/story/penLines';
+import { defaultVoice, penVoiceFor } from '@/services/story/piper';
 import { createLayer, createPathObject } from '@/services/projectService';
 import { fitToAnimation } from './commands';
 
@@ -101,7 +102,7 @@ function withOrder(d: ProjectDocument, steps: TalkSettings['steps'], order: numb
  * (so it stays with that shape when the order changes), and the AI's order.
  * One undo step.
  */
-export function applyTalkAnswer(a: TalkAnswer, opts: { order: boolean; hideOwn: boolean; joke?: boolean }): { lines: number } {
+export function applyTalkAnswer(a: TalkAnswer, opts: { order: boolean; hideOwn: boolean; joke?: boolean; pen?: boolean }): { lines: number } {
   let count = 0;
   apply('Make it talk', (d0) => {
     let d = withoutFace(d0);
@@ -116,6 +117,8 @@ export function applyTalkAnswer(a: TalkAnswer, opts: { order: boolean; hideOwn: 
     if (opts.order) d = withOrder(d, steps, order);
     for (const id of hidden) d = updateObject(d, id, (o) => ({ ...o, visible: false }));
     const lines: Record<Id, StoryLine> = {};
+    /** The shape that says the line of a step. */
+    const saidBy = new Map<number, Id>();
     const gone = new Set(hidden);
     const place = (n: number) => steps[n - 1]?.ids.filter((id) => d.objects[id] && !gone.has(id)).pop();
     const seq = a.lines.map((l) => l.step);
@@ -134,11 +137,22 @@ export function applyTalkAnswer(a: TalkAnswer, opts: { order: boolean; hideOwn: 
       // The same words keep the voice they had.
       const keep = old[id]?.text === l.text ? old[id].audio : undefined;
       lines[id] = { text: l.text, own: true, feel: l.feel, ...(l.move ? { move: l.move } : {}), ...(keep ? { audio: keep } : {}) };
+      saidBy.set(l.step, id);
+      if (l.step === ready) for (const w of waiting) saidBy.set(w.step, id);
       count++;
     }
     d = withFace(d, plan);
     d = withTalk(d, { on: true, hidden, joke: undefined }, { on: true, lines });
-    return fitToAnimation(opts.joke ? withJoke(d, a.joke) : d);
+    if (opts.joke) d = withJoke(d, a.joke);
+    if (opts.pen) {
+      const answers = new Map<Id, string>();
+      for (const x of a.pen?.answers ?? []) {
+        const id = saidBy.get(x.step);
+        if (id && !answers.has(id)) answers.set(id, x.text);
+      }
+      d = withPen(d, { start: a.pen?.start, wrong: a.pen?.wrong, answers }, old);
+    }
+    return fitToAnimation(d);
   });
   return { lines: count };
 }
@@ -151,6 +165,56 @@ function withJoke(d: ProjectDocument, want?: TalkAnswer['joke']): ProjectDocumen
   return withTalk(d, { joke: { id: j.id, colour: j.colour } }, { lines: { ...s.lines, [jokeKey(j.id)]: { text: j.text, own: true, feel: 'angry', move: 'surprise' } } });
 }
 
+/** Most answers the app gives by itself, so the video does not get too long. */
+const MAX_ANSWERS = 4;
+
+/** Lets the pen talk back: with the AI's words, else with ready-made ones. The same words keep the voice they had. */
+function withPen(d: ProjectDocument, want: { start?: string; wrong?: string; answers: Map<Id, string> }, old: Record<Id, StoryLine>): ProjectDocument {
+  const s = storyOf(d);
+  const t = talkOf(d);
+  const lines = { ...s.lines };
+  const put = (key: Id, text: string) => (lines[key] = { text, own: true, by: 'pen', ...(old[key]?.text === text && old[key].audio ? { audio: old[key].audio } : {}) });
+  put(PEN_START, want.start || penHello(s.lang, t.what));
+  if (want.answers.size) for (const [id, text] of want.answers) put(penKey(id), text);
+  else {
+    // Every second line, from the first one on.
+    const used: Partial<Record<Feeling, number>> = {};
+    const said = storySteps(d).filter((x) => x.say && !x.joke && !x.pen);
+    said.filter((_, i) => i % 2 === 0).slice(0, MAX_ANSWERS).forEach((x) => {
+      const feel = lines[x.id]?.feel ?? 'happy';
+      put(penKey(x.id), penAnswer(s.lang, feel, (used[feel] = (used[feel] ?? -1) + 1)));
+    });
+  }
+  if (t.joke) put(penKey(jokeKey(t.joke.id)), want.wrong || penSorry(s.lang));
+  return withTalk(d, { penVoice: penVoiceFor(s.voice, s.lang, t.penVoice) }, { lines });
+}
+
+/** The pen says something. */
+export const penOn = (d: ProjectDocument): boolean => Object.values(d.story?.lines ?? {}).some((l) => l.by === 'pen');
+
+/** The pen talks back (with ready-made lines) or stays quiet. */
+export function setPen(on: boolean) {
+  apply('Pen talks back', (d) => {
+    const old = storyOf(d).lines;
+    const plain = withTalk(d, {}, { lines: Object.fromEntries(Object.entries(old).filter(([, l]) => l.by !== 'pen')) });
+    return fitToAnimation(on ? withPen(plain, { answers: new Map() }, old) : plain);
+  });
+}
+
+/** Gives the pen a (ready-made) answer to one line. */
+export function addAnswer(id: Id) {
+  apply('Pen answers', (d) => {
+    const s = storyOf(d);
+    const line = s.lines[id];
+    if (!line || s.lines[penKey(id)]) return d;
+    const n = Object.values(s.lines).filter((l) => l.by === 'pen').length;
+    const text = talkOf(d).joke && id === jokeKey(talkOf(d).joke!.id) ? penSorry(s.lang) : penAnswer(s.lang, line.feel ?? 'happy', n);
+    return fitToAnimation(withTalk(d, { penVoice: penVoiceFor(s.voice, s.lang, talkOf(d).penVoice) }, { lines: { ...s.lines, [penKey(id)]: { text, own: true, by: 'pen' } } }));
+  });
+}
+
+export const setPenVoice = (penVoice: string) => apply('Pen voice', (d) => fitToAnimation(withTalk(d, { penVoice })));
+
 /** The joke is there: a part gets a wrong colour and the picture says no. */
 export function jokeOn(d: ProjectDocument): boolean {
   const j = d.story?.talk?.joke;
@@ -162,9 +226,17 @@ export function setJoke(on: boolean): boolean {
   apply('Wrong-colour joke', (d) => {
     const lines = { ...storyOf(d).lines };
     const old = talkOf(d).joke;
-    if (old) delete lines[jokeKey(old.id)];
+    if (old) {
+      delete lines[jokeKey(old.id)];
+      delete lines[penKey(jokeKey(old.id))];
+    }
     const plain = withTalk(d, { joke: undefined }, { lines });
-    return fitToAnimation(on ? withJoke(plain) : plain);
+    if (!on) return fitToAnimation(plain);
+    const next = withJoke(plain);
+    const id = talkOf(next).joke?.id;
+    // A pen that talks back also says sorry.
+    const sorry: Record<Id, StoryLine> = id && penOn(d) ? { [penKey(jokeKey(id))]: { text: penSorry(storyOf(d).lang), own: true, by: 'pen' } } : {};
+    return fitToAnimation(withTalk(next, {}, { lines: { ...storyOf(next).lines, ...sorry } }));
   });
   return jokeOn(documentStore.getState().doc) === on;
 }

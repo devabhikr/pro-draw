@@ -492,6 +492,8 @@ export interface StoryLine {
   feel?: Feeling;
   /** Talking picture: the move it makes (none: the app picks one that fits the feeling). */
   move?: TalkMove;
+  /** Talking picture: said by the pen or the brush (none: by the picture). */
+  by?: 'pen';
   /** Written or changed by the person (ready-made lines never replace it). */
   own?: boolean;
 }
@@ -517,6 +519,8 @@ export interface TalkSettings {
   hidden?: Id[];
   /** Wrong-colour joke: this shape gets this colour (#rrggbb) first. Its line is in `lines` under jokeKey(id); no line, no joke. */
   joke?: { id: Id; colour: string };
+  /** Voice id of the pen and the brush, when they talk back. Their lines are in `lines` under penKey(…). */
+  penVoice?: string;
 }
 
 /** Story voice-over: one line per step, said while that step is drawn or coloured. */

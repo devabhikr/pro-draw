@@ -25,17 +25,23 @@ function hash(s: string): string {
   return (h >>> 0).toString(36);
 }
 
+/** The voice id that says a line: the pen and the brush have their own. */
+export const voiceOf = (story: Pick<StorySettings, 'voice' | 'talk'>, line?: Pick<StoryLine, 'by'>) => (line?.by === 'pen' && story.talk?.penVoice) || story.voice;
+/** Said in the higher, cartoon-like voice (only the picture itself). */
+export const cuteLine = (story: Pick<StorySettings, 'talk'>, line?: Pick<StoryLine, 'by'>) => !!story.talk?.on && !!story.talk.cute && line?.by !== 'pen';
+
 /** The voice as it makes lines: for the PC voice, also your clip and liveliness. */
-export function voiceTag(story: Pick<StorySettings, 'voice' | 'pc' | 'talk'>): string {
-  if (!story.voice.startsWith('pc-')) return story.talk?.on && story.talk.cute ? `${story.voice}~cute` : story.voice;
-  return `${story.voice}~${story.pc?.ref ? hash(story.pc.ref.src) : 'built-in'}~${story.pc?.expressive ?? 0.5}`;
+export function voiceTag(story: Pick<StorySettings, 'voice' | 'pc' | 'talk'>, line?: Pick<StoryLine, 'by'>): string {
+  const voice = voiceOf(story, line);
+  if (!voice.startsWith('pc-')) return cuteLine(story, line) ? `${voice}~cute` : voice;
+  return `${voice}~${story.pc?.ref ? hash(story.pc.ref.src) : 'built-in'}~${story.pc?.expressive ?? 0.5}`;
 }
 
 /** The line's voice can be used: a recording, or a made voice that matches the text and voice. */
 export function voiceReady(story: Pick<StorySettings, 'voice' | 'pc' | 'talk'>, line: StoryLine | undefined): boolean {
   const a = line?.audio;
   if (!a || !(a.length > 0)) return false;
-  return a.from === 'mic' || a.from === 'file' || a.key === voiceKey(voiceTag(story), line!.text);
+  return a.from === 'mic' || a.from === 'file' || a.key === voiceKey(voiceTag(story, line), line!.text);
 }
 
 /** Seconds of voice for a shape's step (0 when there is none or the story is off). */
@@ -51,6 +57,10 @@ export const talkOn = (doc: Pick<ProjectDocument, 'story'>) => !!doc.story?.on &
 
 /** Where the line of the wrong-colour joke of shape `id` is kept in the story's lines. */
 export const jokeKey = (id: Id): Id => `${id}:joke`;
+/** Where the answer of the pen (or brush) to line `id` is kept: `id` is a shape or a jokeKey. */
+export const penKey = (id: Id): Id => `${id}:pen`;
+/** What the pen says before it starts to draw. */
+export const PEN_START: Id = 'start:pen';
 
 /**
  * Talking picture: seconds a shape's line takes to say. Before its voice is made,
@@ -98,7 +108,12 @@ export interface StoryStep {
   silly?: string;
   /** Talking picture: it says no to the wrong colour (`colour`). `id` is then a jokeKey, not a shape. */
   joke?: boolean;
+  /** Talking picture: the pen or the brush says this one. `id` is then a penKey or PEN_START, not a shape. */
+  pen?: 'pen' | 'brush';
 }
+
+/** The steps that are shapes: without the joke and what the pen says. */
+export const shapeSteps = (steps: StoryStep[]) => steps.filter((s) => !s.joke && !s.pen);
 
 /** Every step of every shown draw & colour layer, in time order. */
 export function storySteps(doc: ProjectDocument): StoryStep[] {
@@ -110,7 +125,14 @@ export function storySteps(doc: ProjectDocument): StoryStep[] {
       const o = doc.objects[it.objectId];
       if (!o || !o.visible) continue;
       if (it.jokeSay) out.push({ id: jokeKey(o.id), layerId: lid, phase: 'colour', start: it.pickStart - 0.001, end: it.jokeSay.start, colour: it.sillyColour ?? null, name: o.name, say: it.jokeSay, joke: true });
+      const pen = (id: Id, say: { start: number; end: number }, who: 'pen' | 'brush', c: string | null, start = say.start) => out.push({ id, layerId: lid, phase: who === 'pen' ? 'draw' : 'colour', start, end: say.end, colour: c, name: o.name, say, pen: who });
+      if (it.intro) pen(PEN_START, it.intro, 'pen', null);
+      if (it.jokeReply) pen(penKey(jokeKey(o.id)), it.jokeReply, 'brush', it.sillyColour ?? null, it.pickStart - 0.0005);
       const colour = o.fill.kind === 'none' ? null : colorOfPaint(o.fill, '#888888').toLowerCase();
+      if (it.reply) {
+        const drew = !l.drawAnim.colourOnly && it.drawEnd > it.drawStart && !(it.fillEnd > it.fillStart && it.reply.start >= it.fillEnd);
+        pen(penKey(o.id), it.reply, drew ? 'pen' : 'brush', drew ? null : colour);
+      }
       if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name, shape: it.shape, say: it.say, ink: it.inkAfter?.ids });
       else if (it.fillEnd > it.fillStart && !it.ink) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape, silly: it.jokeSay ? undefined : it.sillyColour, say: it.say });
     }

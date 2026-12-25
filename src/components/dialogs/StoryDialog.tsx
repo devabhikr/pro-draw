@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Id, StoryLine, StorySettings } from '@/types/document';
 import { useDocument, useUi } from '@/stores/hooks';
 import { toast } from '@/stores/uiStore';
-import { storyOf, storySteps, voiceReady, type StoryStep } from '@/engine/story/story';
+import { PEN_START, shapeSteps, storyOf, storySteps, voiceReady, type StoryStep } from '@/engine/story/story';
 import { AUDIO_ACCEPT, loadSource, VoiceRecorder } from '@/services/audio/audioSources';
 import { previewSound } from '@/services/audio/audioPlayer';
 import { voiceDownloaded, voiceInfo, voiceChoices, type VoiceInfo } from '@/services/story/piper';
@@ -26,7 +26,7 @@ const sec = (t: number) => `${t.toFixed(1)} s`;
 /** The steps with their numbers (the wrong-colour joke has none). */
 export function numbered(steps: StoryStep[]): { st: StoryStep; n: number }[] {
   let n = 0;
-  return steps.map((st) => ({ st, n: st.joke ? 0 : ++n }));
+  return steps.map((st) => ({ st, n: st.joke || st.pen ? 0 : ++n }));
 }
 
 /** Plays one line's voice; a second tap stops it. */
@@ -118,7 +118,7 @@ export function StepRow({ n, step, line, s, listen, rec, setRec, extra }: { extr
   const mic = line?.audio?.from === 'mic' || line?.audio?.from === 'file';
   const status = ready ? (mic ? `My voice ${sec(line!.audio!.length)}` : `Voice ${sec(line!.audio!.length)}`) : line?.text.trim() ? 'Needs voice' : '';
   return (
-    <div className={`story-row ${ready ? 'ready' : ''}`} data-testid="story-row" data-phase={step.phase}>
+    <div className={`story-row ${ready ? 'ready' : ''} ${step.pen ? 'pen' : ''}`} data-testid="story-row" data-phase={step.phase}>
       <button
         type="button"
         className="story-step"
@@ -130,7 +130,7 @@ export function StepRow({ n, step, line, s, listen, rec, setRec, extra }: { extr
         }}
       >
         <span className="story-dot" style={{ background: step.colour ?? 'transparent' }} />
-        {step.joke ? 'Wrong colour' : `${n}. ${step.phase === 'draw' ? 'Draw' : 'Colour'}`}
+        {step.id === PEN_START ? 'Pen starts' : step.pen ? (step.pen === 'pen' ? 'Pen says' : 'Brush says') : step.joke ? 'Wrong colour' : `${n}. ${step.phase === 'draw' ? 'Draw' : 'Colour'}`}
       </button>
       {extra}
       <LineText id={step.id} value={line?.text ?? ''} lang={s.lang} />
@@ -580,7 +580,7 @@ export function StoryDialog() {
             </button>
           </MakeVoices>
           <p className="muted small">{lines} of {steps.length} steps have a line</p>
-          <VoiceFilePanel steps={steps.filter((st) => !st.joke)} s={s} listen={listen} />
+          <VoiceFilePanel steps={shapeSteps(steps)} s={s} listen={listen} />
           <VolumeSlider value={Math.round(s.volume * 100)} />
           <div className="story-list">
             {numbered(steps).map(({ st, n }) => (

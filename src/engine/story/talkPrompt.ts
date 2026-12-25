@@ -8,7 +8,7 @@
 import type { Feeling, Id, PathObject, ProjectDocument, StorySettings, TalkMove, TalkSettings } from '@/types/document';
 import { backgroundColour, insideRings, objectRings, outlineLength, pointAlong, sameColour, type Ring } from '../animation/drawAnim';
 import { worldBounds } from '../selection/geometry';
-import { storySteps } from './story';
+import { shapeSteps, storySteps } from './story';
 import { colourName } from './templates';
 
 export const FEELINGS: { value: Feeling; label: string }[] = [
@@ -71,7 +71,7 @@ export const inkOf = (doc: ProjectDocument, ids: Id[]): Id[] => storySteps(doc).
 
 /** The numbered steps for the AI: the picture's steps in order, small ones joined. */
 export function talkSteps(doc: ProjectDocument): Step[] {
-  const all = storySteps(doc).filter((s) => !s.joke);
+  const all = shapeSteps(storySteps(doc));
   const page = Math.sqrt(doc.canvas.width * doc.canvas.height);
   const drawn = join(all.filter((s) => s.phase === 'draw').map((s) => s.id), (id) => outlineLength(doc.objects[id]) / page, MAX_DRAW);
   const coloured = join(all.filter((s) => s.phase === 'colour').map((s) => s.id), (id) => Math.sqrt(area(doc.objects[id])) / page, drawn.length ? MAX_COLOUR : MAX_DRAW + MAX_COLOUR, (id) => solid(doc.objects[id]));
@@ -117,6 +117,7 @@ WRITE THIS:
 1. PLACE: where the two eyes and the mouth go, on the ruler of the "COLOUR" part (x from the left, y from the top). If the picture already has eyes and a mouth, give exactly their places. If not, choose the best place for a cute face on the biggest part. Also how wide one eye is and how wide the mouth is, in the same ruler numbers.
 2. ORDER: a better step order, like a person draws. The part with the face comes FIRST (the picture can only talk when its face is there), then the other big parts, small details last.${draws && draws < n ? ` Drawing steps (1 to ${draws}) come first, then colouring steps (${colourFrom} to ${n}).` : ''} Use every number once.
 3. LINES: one short line for each step, in your new order. The picture says it right AFTER that step.${joke ? `\n4. WRONG COLOUR: a joke. In one colouring step (a big part, not the first step) the brush takes a wrong colour by mistake. The picture says no, the paint is wiped off, and the right colour comes. Write what it says about the wrong colour (at most 8 words). Pick the silliest wrong colour from my box: ${box.join(', ')}.` : ''}
+${joke ? 5 : 4}. THE PEN TALKS BACK: the pen (and the brush, it is the same one) is the picture's kind friend. PEN START is what it says to the kids before it draws. Then give it a short answer to ${Math.min(n, 5)} of the picture's lines, where it is the funniest: it calms the picture down, jokes or promises something. It says it right after the picture's line, so the two sound like friends talking.${joke ? ' PEN WRONG is its "sorry" after the wrong colour.' : ''}${lang === 'hi' ? ' The pen talks like a girl.' : ''}
 
 RULES FOR THE LINES
 - At most 8 words. Funny, for kids of 3 to 7 years. The picture talks to the pen, the brush or the kids.
@@ -133,7 +134,10 @@ MOUTH: 48,55
 MOUTH SIZE: 20
 ORDER: ${example(n, draws)}
 1 | body | scared | surprise | line
-2 | wheels | happy | jump | line${joke ? `\nWRONG COLOUR: ${n} | ${box[0]} | line` : ''}`;
+2 | wheels | happy | jump | line${joke ? `\nWRONG COLOUR: ${n} | ${box[0]} | line` : ''}
+PEN START: line
+PEN: 1 | answer
+PEN: ${Math.min(n, 3)} | answer${joke ? '\nPEN WRONG: answer' : ''}`;
 }
 
 const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
@@ -142,8 +146,8 @@ const far = (a: string, b: string) => Math.hypot(...rgb(a).map((v, i) => v - rgb
 /** The parts that are painted, each with its colour (#rrggbb), and the layer whose colour box they use. */
 function painted(doc: ProjectDocument): { id: Id; colour: string; layerId: Id }[] {
   const paper = backgroundColour(doc);
-  return storySteps(doc)
-    .filter((s) => !s.joke && /^#[0-9a-f]{6}$/.test(s.colour ?? '') && !sameColour(s.colour!, paper, 60))
+  return shapeSteps(storySteps(doc))
+    .filter((s) => /^#[0-9a-f]{6}$/.test(s.colour ?? '') && !sameColour(s.colour!, paper, 60))
     .map((s) => ({ id: s.id, colour: s.colour!, layerId: s.layerId }));
 }
 
@@ -199,6 +203,8 @@ export interface TalkAnswer {
   lines: { step: number; name: string; feel: Feeling; move?: TalkMove; text: string }[];
   /** Wrong-colour joke: the step, the name of the wrong colour, and what the picture says. */
   joke?: { step: number; colour: string; text: string };
+  /** What the pen says: at the start, after the picture's line of a step, and after the wrong colour. */
+  pen?: { start?: string; wrong?: string; answers: { step: number; text: string }[] };
 }
 
 const FEEL_WORDS: [Feeling, RegExp][] = [
@@ -232,6 +238,19 @@ export function readTalkAnswer(answer: string, steps: number): TalkAnswer {
       const step = Number(/\d+/.exec(c[0])?.[0]);
       const text = plain(c.slice(2).join(' '));
       if (step >= 1 && step <= steps && text && !/^line$/i.test(text)) out.joke = { step, colour: c[1], text: text.slice(0, 200) };
+      continue;
+    }
+    const pen = /^\|?\s*(?:pen|brush)\b\s*(start|wrong)?[^:|\d]*[:|]?\s*(.+)$/i.exec(row);
+    if (pen) {
+      const said = pen[2].replace(/\|$/, '').trim();
+      const at = pen[1] ? null : /^(?:step\s*)?(\d+)\s*[|:]\s*(.+)$/i.exec(said);
+      const text = plain(at ? at[2] : said.replace(/^\d+\s*\|\s*/, '')).slice(0, 200);
+      if (!text || /^(line|answer)$/i.test(text)) continue;
+      const step = Number(at?.[1]);
+      const mine = (out.pen ??= { answers: [] });
+      if (/start/i.test(pen[1] ?? '')) mine.start = text;
+      else if (/wrong/i.test(pen[1] ?? '')) mine.wrong = text;
+      else if (step >= 1 && step <= steps && !mine.answers.some((x) => x.step === step)) mine.answers.push({ step, text });
       continue;
     }
     const key = /^(eye size|eyes?|mouth size|mouth|order)\s*[:=]\s*(.+)$/i.exec(row);
