@@ -10,7 +10,7 @@ import { toast } from '@/stores/uiStore';
 import { storyOf, storySteps, voiceReady, type StoryStep } from '@/engine/story/story';
 import { AUDIO_ACCEPT, loadSource, VoiceRecorder } from '@/services/audio/audioSources';
 import { previewSound } from '@/services/audio/audioPlayer';
-import { voiceDownloaded, voiceInfo, voicesFor, type VoiceInfo } from '@/services/story/piper';
+import { voiceDownloaded, voiceInfo, voiceChoices, type VoiceInfo } from '@/services/story/piper';
 import { PC_SETUP_FILE, PC_STYLES, pcHealth, type PcHealth } from '@/services/story/pcVoice';
 import { pause, play, seek } from '@/engine/animation/playback';
 import * as story from '@/app/storyCommands';
@@ -565,7 +565,7 @@ export function StoryDialog() {
               ]}
               onChange={(v) => story.setStoryLang(v)}
             />
-            <Select label="Voice" value={s.voice} options={voicesFor(s.lang).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => story.setStoryVoice(v)} />
+            <Select label="Voice" value={s.voice} options={voiceChoices(s.lang, s.voice)} onChange={(v) => story.setStoryVoice(v)} />
           </div>
           {info?.engine === 'pc' && <PcVoicePanel s={s} listen={listen} />}
           <MakeVoices need={need} info={info} testid="story-make">

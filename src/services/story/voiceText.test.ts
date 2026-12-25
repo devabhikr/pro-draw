@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DOTS_GAP, SENTENCE_GAP, VOICES, defaultVoice, joinSentences, kokoroTokens, sentences, trimQuiet } from './piper';
+import { DOTS_GAP, SENTENCE_GAP, VOICES, defaultVoice, joinSentences, kokoroTokens, sentences, trimQuiet, voiceChoices, voiceInfo } from './piper';
 
 describe('natural voice helpers', () => {
   it('reads the same sound numbers as Kokoro', () => {
@@ -29,7 +29,15 @@ describe('natural voice helpers', () => {
 
   it('uses natural Kokoro voices by default', () => {
     expect(defaultVoice('en')).toBe('kokoro-af_heart');
-    expect(defaultVoice('hi')).toBe('kokoro-hf_alpha');
+    expect(defaultVoice('hi')).toBe('st-hi-F4');
+  });
+
+  it('a removed voice is offered only to a project that still uses it', () => {
+    const ids = (now: string) => voiceChoices('hi', now).map((x) => x.value);
+    expect(ids('st-hi-F4')).not.toContain('kokoro-hf_alpha');
+    expect(new Set(ids('st-hi-F4')).size).toBe(ids('st-hi-F4').length);
+    expect(ids('kokoro-hf_alpha')[0]).toBe('kokoro-hf_alpha');
+    expect(voiceInfo('kokoro-hf_alpha')?.engine).toBe('kokoro');
     expect(VOICES.filter((v) => v.engine === 'kokoro').length).toBeGreaterThanOrEqual(6);
   });
 });

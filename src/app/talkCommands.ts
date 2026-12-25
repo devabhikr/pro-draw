@@ -8,6 +8,7 @@ import { isFacePart, STICKER_BOX } from '@/engine/theme/stickers';
 import { storyOf } from '@/engine/story/story';
 import { facePlan, faceSteps, ownFace, talkSteps, type FacePlan, type TalkAnswer } from '@/engine/story/talkPrompt';
 import { talkPictureSvg } from '@/engine/story/talkPicture';
+import { defaultVoice } from '@/services/story/piper';
 import { createLayer, createPathObject } from '@/services/projectService';
 import { fitToAnimation } from './commands';
 
@@ -29,7 +30,7 @@ const withTalk = (d: ProjectDocument, patch: Partial<TalkSettings>, story: Parti
 
 /** Numbers the steps for the AI. They are kept in the project, so the answer still fits after the app was closed. */
 export function prepareTalk(patch: Pick<TalkSettings, 'what' | 'nature'>, lang: StorySettings['lang']): TalkSettings {
-  apply('Talking picture prompt', (d) => withTalk(d, { ...patch, steps: talkSteps(d) }, { lang, ...(storyOf(d).lang === lang ? {} : { voice: lang === 'hi' ? 'kokoro-hf_alpha' : 'kokoro-af_heart' }) }));
+  apply('Talking picture prompt', (d) => withTalk(d, { ...patch, steps: talkSteps(d) }, { lang, ...(storyOf(d).lang === lang ? {} : { voice: defaultVoice(lang) }) }));
   return talkOf(documentStore.getState().doc);
 }
 

@@ -11,7 +11,7 @@ import { storyOf, storySteps } from '@/engine/story/story';
 import { FEELINGS, NATURES, readTalkAnswer, talkPrompt } from '@/engine/story/talkPrompt';
 import { downloadBlob, safeFileName } from '@/services/exportService';
 import type { VoiceRecorder } from '@/services/audio/audioSources';
-import { voiceInfo, voicesFor } from '@/services/story/piper';
+import { voiceInfo, voiceChoices } from '@/services/story/piper';
 import { play, seek } from '@/engine/animation/playback';
 import * as story from '@/app/storyCommands';
 import * as talk from '@/app/talkCommands';
@@ -197,7 +197,7 @@ export function TalkDialog() {
             <>
               <p className="note">Read the lines once: the AI can make mistakes. An eye in the wrong place? Close this and drag it.</p>
               <MakeVoices need={need} info={info} testid="talk-make">
-                <Select label="Voice" value={s.voice} options={voicesFor(s.lang).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => story.setStoryVoice(v)} />
+                <Select label="Voice" value={s.voice} options={voiceChoices(s.lang, s.voice)} onChange={(v) => story.setStoryVoice(v)} />
                 {info?.engine !== 'pc' && (
                   <label className="check small">
                     <input type="checkbox" checked={!!t.cute} data-testid="talk-cute" onChange={(e) => talk.setTalkCute(e.target.checked)} /> Cute (higher) voice
