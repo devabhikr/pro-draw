@@ -113,8 +113,8 @@ export interface StickerData {
   kind: StickerKind;
   /** Look of the sticker, e.g. eyes: round, cute, happy, one. */
   variant: string;
-  /** When it shows in the video: when the picture is done (default), from the start, or at a time (s). */
-  appear?: 'done' | 'start' | number;
+  /** When it shows in the video: when the picture is done (default), from the start, just before the picture's first talking line ('talk'), or at a time (s). */
+  appear?: 'done' | 'start' | 'talk' | number;
 }
 
 /** Future object kinds (text, image) extend this union. */
@@ -485,9 +485,31 @@ export interface StoryLine {
     from: 'voice' | 'mic' | 'file';
     /** What a made voice was made from (voice id + text), to know when it is out of date. */
     key?: string;
+    /** How loud the voice is, 0..1, 20 times a second (a talking picture opens its mouth with it). */
+    env?: number[];
   };
+  /** Talking picture: how it feels when it says this line. */
+  feel?: Feeling;
   /** Written or changed by the person (ready-made lines never replace it). */
   own?: boolean;
+}
+
+/** How a talking picture feels: each has its own face and its own way to move. */
+export type Feeling = 'happy' | 'scared' | 'angry' | 'ticklish';
+
+/** Talking picture: the picture gets a face, and says the story lines itself. */
+export interface TalkSettings {
+  on: boolean;
+  /** What the picture is ("car"), for the AI prompt. */
+  what: string;
+  /** Its nature, one of NATURES. */
+  nature: string;
+  /** The steps the AI writes for (small parts joined), as numbered in the prompt: step 1 is the first. */
+  steps: { phase: 'draw' | 'colour'; ids: Id[] }[];
+  /** A higher, cartoon-like voice. */
+  cute?: boolean;
+  /** The picture's own eyes and mouth, hidden because moving ones took their place. */
+  hidden?: Id[];
 }
 
 /** Story voice-over: one line per step, said while that step is drawn or coloured. */
@@ -502,6 +524,8 @@ export interface StorySettings {
   lines: Record<Id, StoryLine>;
   /** PC voice (Chatterbox on your computer): your voice clip to copy, and how lively it sounds. */
   pc?: { ref?: { src: string; length: number }; expressive?: number };
+  /** Talking picture (older projects have none). */
+  talk?: TalkSettings;
 }
 
 /**

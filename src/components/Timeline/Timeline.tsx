@@ -4,6 +4,7 @@
  * Reveal covers show their recorded strokes as blocks, draw & colour layers
  * their per-shape blocks, and keyframed shapes their keyframe diamonds.
  */
+import { talkOn } from '@/engine/story/story';
 import { useRef } from 'react';
 import { useAllTools, useAnimation, useDocument, useSelection, useUi } from '@/stores/hooks';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -317,6 +318,7 @@ export function Timeline() {
   const mobile = useIsMobile();
   const style = useDocument((s) => styleOf(s.doc));
   const storyOn = useDocument((s) => !!s.doc.story?.on);
+  const talking = useDocument((s) => talkOn(s.doc));
   const template = useDocument((s) => templateOf(s.doc));
   const info = templateInfo(template) ?? styleInfo(style);
   const setTimeline = (patch: Partial<{ duration: number; fps: 24 | 30 | 60 }>) => documentStore.getState().apply('Timeline settings', (d) => ({ ...d, timeline: { ...d.timeline, ...patch } }));
@@ -347,6 +349,9 @@ export function Timeline() {
           </button>
           <button type="button" className={`btn small sound-btn ${storyOn ? 'active' : ''}`} onClick={() => cmd.openDialog('story')} title="Story voice: a line for each step, said by a free voice or your own" data-testid="open-story">
             <Icon name="mic" size={13} /> Story
+          </button>
+          <button type="button" className={`btn small sound-btn ${talking ? 'active' : ''}`} onClick={() => cmd.openDialog('talk')} title="Talking picture: it gets eyes and a mouth, and talks while it is being drawn" data-testid="open-talk">
+            <span aria-hidden>💬</span> Talking
           </button>
           <button type="button" className={`btn small sound-btn ${realOn ? 'active' : ''}`} onClick={() => cmd.openDialog('realbrush')} title="Real brush: hand-made pencil, charcoal, marker and watercolour look (separate from the normal pen and brush)" data-testid="open-realbrush">
             <Icon name="brush" size={13} /> Real brush{realOn && !mobile ? ' (on)' : ''}

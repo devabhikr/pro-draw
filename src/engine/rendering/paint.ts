@@ -10,7 +10,7 @@ import { resolveArt } from '../animation/realBrushArt';
 import { syncAnimated } from '../animation/keyframes';
 import { finishMarkup } from '../theme/fun';
 import { loopMix } from '../theme/loop';
-import { stickerFrom, stickerMarkup } from '../theme/stickers';
+import { stickerAt, stickerMarkup } from '../theme/stickers';
 import { boardColour, chalkObject, changesInk, neonOn, neonWrap, themeBackMarkup, themeFrontMarkup } from '../theme/theme';
 
 export const paintServerId = (objectId: string, role: 'fill' | 'stroke') => `ps-${role}-${objectId}`;
@@ -242,7 +242,7 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
         const o = doc.objects[oid];
         if (!o || !o.visible) continue;
         // Stickers move with the time, and show up when the picture is done (or when set).
-        if (o.sticker && opts.time !== undefined) inner.push(stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), opts.time, stickerFrom(o.sticker, (pictureDone ??= drawAnimTotal(doc)))));
+        if (o.sticker && opts.time !== undefined) inner.push(stickerAt(doc, o, opts.time, (pictureDone ??= drawAnimTotal(doc))));
         else inner.push(om(o));
       }
     // Neon: the whole layer glows.

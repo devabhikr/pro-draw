@@ -20,6 +20,7 @@ import { ThemeDialog } from './ThemeDialog';
 import { StoryDialog } from './StoryDialog';
 import { RealBrushDialog } from './RealBrushDialog';
 import { StyleDialog, StylePicker, TemplatePicker } from './StyleDialog';
+import { TalkDialog } from './TalkDialog';
 import { StickerDialog } from './StickerDialog';
 import { SaveDialog } from './SaveDialog';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
@@ -679,6 +680,8 @@ export function Dialogs() {
       return <StyleDialog />;
     case 'save':
       return <SaveDialog />;
+    case 'talk':
+      return <TalkDialog />;
     case 'stickers':
       return <StickerDialog />;
     case 'realbrush':

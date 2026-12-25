@@ -759,6 +759,9 @@ export const growTimeline = (d: ProjectDocument): ProjectDocument => {
   return need > d.timeline.duration ? { ...d, timeline: { ...d.timeline, duration: need } } : d;
 };
 
+/** Sets the video length to just fit the animation. */
+export const fitToAnimation = (d: ProjectDocument): ProjectDocument => ({ ...d, timeline: { ...d.timeline, duration: Math.max(1, fitLength(d)) } });
+
 /** Video length that just fits the animation, seconds. */
 const fitLength = (d: ProjectDocument) => Math.ceil((animationTotal(d) + 1.5) * 10) / 10;
 
