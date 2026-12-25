@@ -2206,6 +2206,17 @@ button.music-card {
   background: var(--bg-2, #23232b);
   border-left: 3px solid transparent;
 }
+/* Talking picture: the feeling and the move take the room, so the words get their own line. */
+.talk-lines .story-row {
+  flex-wrap: wrap;
+}
+.talk-lines .story-text {
+  flex-basis: 100%;
+  order: 3;
+}
+.talk-lines .story-status {
+  margin-left: auto;
+}
 .story-row.ready {
   border-left-color: #4cc38a;
 }

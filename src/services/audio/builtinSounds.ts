@@ -126,6 +126,23 @@ export const BUILTIN_SOUNDS: BuiltinSound[] = [
     },
   },
   {
+    id: 'sfx:boing',
+    name: 'Boing (jump)',
+    kind: 'effect',
+    length: 0.6,
+    make: (sr) => {
+      // A spring: the note jumps up, then wobbles as it dies away.
+      const a = new Float32Array(Math.round(0.6 * sr));
+      let ph = 0;
+      for (let i = 0; i < a.length; i++) {
+        const t = i / sr;
+        ph += (2 * Math.PI * (170 + 330 * Math.min(1, t / 0.16) + 45 * Math.sin(2 * Math.PI * 15 * t) * Math.min(1, t / 0.1))) / sr;
+        a[i] = (Math.sin(ph) + 0.3 * Math.sin(2 * ph)) * Math.exp(-t * 7) * Math.min(1, t / 0.005) * Math.min(1, (0.6 - t) / 0.03);
+      }
+      return mono(normalize(a, 0.8));
+    },
+  },
+  {
     id: 'sfx:bubble',
     name: 'Bubble pop',
     kind: 'effect',

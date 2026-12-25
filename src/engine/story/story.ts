@@ -49,6 +49,9 @@ export function voiceLength(doc: Pick<ProjectDocument, 'story'>, id: Id): number
 /** The picture itself says the story lines (it has a face and moves). */
 export const talkOn = (doc: Pick<ProjectDocument, 'story'>) => !!doc.story?.on && !!doc.story.talk?.on;
 
+/** Where the line of the wrong-colour joke of shape `id` is kept in the story's lines. */
+export const jokeKey = (id: Id): Id => `${id}:joke`;
+
 /**
  * Talking picture: seconds a shape's line takes to say. Before its voice is made,
  * a guess from the length of the text, so the mouth and the moves can be seen already.
@@ -93,6 +96,8 @@ export interface StoryStep {
   shape?: ShapeKind;
   /** Wrong-colour fun: the silly colour used first. */
   silly?: string;
+  /** Talking picture: it says no to the wrong colour (`colour`). `id` is then a jokeKey, not a shape. */
+  joke?: boolean;
 }
 
 /** Every step of every shown draw & colour layer, in time order. */
@@ -104,9 +109,10 @@ export function storySteps(doc: ProjectDocument): StoryStep[] {
     for (const it of drawSchedule(doc, l).items) {
       const o = doc.objects[it.objectId];
       if (!o || !o.visible) continue;
+      if (it.jokeSay) out.push({ id: jokeKey(o.id), layerId: lid, phase: 'colour', start: it.pickStart - 0.001, end: it.jokeSay.start, colour: it.sillyColour ?? null, name: o.name, say: it.jokeSay, joke: true });
       const colour = o.fill.kind === 'none' ? null : colorOfPaint(o.fill, '#888888').toLowerCase();
       if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name, shape: it.shape, say: it.say, ink: it.inkAfter?.ids });
-      else if (it.fillEnd > it.fillStart && !it.ink) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape, silly: it.sillyColour, say: it.say });
+      else if (it.fillEnd > it.fillStart && !it.ink) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape, silly: it.jokeSay ? undefined : it.sillyColour, say: it.say });
     }
   }
   return out.sort((a, b) => a.start - b.start);

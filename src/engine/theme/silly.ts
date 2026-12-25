@@ -20,13 +20,12 @@ export const sillyOn = (doc: Pick<ProjectDocument, 'theme'>) => !!doc.theme?.sil
 /** Seconds of silly painting for a part that takes `fill` seconds to colour. */
 export const sillyPaint = (fill: number) => Math.max(0.6, Math.min(1.6, fill * 0.6));
 /** All the silly time before the real colour is picked. */
-export const sillyLen = (fill: number) => SILLY_GO + sillyPaint(fill) + SILLY_OOPS + SILLY_WIPE;
+export const sillyLen = (fill: number, oops = SILLY_OOPS) => SILLY_GO + sillyPaint(fill) + oops + SILLY_WIPE;
 
-/** Where we are in the silly part, `k` seconds in. */
-export function sillyPhase(k: number, fill: number): { phase: 'go' | 'paint' | 'oops' | 'wipe'; f: number } {
-  const p = sillyPaint(fill);
+/** Where we are in the silly part, `k` seconds in. `p`: seconds of painting, `oops`: seconds before the wipe. */
+export function sillyPhase(k: number, p: number, oops = SILLY_OOPS): { phase: 'go' | 'paint' | 'oops' | 'wipe'; f: number } {
   if (k < SILLY_GO) return { phase: 'go', f: k / SILLY_GO };
   if (k < SILLY_GO + p) return { phase: 'paint', f: (k - SILLY_GO) / p };
-  if (k < SILLY_GO + p + SILLY_OOPS) return { phase: 'oops', f: (k - SILLY_GO - p) / SILLY_OOPS };
-  return { phase: 'wipe', f: Math.min(1, (k - SILLY_GO - p - SILLY_OOPS) / SILLY_WIPE) };
+  if (k < SILLY_GO + p + oops) return { phase: 'oops', f: (k - SILLY_GO - p) / oops };
+  return { phase: 'wipe', f: Math.min(1, (k - SILLY_GO - p - oops) / SILLY_WIPE) };
 }

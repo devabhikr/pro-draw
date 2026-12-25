@@ -1,12 +1,12 @@
 /** Undoable edits to the talking picture: its steps for the AI, its face, its lines and feelings. */
-import type { Feeling, Id, PathObject, ProjectDocument, StoryLine, StorySettings, TalkSettings } from '@/types/document';
+import type { Feeling, Id, TalkMove, PathObject, ProjectDocument, StoryLine, StorySettings, TalkSettings } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { hasDrawAnim } from '@/engine/animation/drawAnim';
 import { addObject, removeObjects, updateLayer, updateObject } from '@/engine/document/mutations';
 import { buildShape } from '@/engine/paths/primitives';
 import { isFacePart, STICKER_BOX } from '@/engine/theme/stickers';
-import { storyOf } from '@/engine/story/story';
-import { facePlan, faceSteps, ownFace, talkSteps, type FacePlan, type TalkAnswer } from '@/engine/story/talkPrompt';
+import { jokeKey, storyOf } from '@/engine/story/story';
+import { facePlan, planJoke, faceSteps, ownFace, talkSteps, type FacePlan, type TalkAnswer } from '@/engine/story/talkPrompt';
 import { talkPictureSvg } from '@/engine/story/talkPicture';
 import { defaultVoice } from '@/services/story/piper';
 import { createLayer, createPathObject } from '@/services/projectService';
@@ -101,7 +101,7 @@ function withOrder(d: ProjectDocument, steps: TalkSettings['steps'], order: numb
  * (so it stays with that shape when the order changes), and the AI's order.
  * One undo step.
  */
-export function applyTalkAnswer(a: TalkAnswer, opts: { order: boolean; hideOwn: boolean }): { lines: number } {
+export function applyTalkAnswer(a: TalkAnswer, opts: { order: boolean; hideOwn: boolean; joke?: boolean }): { lines: number } {
   let count = 0;
   apply('Make it talk', (d0) => {
     let d = withoutFace(d0);
@@ -133,13 +133,52 @@ export function applyTalkAnswer(a: TalkAnswer, opts: { order: boolean; hideOwn: 
       if (!id || lines[id]) continue;
       // The same words keep the voice they had.
       const keep = old[id]?.text === l.text ? old[id].audio : undefined;
-      lines[id] = { text: l.text, own: true, feel: l.feel, ...(keep ? { audio: keep } : {}) };
+      lines[id] = { text: l.text, own: true, feel: l.feel, ...(l.move ? { move: l.move } : {}), ...(keep ? { audio: keep } : {}) };
       count++;
     }
     d = withFace(d, plan);
-    return fitToAnimation(withTalk(d, { on: true, hidden }, { on: true, lines }));
+    d = withTalk(d, { on: true, hidden, joke: undefined }, { on: true, lines });
+    return fitToAnimation(opts.joke ? withJoke(d, a.joke) : d);
   });
   return { lines: count };
+}
+
+/** Adds the wrong-colour joke (nothing when the picture has only one colour). Its line keeps the voice it had. */
+function withJoke(d: ProjectDocument, want?: TalkAnswer['joke']): ProjectDocument {
+  const s = storyOf(d);
+  const j = planJoke(d, talkOf(d).steps, s.lang, want, talkOf(d).hidden);
+  if (!j) return d;
+  return withTalk(d, { joke: { id: j.id, colour: j.colour } }, { lines: { ...s.lines, [jokeKey(j.id)]: { text: j.text, own: true, feel: 'angry', move: 'surprise' } } });
+}
+
+/** The joke is there: a part gets a wrong colour and the picture says no. */
+export function jokeOn(d: ProjectDocument): boolean {
+  const j = d.story?.talk?.joke;
+  return !!j && !!d.story!.lines[jokeKey(j.id)]?.text.trim();
+}
+
+/** Turns the wrong-colour joke on (with a ready-made line) or off. False when the picture has only one colour. */
+export function setJoke(on: boolean): boolean {
+  apply('Wrong-colour joke', (d) => {
+    const lines = { ...storyOf(d).lines };
+    const old = talkOf(d).joke;
+    if (old) delete lines[jokeKey(old.id)];
+    const plain = withTalk(d, { joke: undefined }, { lines });
+    return fitToAnimation(on ? withJoke(plain) : plain);
+  });
+  return jokeOn(documentStore.getState().doc) === on;
+}
+
+/** Changes one line's move (null: the app picks). */
+export function setLineMove(id: Id, move: TalkMove | null) {
+  apply('Move', (d) => {
+    const s = storyOf(d);
+    const line = s.lines[id];
+    if (!line) return d;
+    const next: StoryLine = { ...line, ...(move ? { move } : {}) };
+    if (!move) delete next.move;
+    return { ...d, story: { ...s, lines: { ...s.lines, [id]: next } } };
+  });
 }
 
 /** Changes one line's feeling. */

@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectDocument, StoryLine } from '@/types/document';
 import { createDocument, createPathObject } from '@/services/projectService';
-import { applyTalkAnswer, prepareTalk, stopTalking, talkOf } from '@/app/talkCommands';
+import { applyTalkAnswer, jokeOn, prepareTalk, setJoke, stopTalking, talkOf } from '@/app/talkCommands';
 import { documentStore } from '@/stores/documentStore';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, drawSchedule, FACE_POP } from '../animation/drawAnim';
 import { stickersEnd } from '../theme/stickers';
 import { documentToSvg } from '../rendering/paint';
-import { DEFAULT_STORY, storySteps } from './story';
+import { DEFAULT_STORY, jokeKey, storySteps } from './story';
 import { faceAt, talkCues, talkFace, talkMove } from './talk';
 import { talkPictureSvg } from './talkPicture';
-import { readTalkAnswer, talkPrompt, talkSteps } from './talkPrompt';
+import { planJoke, readTalkAnswer, TALK_MOVES, talkPrompt, talkSteps } from './talkPrompt';
 
 const style = (color: string) => ({ fill: { kind: 'solid' as const, color }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } });
 
@@ -61,7 +61,7 @@ describe('talking picture: time', () => {
     const [a] = storySteps(plain).map((s) => s.id);
     const env = Array.from({ length: 60 }, (_, i) => (i < 20 ? 0 : 1));
     const text = 'Hello there my friends';
-    const d = talking(plain, { [a]: { text, feel: 'scared', audio: { src: 'data:x', length: 3, from: 'mic', env } } });
+    const d = talking(plain, { [a]: { text, feel: 'scared', move: 'shiver', audio: { src: 'data:x', length: 3, from: 'mic', env } } });
     const { start, end } = talkCues(d)[0];
     expect(end - start).toBeCloseTo(3, 5);
     expect(talkMove(d, start - 0.1)).toBeNull();
@@ -72,6 +72,78 @@ describe('talking picture: time', () => {
     expect(talkFace(d, start + 0.4).mouth).toBe(0);
     expect(talkFace(d, start + 2).mouth).toBeGreaterThan(0.5);
     expect(talkFace(d, end + 0.05).feel).toBeNull();
+  });
+});
+
+describe('talking picture: moves and the wrong-colour joke', () => {
+  it('every move starts and ends at rest and keeps the picture on the page', () => {
+    const plain = doc();
+    const [a] = storySteps(plain).map((s) => s.id);
+    for (const { value: move } of TALK_MOVES) {
+      const d = talking(plain, { [a]: { text: 'Hello there my dear little friends', feel: 'happy', move } });
+      const { start, end } = talkCues(d)[0];
+      expect(talkMove(d, start)).toBeNull();
+      expect(talkMove(d, end)).toBeNull();
+      const near = talkMove(d, end - 0.01)!.matrix;
+      expect(Math.abs(near[0] - 1) + Math.abs(near[1]) + Math.abs(near[2]) + Math.abs(near[3] - 1), move).toBeLessThan(0.03);
+      for (let t = start + 0.02; t < end; t += 0.05) {
+        const m = talkMove(d, t)!.matrix;
+        // The big square: 700 wide around (960, 540).
+        for (const [x, y] of [[610, 190], [1310, 190], [610, 890], [1310, 890]]) {
+          const q = { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
+          expect(q.x > 0 && q.x < d.canvas.width && q.y > 0 && q.y < d.canvas.height, `${move} at ${(t - start).toFixed(2)}: ${q.x.toFixed()},${q.y.toFixed()}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('with no move chosen, lines with the same feeling move in different ways', () => {
+    const plain = doc();
+    const lines = Object.fromEntries(storySteps(plain).map((s) => [s.id, { text: 'Hello there', feel: 'happy' as const }]));
+    expect(new Set(talkCues(talking(plain, lines)).map((c) => c.move)).size).toBe(3);
+  });
+
+  it('a part gets a wrong colour, the picture says no, then the right colour comes', () => {
+    const plain = doc(2, true);
+    const [a, b] = storySteps(plain).map((s) => s.id);
+    const base = talking(plain, { [a]: { text: 'Hello', feel: 'happy' } });
+    const joke = { [jokeKey(b)]: { text: 'No! Not red!', feel: 'angry' as const } };
+    const on = (id: string, lines: Record<string, StoryLine>): ProjectDocument => ({ ...base, story: { ...base.story!, lines: { ...base.story!.lines, ...lines }, talk: { ...base.story!.talk!, joke: { id, colour: '#e53935' } } } });
+    const d = on(b, joke);
+    const it2 = drawSchedule(d, layerOf(d)).items.find((i) => i.objectId === b)!;
+    const without = drawSchedule(base, layerOf(base)).items.find((i) => i.objectId === b)!;
+    expect(it2.jokeSay!.start).toBeGreaterThan(it2.pickStart);
+    expect(it2.fillStart).toBeGreaterThan(it2.jokeSay!.end);
+    expect(it2.fillStart - it2.pickStart).toBeCloseTo(without.fillStart - without.pickStart + it2.silly!, 5);
+    const cue = talkCues(d).find((c) => c.id === jokeKey(b))!;
+    expect(cue.painting).toBe(false);
+    expect(documentToSvg(d, { time: it2.jokeSay!.start })).toContain(`silly-${b}`);
+    expect(documentToSvg(d, { time: it2.fillStart })).not.toContain(`silly-${b}`);
+    // The joke is no step of the picture; without its line, or before the face is there, there is no joke.
+    expect(talkSteps(d).flatMap((s) => s.ids)).toEqual(storySteps(plain).map((s) => s.id));
+    expect(drawSchedule(on(b, {}), layerOf(d)).items.some((i) => i.silly)).toBe(false);
+    expect(drawSchedule(on(a, { [jokeKey(a)]: { text: 'No!' } }), layerOf(d)).items.some((i) => i.silly)).toBe(false);
+  });
+
+  it("takes the AI's joke when its colour is in the box, else a ready-made one", () => {
+    const d = doc(2, true);
+    const steps = talkSteps(d);
+    const last = steps.length;
+    const id = steps[last - 1].ids[0];
+    expect(planJoke(d, steps, 'en', { step: last, colour: 'Red', text: 'I am not red!' })).toEqual({ id, colour: '#e53935', text: 'I am not red!' });
+    const own = planJoke(d, steps, 'hi', { step: last, colour: 'pink', text: 'I am not pink!' })!;
+    expect(own.id).toBe(id);
+    expect(own.text).toMatch(/रंग नहीं चाहिए/);
+    expect(planJoke(doc(0), talkSteps(doc(0)), 'en')).toBeNull();
+  });
+
+  it('turns the joke on and off', () => {
+    const plain = doc();
+    documentStore.setState({ doc: talking(plain, { [storySteps(plain)[0].id]: { text: 'Hi', feel: 'happy' } }), past: [], future: [] });
+    expect(setJoke(true)).toBe(true);
+    expect(jokeOn(documentStore.getState().doc)).toBe(true);
+    expect(setJoke(false)).toBe(true);
+    expect(Object.keys(documentStore.getState().doc.story!.lines)).toHaveLength(1);
   });
 });
 
@@ -110,6 +182,12 @@ describe('talking picture: the AI story', () => {
       [2, 'ticklish', 'ही ही!'],
       [3, 'angry', 'No!'],
     ]);
+    const c = readTalkAnswer('1 | body | scared | Surprise | Where am I?\n2 | wheel | happy | big wheels | wow\nWRONG COLOUR: 3 | green | "I am not green!"', 3);
+    expect(c.lines).toEqual([
+      { step: 1, name: 'body', feel: 'scared', move: 'surprise', text: 'Where am I?' },
+      { step: 2, name: 'wheel', feel: 'happy', text: 'big wheels wow' },
+    ]);
+    expect(c.joke).toEqual({ step: 3, colour: 'green', text: 'I am not green!' });
     expect(() => readTalkAnswer('Sorry, I cannot see the picture.', 3)).toThrow(/No talking lines/);
   });
 

@@ -181,6 +181,7 @@ function talkEye(side: number, f: Face): string {
   const brow = (inner: number, outer: number) => `<path d="M${-side * 24} ${n2(-46 + inner)} Q${side * 2} ${n2(-54 + (inner + outer) / 2)} ${side * 26} ${n2(-46 + outer)}" fill="none" stroke="${INK}" stroke-width="7" stroke-linecap="round"/>`;
   // Laughing eyes: shut tight and round ("^").
   if (f.arc) return `<path d="M-24 10 Q0 ${n2(-34 + f.arc * 4)} 24 10" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>`;
+  if (f.out) return `<path d="M-20 -20 L20 20 M20 -20 L-20 20" fill="none" stroke="${INK}" stroke-width="9" stroke-linecap="round"/>`;
   const rx = 30 * f.wide;
   const ry = Math.max(3, 35 * f.wide * f.open);
   const pr = 17 * f.pupil;
@@ -201,6 +202,7 @@ function talkMouth(f: Face, t: number): string {
   // How much it smiles (minus: the corners hang down).
   const c = angry ? -11 : scared ? -4 : 13;
   const o = f.mouth;
+  if (f.round) return `<ellipse cy="14" rx="${n2(12 + o * 5)}" ry="${n2(12 + o * 12)}" fill="#7a1f2b" stroke="${INK}" stroke-width="6"/>`;
   if (o < 0.08) {
     if (scared) {
       const y = (i: number) => n2(Math.sin(t * 22 + i * 2) * 1.5 + (i % 2 ? 6 : -6));

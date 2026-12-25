@@ -490,12 +490,17 @@ export interface StoryLine {
   };
   /** Talking picture: how it feels when it says this line. */
   feel?: Feeling;
+  /** Talking picture: the move it makes (none: the app picks one that fits the feeling). */
+  move?: TalkMove;
   /** Written or changed by the person (ready-made lines never replace it). */
   own?: boolean;
 }
 
 /** How a talking picture feels: each has its own face and its own way to move. */
 export type Feeling = 'happy' | 'scared' | 'angry' | 'ticklish';
+
+/** Moves of the whole picture while it says a line. */
+export type TalkMove = 'hop' | 'jump' | 'dance' | 'spin' | 'surprise' | 'shiver' | 'faint' | 'stamp' | 'no' | 'giggle';
 
 /** Talking picture: the picture gets a face, and says the story lines itself. */
 export interface TalkSettings {
@@ -510,6 +515,8 @@ export interface TalkSettings {
   cute?: boolean;
   /** The picture's own eyes and mouth, hidden because moving ones took their place. */
   hidden?: Id[];
+  /** Wrong-colour joke: this shape gets this colour (#rrggbb) first. Its line is in `lines` under jokeKey(id); no line, no joke. */
+  joke?: { id: Id; colour: string };
 }
 
 /** Story voice-over: one line per step, said while that step is drawn or coloured. */
