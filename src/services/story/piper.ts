@@ -71,9 +71,9 @@ export const VOICES: VoiceInfo[] = [
   v('en_US-lessac-medium', 'Lessac (woman, US)'),
   v('en_US-ryan-medium', 'Ryan (man, US)'),
   v('en_GB-alba-medium', 'Alba (woman, UK)'),
-  k('hf_alpha', 'Alpha (woman) · natural'),
+  st('hi', 'F4'),
   pc('hi'),
-  ...stAll('hi'),
+  ...stAll('hi').filter((x) => x.path !== 'F4'),
   k('hf_beta', 'Beta (woman) · natural'),
   k('hm_omega', 'Omega (man) · natural'),
   v('hi_IN-priyamvada-medium', 'Priyamvada (woman)'),
@@ -81,8 +81,13 @@ export const VOICES: VoiceInfo[] = [
   v('hi_IN-rohan-medium', 'Rohan (man)'),
 ];
 
-export const voiceInfo = (id: string) => VOICES.find((x) => x.id === id);
+/** Not offered any more. Projects made with them still open, and their voices still play. */
+const OLD_VOICES: VoiceInfo[] = [k('hf_alpha', 'Alpha (removed): pick a new voice')];
+
+export const voiceInfo = (id: string) => [...VOICES, ...OLD_VOICES].find((x) => x.id === id);
 export const voicesFor = (lang: 'en' | 'hi') => VOICES.filter((x) => x.lang === lang);
+/** What the voice box offers: the voices of the language, and the removed one a project still uses. */
+export const voiceChoices = (lang: 'en' | 'hi', now: string) => [...OLD_VOICES.filter((x) => x.id === now), ...voicesFor(lang)].map((x) => ({ value: x.id, label: x.name }));
 export const defaultVoice = (lang: 'en' | 'hi') => voicesFor(lang)[0].id;
 
 /** Called while files download: bytes so far and total (total 0 when not known). */

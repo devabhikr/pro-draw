@@ -212,10 +212,12 @@ async function keep(page, tag) {
   const hiText = await page.$$eval('[data-testid=story-text]', (t) => t.map((x) => x.value).filter(Boolean));
   console.log('hindi', hiText.slice(0, 3));
   assert.ok(hiText.some((t) => /[ऀ-ॿ]/.test(t)), 'Hindi lines');
+  const hiVoices = page.locator('label:has-text("Voice") select');
+  assert.equal(await hiVoices.inputValue(), 'st-hi-F4', 'the lively Hindi voice is the first one');
+  assert.ok(!(await hiVoices.textContent()).includes('Alpha'), 'Alpha is gone');
+  await hiVoices.selectOption('kokoro-hf_beta');
   await page.click('[data-testid=story-make]');
   await page.waitForSelector('[data-testid=story-make]:has-text("All voices made")', { timeout: 400000 });
-  const voice = await page.evaluate(() => window.prodraw.documentStore.getState().doc.story.voice);
-  assert.equal(voice, 'kokoro-hf_alpha', 'natural Hindi voice by default');
   await keep(page, 'hindi');
   // An older, smaller Piper voice still works.
   await page.selectOption('label:has-text("Voice") select', 'hi_IN-priyamvada-medium');
