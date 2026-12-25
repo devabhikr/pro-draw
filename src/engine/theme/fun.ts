@@ -8,6 +8,7 @@
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, picturePause, sameColour, type DrawItem } from '../animation/drawAnim';
 import { pictureGameMarkup, pictureWait } from './picture';
+import { talkSounds } from '../story/talk';
 import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
 import { SHAPE_RECAP_PER, shapeRecapLen, shapeRecapMarkup, shapesOn, type ShapeKind } from './shapes';
 import { guessClips, guessVoiceOn, guessWait, WRONG_DIP, WRONG_LEN } from './guess';
@@ -61,7 +62,7 @@ function cardsLen(doc: ProjectDocument): number {
 
 /** Wrong-colour fun: when each "Oops!" and wipe happens. */
 export function sillyTimes(doc: ProjectDocument): { oops: number; wipe: number }[] {
-  if (!sillyOn(doc)) return [];
+  if (!sillyOn(doc) && !doc.story?.talk?.joke) return [];
   const out: { oops: number; wipe: number }[] = [];
   for (const id of doc.layerOrder) {
     const l = doc.layers[id];
@@ -69,7 +70,7 @@ export function sillyTimes(doc: ProjectDocument): { oops: number; wipe: number }
     for (const it of drawSchedule(doc, l).items) {
       if (!it.silly) continue;
       const end = it.pickStart + (it.guess ?? 0) + it.silly;
-      out.push({ oops: end - SILLY_OOPS - SILLY_WIPE, wipe: end - SILLY_WIPE });
+      out.push({ oops: end - (it.sillyOops ?? SILLY_OOPS) - SILLY_WIPE, wipe: end - SILLY_WIPE });
     }
   }
   return out.sort((a, b) => a.oops - b.oops);
@@ -543,6 +544,7 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
     out.push(clip('picture-tada', 'sfx:tada', gp.at + pictureWait(doc), 1.8, 0.6));
   }
   sillyTimes(doc).forEach((x, i) => out.push(clip(`silly-oops-${i}`, 'sfx:wrong', x.oops, 0.7, 0.55), clip(`silly-wipe-${i}`, 'sfx:whoosh', x.wipe, 0.8, 0.45)));
+  talkSounds(doc).forEach((x, i) => out.push(clip(`talk-move-${i}`, x.sound, x.at, x.length, 0.35)));
   namedShapes(doc).forEach((n, i) => out.push(clip(`shape-ding-${i}`, 'sfx:ding', n.at, 1.5, 0.45)));
   const sr = shapeRecapOf(doc);
   sr?.kinds.forEach((_, i) => out.push(clip(`shape-card-${i}`, 'sfx:pop', sr.start + 0.4 + i * SHAPE_RECAP_PER, 0.25, 0.6)));

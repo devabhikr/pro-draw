@@ -17,11 +17,11 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
-import { sayLength, talkOn, voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
+import { jokeKey, sayLength, talkOn, voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
 import { bounceScale, dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { magicPickMarkup, magicPickOn } from '../theme/magic';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
-import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPhase } from '../theme/silly';
+import { SILLY_GO, SILLY_MAX, SILLY_OOPS, SILLY_WIPE, sillyLen, sillyOn, sillyPaint, sillyPhase } from '../theme/silly';
 import { SHAPE_HOLD, shapeKind, shapeLabelMarkup, shapesOn, type ShapeKind } from '../theme/shapes';
 import { guessPictureOn, PAUSE_AT, picturePauseLen } from '../theme/picture';
 import { LEARN_HOLD, learnLang, learnOn, nameMarkup } from '../theme/learn';
@@ -229,6 +229,11 @@ export interface DrawItem {
   /** Wrong-colour fun: seconds of silly colouring before the real pick, and the silly colour. */
   silly?: number;
   sillyColour?: string;
+  /** Seconds the silly paint takes to go on, and seconds it stays before it is wiped. */
+  sillyPaint?: number;
+  sillyOops?: number;
+  /** Talking picture: when it says no to the wrong colour. */
+  jokeSay?: { start: number; end: number };
   /** A small black part filled in with the pen during the line step (no palette, no brush). */
   ink?: boolean;
   /** Lines layer: black parts are filled in right after this line, until `end`; `id` is the last one of `ids`. */
@@ -244,6 +249,10 @@ export interface DrawItem {
 /** Talking picture: short pause between a step and its line, and the time the face takes to pop up. */
 const SAY_GAP = 0.2;
 export const FACE_POP = 1.2;
+/** A short line still gets this long, so its move can be seen to the end. */
+const MIN_ACT = 2;
+/** Wrong-colour joke: it looks at the wrong colour this long before it says no. */
+const JOKE_BEAT = 0.45;
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
   if (a.colourOnly) return 0;
@@ -421,8 +430,9 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const tickled = (id: Id, drawn: boolean) => talking && talked && !drawn && doc.story!.lines[id]?.feel === 'ticklish' && sayLength(doc, id) > 0;
   /** Talking picture: it says the line of this shape now (call when the shape's step is done, at time t). */
   const sayAfter = (it: DrawItem) => {
-    const n = talking && !it.say ? sayLength(doc, it.objectId) : 0;
-    if (!n) return;
+    const said = talking && !it.say ? sayLength(doc, it.objectId) : 0;
+    if (!said) return;
+    const n = Math.max(MIN_ACT, said);
     let at = t + SAY_GAP;
     if (!talked) {
       it.faceAt = at;
@@ -468,7 +478,13 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   }
   const gl = guessed.size ? guessLen(doc) : 0;
   // Wrong-colour fun: the biggest few parts (not asked about) get a silly colour first.
-  const silly = new Map<Id, { len: number; colour: string }>();
+  type Silly = { len: number; colour: string; paint: number; oops: number; say: number };
+  const silly = new Map<Id, Silly>();
+  const sillyTime = (id: Id, colour: string, say = 0): Silly => {
+    const fill = fillDuration(doc.objects[id], a, bg, doc);
+    const oops = say ? JOKE_BEAT + say + 0.15 : SILLY_OOPS;
+    return { len: sillyLen(fill, oops), colour, paint: sillyPaint(fill), oops, say };
+  };
   if (a.palette && pick > 0 && sillyOn(doc)) {
     const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg, doc) > 0);
     const colours: string[] = [];
@@ -486,10 +502,23 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
         const right = fillColor(doc.objects[id]).toLowerCase();
         const others = colours.filter((c) => !sameColour(c, right, 60));
         if (!others.length) return;
-        silly.set(id, { len: sillyLen(fillDuration(doc.objects[id], a, bg, doc)), colour: others[(n * 3 + 1) % others.length] });
+        silly.set(id, sillyTime(id, others[(n * 3 + 1) % others.length]));
       });
     }
   }
+  // Talking picture: one part gets a wrong colour, and the picture says no.
+  const joke = talking ? doc.story!.talk!.joke : undefined;
+  if (joke && a.palette && pick > 0 && ids.includes(joke.id) && fillDuration(doc.objects[joke.id], a, bg, doc) > 0) {
+    const said = sayLength(doc, jokeKey(joke.id));
+    const say = said && Math.max(MIN_ACT, said);
+    const inBox = ids.some((id) => fillDuration(doc.objects[id], a, bg, doc) > 0 && fillColor(doc.objects[id]).toLowerCase() === joke.colour);
+    if (say > 0 && inBox) silly.set(joke.id, sillyTime(joke.id, joke.colour, say));
+  }
+  /** It can only say no once its face is there. */
+  const sillyOf = (id: Id) => {
+    const s = silly.get(id);
+    return s?.say && !talked ? undefined : s;
+  };
   // Learn colours: the first time each colour is picked, the tool holds it up while its name shows.
   const learned = new Set<Id>();
   if (a.palette && pick > 0 && learnOn(doc)) {
@@ -552,12 +581,19 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   const shapeIds = shapesOn(doc) ? shapePlan(doc) : null;
   const named = (id: Id) => shapeIds?.get(id);
   const countPause = (id: Id) => (counts.has(id) ? COUNT_PAUSE : 0);
-  const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0) + (silly.get(id)?.len ?? 0);
+  const pickOf = (id: Id) => pick + (guessed.has(id) ? gl : 0) + (learned.has(id) ? LEARN_HOLD : 0) + (sillyOf(id)?.len ?? 0);
   /** The colour trip, or none for a twin coloured straight after its pair (the brush already has the colour). */
   const pickAfter = (prev: Id | undefined, id: Id) => (isTwin(prev, id) && pickOf(id) === pick ? 0 : pickOf(id));
   const guessOf = (id: Id) => {
-    const sl = silly.get(id);
-    return { ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}), ...(sl ? { silly: sl.len, sillyColour: sl.colour } : {}) };
+    const sl = sillyOf(id);
+    return { ...(guessed.has(id) ? { guess: gl } : {}), ...(learned.has(id) ? { hold: LEARN_HOLD } : {}), ...(sl ? { silly: sl.len, sillyColour: sl.colour, sillyPaint: sl.paint, sillyOops: sl.oops } : {}) };
+  };
+  /** Talking picture: when it says no to the wrong colour (call when the pick time is known, before the part's own line). */
+  const sayNo = (it: DrawItem) => {
+    const sl = it.silly ? silly.get(it.objectId) : undefined;
+    if (!sl?.say) return;
+    const start = it.pickStart + (it.guess ?? 0) + SILLY_GO + sl.paint + JOKE_BEAT;
+    it.jokeSay = { start, end: start + sl.say };
   };
   // Shape moves: the next part is not worked on before the last one has settled (the trip to the colours may overlap).
   let settled = 0;
@@ -583,6 +619,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const ds = linesShown ? 0 : t;
       talk(id, dd > 0 ? t : d0);
       items.push({ objectId: id, drawStart: ds, drawEnd: linesShown ? 0 : t + dd, pickStart: d0, fillStart: d0 + pk, fillEnd: d0 + pk + fd, ...(pk > 0 ? guessOf(id) : {}), ...(fd > 0 ? countOf(id) : {}), ...(sh ? { shape: kind, shapeAt: shapeAfterDraw ? t + dd : d0 + pk + fd } : {}), ...moveFor(id, fd, d0 + pk + fd) });
+      sayNo(items[items.length - 1]);
       t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
       addInk(id, items[items.length - 1]);
       maybePause(dd);
@@ -630,6 +667,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
         t = Math.max(t, settled - pk);
       }
       it.pickStart = t;
+      sayNo(it);
       it.fillStart = t + pk;
       it.fillEnd = t + pk + fd;
       Object.assign(it, moveFor(it.objectId, fd, it.fillEnd));
@@ -1404,7 +1442,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
     if (item.silly && item.sillyColour && fill <= 0) {
       const from = item.pickStart + (item.guess ?? 0);
       if (t >= from && t < from + item.silly) {
-        const ph = sillyPhase(t - from, item.fillEnd - item.fillStart);
+        const ph = sillyPhase(t - from, item.sillyPaint!, item.sillyOops);
         const fillOnly: PathObject = { ...o, fill: { kind: 'solid', color: item.sillyColour }, stroke: { ...o.stroke, paint: { kind: 'none' } } };
         // Parts above it that are not coloured yet are cut out, like the real colour.
         const cut = occludersOf(o, t)
@@ -1671,8 +1709,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           if (wrong) game += wrongMarkup(wrong, u, k - wait - WRONG_LEN * WRONG_DIP, WRONG_LEN * (1 - WRONG_DIP) + 0.15, words.wrong);
           game += rightMarkup(pal.pos.get(curColor)!, u, t - rightDip, cur.fillStart - rightDip + 0.5, words.right);
         }
-        if (cur && sl) {
-          const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
+        // A talking picture says no itself (and the cross would hide its face).
+        if (cur && sl && !cur.jokeSay) {
+          const ph = sillyPhase(t - sillyFrom, cur.sillyPaint!, cur.sillyOops);
           if (t >= sillyFrom && (ph.phase === 'oops' || ph.phase === 'wipe') && t < pickFrom + 0.2) {
             const k = t - sillyFrom - (sl - SILLY_OOPS - SILLY_WIPE);
             game += wrongMarkup(centerOf(doc.objects[cur.objectId]), toolSize, k, SILLY_OOPS + SILLY_WIPE, guessWords(learnLang(doc)).wrong);
@@ -1703,7 +1742,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
           const curEnd = a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, doc.objects[cur.objectId]), 1) : centerOf(doc.objects[cur.objectId]);
           if (sl && t >= sillyFrom && t < pickFrom && sillyWell) {
             // Wrong-colour fun: dip into a silly colour, paint the part with it, "Oops!", wipe it away.
-            const ph = sillyPhase(t - sillyFrom, cur.fillEnd - cur.fillStart);
+            const ph = sillyPhase(t - sillyFrom, cur.sillyPaint!, cur.sillyOops);
             const sDip = { x: sillyWell.x, y: sillyWell.y - pal.r * 0.2 };
             const start = g ? { x: (wrong ?? hoverPoint(doc, pal.pos, pal.r)).x, y: (wrong ?? hoverPoint(doc, pal.pos, pal.r)).y - pal.r * 1.4 } : prevEnd;
             if (ph.phase === 'go') {
@@ -1720,8 +1759,8 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               p = a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, doc.objects[cur.objectId]), ph.f) : centerOf(doc.objects[cur.objectId]);
               paint = cur.sillyColour!;
             } else {
-              // Shake "no, no!" above the part.
-              const shake = ph.phase === 'oops' ? Math.sin(ph.f * Math.PI * 6) * pal.r * 0.8 : 0;
+              // Shake "no, no!" above the part (about twice a second, however long the picture talks).
+              const shake = ph.phase === 'oops' ? Math.sin(ph.f * Math.PI * 2 * Math.round((cur.sillyOops ?? SILLY_OOPS) * 2.3)) * pal.r * 0.8 : 0;
               p = { x: curEnd.x + shake, y: curEnd.y - pal.r * 1.2 };
               paint = cur.sillyColour!;
             }

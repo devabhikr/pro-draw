@@ -4,11 +4,11 @@
  * 2. Paste the AI's answer. 3. Change lines and feelings, make the voices, play.
  */
 import { useEffect, useMemo, useState } from 'react';
-import type { Feeling, Id, StorySettings } from '@/types/document';
+import type { Feeling, Id, StorySettings, TalkMove } from '@/types/document';
 import { useDocument } from '@/stores/hooks';
 import { toast } from '@/stores/uiStore';
 import { storyOf, storySteps } from '@/engine/story/story';
-import { FEELINGS, NATURES, readTalkAnswer, talkPrompt } from '@/engine/story/talkPrompt';
+import { FEELINGS, NATURES, TALK_MOVES, readTalkAnswer, talkPrompt } from '@/engine/story/talkPrompt';
 import { downloadBlob, safeFileName } from '@/services/exportService';
 import type { VoiceRecorder } from '@/services/audio/audioSources';
 import { voiceInfo, voiceChoices } from '@/services/story/piper';
@@ -17,7 +17,7 @@ import * as story from '@/app/storyCommands';
 import * as talk from '@/app/talkCommands';
 import { Select } from '../common/Fields';
 import { closeDialog, Dialog } from './Dialogs';
-import { MakeVoices, StepRow, useListen } from './StoryDialog';
+import { MakeVoices, numbered, StepRow, useListen } from './StoryDialog';
 
 /** What you typed stays while the app is open (you go to the AI chat and come back). */
 const kept = { answer: '' };
@@ -36,6 +36,7 @@ export function TalkDialog() {
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState(true);
   const [hideOwn, setHideOwn] = useState(true);
+  const [joke, setJoke] = useState(true);
   const [rec, setRec] = useState<{ id: Id; r: VoiceRecorder } | null>(null);
   const listen = useListen();
   useEffect(() => () => rec?.r.cancel(), [rec]);
@@ -88,7 +89,7 @@ export function TalkDialog() {
     try {
       const settings = t.steps.length ? t : talk.prepareTalk({ what, nature }, lang);
       const a = readTalkAnswer(answer, settings.steps.length);
-      const { lines } = talk.applyTalkAnswer(a, { order, hideOwn });
+      const { lines } = talk.applyTalkAnswer(a, { order, hideOwn, joke });
       const missing = [!a.eyes && 'eyes', !a.mouth && 'mouth'].filter(Boolean).join(' and ');
       toast(`Your picture has ${lines} talking lines now.${missing ? ` The AI gave no place for the ${missing}, so the app chose one.` : ''}`, 'success');
       setAnswer('');
@@ -99,7 +100,7 @@ export function TalkDialog() {
     }
   };
   const need = story.linesNeedingVoice(doc).length;
-  const said = steps.map((st, i) => ({ st, n: i + 1 })).filter(({ st }) => s.lines[st.id]);
+  const said = numbered(steps).filter(({ st }) => s.lines[st.id]);
   const info = voiceInfo(s.voice);
 
   return (
@@ -185,6 +186,9 @@ export function TalkDialog() {
               <label className="check small">
                 <input type="checkbox" checked={hideOwn} onChange={(e) => setHideOwn(e.target.checked)} /> Hide the picture&apos;s own eyes and mouth
               </label>
+              <label className="check small">
+                <input type="checkbox" checked={joke} onChange={(e) => setJoke(e.target.checked)} /> Wrong-colour joke
+              </label>
             </div>
             {error && <p className="error ai-error">{error}</p>}
             <div className="new-dialog-actions">
@@ -204,7 +208,18 @@ export function TalkDialog() {
                   </label>
                 )}
               </MakeVoices>
-              <div className="story-list">
+              <label className="check small">
+                <input
+                  type="checkbox"
+                  checked={talk.jokeOn(doc)}
+                  data-testid="talk-joke"
+                  onChange={(e) => {
+                    if (!talk.setJoke(e.target.checked)) toast('This joke needs a picture with two or more colours.', 'info');
+                  }}
+                />{' '}
+                Wrong-colour joke: the brush takes a wrong colour, the picture says no, then the right colour comes
+              </label>
+              <div className="story-list talk-lines">
                 {said.map(({ st, n }) => (
                   <StepRow
                     key={st.id}
@@ -215,7 +230,12 @@ export function TalkDialog() {
                     listen={listen}
                     rec={rec}
                     setRec={setRec}
-                    extra={<Select title="How it feels: its face and its move" value={s.lines[st.id].feel ?? 'happy'} options={FEELINGS} onChange={(v: Feeling) => talk.setLineFeel(st.id, v)} />}
+                    extra={
+                      <>
+                        <Select title="How it feels: its face" value={s.lines[st.id].feel ?? 'happy'} options={FEELINGS} onChange={(v: Feeling) => talk.setLineFeel(st.id, v)} />
+                        <Select<TalkMove | 'auto'> title="Its move while it says this" value={s.lines[st.id].move ?? 'auto'} options={[{ value: 'auto', label: 'Move: auto' }, ...TALK_MOVES.map(({ value, label }) => ({ value, label }))]} onChange={(v) => talk.setLineMove(st.id, v === 'auto' ? null : v)} />
+                      </>
+                    }
                   />
                 ))}
               </div>

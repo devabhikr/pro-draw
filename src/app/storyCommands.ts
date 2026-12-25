@@ -14,6 +14,8 @@ import type { EditedVoice, VoiceMark } from '@/engine/story/voiceEdit';
 import { fitToAnimation, growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
+/** The steps without the talking picture's wrong-colour joke. */
+const shapeSteps = (d: ProjectDocument) => storySteps(d).filter((s) => !s.joke);
 
 function setStory(label: string, fn: (s: StorySettings, d: ProjectDocument) => StorySettings, join = false) {
     documentStore.getState().apply(label, (d) => {
@@ -33,7 +35,7 @@ const withLine = (s: StorySettings, id: Id, line: StoryLine | null): StorySettin
 /** Lines from the templates for every step; lines you wrote yourself stay. */
 function filled(s: StorySettings, d: ProjectDocument): StorySettings {
   const gp = picturePause(d);
-  const made = templateLines(storySteps(d), d.name, s.lang, gp ? { pictureAt: gp.at, answer: pictureAnswer(d) } : {});
+  const made = templateLines(shapeSteps(d), d.name, s.lang, gp ? { pictureAt: gp.at, answer: pictureAnswer(d) } : {});
   const lines: Record<Id, StoryLine> = {};
   for (const [id, line] of Object.entries(s.lines)) if (line.own || line.audio?.from === 'mic' || line.audio?.from === 'file') lines[id] = line;
   for (const [id, text] of made) if (!lines[id]) lines[id] = { ...s.lines[id], text, own: false };
@@ -248,7 +250,7 @@ export function findVoiceMarks(v: EditedVoice, script: string): { marks: VoiceMa
 
 /** Which step each mark goes on (same rule as when the voice is put on the steps). -1: none. */
 export function markSteps(v: EditedVoice): number[] {
-  const steps = storySteps(doc());
+  const steps = shapeSteps(doc());
   const { pieces } = placeScript(v.marks, steps, v.pcm.length / v.rate);
   return v.marks.map((m) => pieces.find((p) => p.start === m.start && p.text === m.text)?.step ?? -1);
 }
@@ -260,7 +262,7 @@ export function markSteps(v: EditedVoice): number[] {
  */
 export async function applyEditedVoice(v: EditedVoice, missed = 0): Promise<{ placed: number; unused: number }> {
   const d = doc();
-  const steps = storySteps(d);
+  const steps = shapeSteps(d);
   if (!steps.length) throw new Error('This picture has no steps yet.');
   const { pcm, rate } = v;
   const { pieces, unused } = placeScript(v.marks, steps, pcm.length / rate);

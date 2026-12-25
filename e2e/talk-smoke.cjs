@@ -45,14 +45,15 @@ const SHOTS = process.env.SHOTS || '';
   const n = (await doc()).story.talk.steps.length;
   assert.ok(n >= 2 && n <= 12, `a few steps (${n})`);
   assert.ok(prompt.includes(`Step ${n}: `), 'prompt lists the steps');
+  assert.ok(prompt.includes('WRONG COLOUR') && prompt.includes('surprise'), 'prompt asks for moves and the joke');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-talk-story.png` });
 
   await page.getByTestId('talk-answer').fill('I cannot see it');
   await page.getByTestId('talk-use').click();
   await page.waitForSelector('text=No talking lines found');
   const feel = ['scared', 'happy', 'angry', 'ticklish'];
-  const rows = Array.from({ length: n }, (_, i) => `${i + 1} | part | ${feel[i % 4]} | Line number ${i + 1}!`);
-  await page.getByTestId('talk-answer').fill(`EYES: 42,55 and 58,55\nEYE SIZE: 9\nMOUTH: 50,68\nMOUTH SIZE: 12\n${rows.join('\n')}`);
+  const rows = Array.from({ length: n }, (_, i) => `${i + 1} | part | ${feel[i % 4]} | jump | Line number ${i + 1}!`);
+  await page.getByTestId('talk-answer').fill(`EYES: 42,55 and 58,55\nEYE SIZE: 9\nMOUTH: 50,68\nMOUTH SIZE: 12\n${rows.join('\n')}\nWRONG COLOUR: ${n} | red | I am not red!`);
   await page.getByTestId('talk-use').click();
   await page.waitForSelector('[data-testid=story-row]');
   await page.waitForTimeout(300);
@@ -65,7 +66,7 @@ const SHOTS = process.env.SHOTS || '';
   // Another feeling for the first line.
   const firstLine = await page.getByTestId('story-text').first().inputValue();
   assert.notEqual(firstLine, 'Line number 1!', 'the part with the face is drawn first, not the grass');
-  await page.getByTestId('story-row').first().locator('select').selectOption('angry');
+  await page.getByTestId('story-row').first().locator('select').first().selectOption('angry');
   d = await doc();
   assert.ok(Object.values(d.story.lines).some((l) => l.text === firstLine && l.feel === 'angry'), 'feeling changed');
 
@@ -92,8 +93,22 @@ const SHOTS = process.env.SHOTS || '';
   assert.deepEqual(await at((say.start + say.end) / 2), { moved: true, face: 3 });
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-talk-page.png` });
 
+  // The wrong-colour joke: silly paint while the picture says no.
+  const no = await page.evaluate(() => {
+    const p = window.prodraw;
+    const x = p.documentStore.getState().doc;
+    const it = Object.values(x.layers).filter((l) => l.drawAnim).flatMap((l) => p.drawAnim.drawSchedule(x, l).items).find((i) => i.jokeSay);
+    return it && { at: (it.jokeSay.start + it.jokeSay.end) / 2, id: it.objectId, line: x.story.lines[`${it.objectId}:joke`].text };
+  });
+  assert.equal(no?.line, 'I am not red!');
+  await at(no.at);
+  assert.equal(await page.locator(`[id="silly-${no.id}"]`).count(), 1, 'the wrong colour is on');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-talk-joke.png` });
   await page.evaluate(() => window.prodraw.animationStore.getState().setTime(0));
   await page.getByTestId('open-talk').click();
+  assert.ok(await page.getByTestId('talk-joke').isChecked());
+  await page.getByTestId('talk-joke').click();
+  assert.equal(await page.getByTestId('story-row').filter({ hasText: 'Wrong colour' }).count(), 0, 'joke off');
   await page.getByTestId('talk-stop').click();
   d = await doc();
   assert.equal(Object.values(d.objects).filter((o) => o.sticker).length, 0, 'face is gone');

@@ -23,6 +23,12 @@ import type { EditedVoice } from '@/engine/story/voiceEdit';
 
 const sec = (t: number) => `${t.toFixed(1)} s`;
 
+/** The steps with their numbers (the wrong-colour joke has none). */
+export function numbered(steps: StoryStep[]): { st: StoryStep; n: number }[] {
+  let n = 0;
+  return steps.map((st) => ({ st, n: st.joke ? 0 : ++n }));
+}
+
 /** Plays one line's voice; a second tap stops it. */
 export function useListen() {
   const stopRef = useRef<(() => void) | null>(null);
@@ -124,7 +130,7 @@ export function StepRow({ n, step, line, s, listen, rec, setRec, extra }: { extr
         }}
       >
         <span className="story-dot" style={{ background: step.colour ?? 'transparent' }} />
-        {n}. {step.phase === 'draw' ? 'Draw' : 'Colour'}
+        {step.joke ? 'Wrong colour' : `${n}. ${step.phase === 'draw' ? 'Draw' : 'Colour'}`}
       </button>
       {extra}
       <LineText id={step.id} value={line?.text ?? ''} lang={s.lang} />
@@ -574,11 +580,11 @@ export function StoryDialog() {
             </button>
           </MakeVoices>
           <p className="muted small">{lines} of {steps.length} steps have a line</p>
-          <VoiceFilePanel steps={steps} s={s} listen={listen} />
+          <VoiceFilePanel steps={steps.filter((st) => !st.joke)} s={s} listen={listen} />
           <VolumeSlider value={Math.round(s.volume * 100)} />
           <div className="story-list">
-            {steps.map((st, i) => (
-              <StepRow key={st.id} n={i + 1} step={st} line={s.lines[st.id]} s={s} listen={listen} rec={rec} setRec={setRec} />
+            {numbered(steps).map(({ st, n }) => (
+              <StepRow key={st.id} n={n} step={st} line={s.lines[st.id]} s={s} listen={listen} rec={rec} setRec={setRec} />
             ))}
           </div>
           <p className="muted small">Tip: you can record your own voice for any step with the mic button. It is used instead of the made voice.</p>
