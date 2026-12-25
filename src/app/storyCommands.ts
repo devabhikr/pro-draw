@@ -1,25 +1,26 @@
 /** Undoable edits to the story voice-over: lines, voices and recordings. */
 import type { Id, ProjectDocument, StoryLine, StorySettings } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
-import { toast } from '@/stores/uiStore';
+import { toast, uiStore } from '@/stores/uiStore';
 import { storyOf, storySteps, talkOn, voiceKey, voiceReady, voiceTag } from '@/engine/story/story';
 import { templateLines } from '@/engine/story/templates';
 import { picturePause } from '@/engine/animation/drawAnim';
 import { pictureAnswer } from '@/engine/theme/picture';
 import { loadSource, loudness, readAudioBlob } from '@/services/audio/audioSources';
-import { CUTE_PITCH, defaultVoice, speak, voiceInfo, wavBlob, type Progress } from '@/services/story/piper';
+import { CANNOT_SAY, CUTE_PITCH, defaultVoice, speak, voiceInfo, wavBlob } from '@/services/story/piper';
+import { sayInBackground } from '@/services/story/voiceMaker';
 import { findLineStarts, parsePlainLines, parseScript, placeScript, trimQuiet, type ScriptLine } from '@/engine/story/script';
 import type { EditedVoice, VoiceMark } from '@/engine/story/voiceEdit';
 import { fitToAnimation, growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
 
-function setStory(label: string, fn: (s: StorySettings, d: ProjectDocument) => StorySettings) {
+function setStory(label: string, fn: (s: StorySettings, d: ProjectDocument) => StorySettings, join = false) {
     documentStore.getState().apply(label, (d) => {
     const next = { ...d, story: fn(storyOf(d), d) };
     // A talking picture waits for every line, so its video gets shorter too when the real voices are shorter than guessed.
     return talkOn(next) ? fitToAnimation(next) : growTimeline(next);
-  });
+  }, join);
 }
 
 const withLine = (s: StorySettings, id: Id, line: StoryLine | null): StorySettings => {
@@ -129,47 +130,76 @@ export function linesNeedingVoice(d: ProjectDocument = doc()): Id[] {
     });
 }
 
-let busy = false;
+const MAKE = 'Make story voices';
+
+/** Waits until nothing is being dragged, so a new voice does not cut the drag in two. */
+async function whenStill() {
+  while (documentStore.getState().txBase) await new Promise((r) => setTimeout(r, 200));
+}
 
 /**
  * Makes the voice for every line that needs one, with the free voice in the
- * browser. The first time it downloads the voice. All the new voices are one undo step.
+ * browser. The first time it downloads the voice. It works in the background:
+ * the dialog can be closed, `uiStore.voices` says how far it is, and each voice
+ * is kept as soon as it is ready. All the new voices are one undo step.
  */
-export async function makeVoices(onProgress?: (msg: string, frac: number) => void): Promise<number> {
-  if (busy) return 0;
-  busy = true;
+export async function makeVoices(): Promise<void> {
+  const ui = uiStore;
+  if (ui.getState().voices) return;
+  const project = doc().id;
+  let done = 0;
+  let total = linesNeedingVoice().length;
+  if (!total) {
+    toast('Every line already has its voice.', 'info');
+    return;
+  }
+  /** Lines this voice cannot say: the other lines still get their voice. */
+  const skipped = new Map<Id, string>();
+  const show = (msg: string, frac: number) => ui.setState({ voices: { msg, frac, done, total } });
+  ui.setState({ voiceError: null });
+  show('Starting…', 0);
   try {
-    const d = doc();
-    const s = storyOf(d);
-    const ids = linesNeedingVoice(d);
-    if (!ids.length) {
-      toast('Every line already has its voice.', 'info');
-      return 0;
-    }
-    const made: Record<Id, StoryLine['audio']> = {};
-    const pc = voiceInfo(s.voice)?.engine === 'pc';
-    const tag = voiceTag(s);
-    const dl: Progress = (loaded, total) => onProgress?.(`Getting the voice (one time only): ${Math.round(loaded / 1048576)} of ${Math.round(total / 1048576)} MB`, total ? loaded / total : 0);
-    for (let i = 0; i < ids.length; i++) {
-      const text = s.lines[ids[i]].text;
-      onProgress?.(`Making voice ${i + 1} of ${ids.length}${pc ? ' on your PC (this can take a while)' : ''}…`, i / ids.length);
-      const wav = await speak(s.voice, text, i === 0 ? dl : undefined, pc ? { ref: s.pc?.ref?.src, expressive: s.pc?.expressive } : undefined, s.talk?.on && s.talk.cute ? CUTE_PITCH : 1);
+    // Asked again before each line: lines and the voice can change while it works.
+    for (;;) {
+      const d = doc();
+      const need = linesNeedingVoice(d).filter((x) => skipped.get(x) !== storyOf(d).lines[x].text);
+      if (d.id !== project || !need.length) break;
+      total = done + need.length;
+      const id = need[0];
+      const s = storyOf(d);
+      const text = s.lines[id].text;
+      const tag = voiceTag(s);
+      const pc = voiceInfo(s.voice)?.engine === 'pc';
+      const say = () => show(`Making voice ${done + 1} of ${total}${pc ? ' on your PC (this can take a while)' : ''}…`, done / total);
+      say();
+      const wav = await (pc
+        ? speak(s.voice, text, undefined, { ref: s.pc?.ref?.src, expressive: s.pc?.expressive })
+        : sayInBackground(s.voice, text, s.talk?.on && s.talk.cute ? CUTE_PITCH : 1, (loaded, all) =>
+            loaded < all ? show(`Getting the voice ready: ${Math.round(loaded / 1048576)} of ${Math.round(all / 1048576)} MB`, loaded / all) : say(),
+          )
+      ).catch((e: Error) => {
+        if (!e.message.startsWith(CANNOT_SAY)) throw e;
+        skipped.set(id, text);
+        return null;
+      });
+      if (!wav) continue;
       const { src, length } = await readAudioBlob(wav);
-      made[ids[i]] = { src, length, from: 'voice', key: voiceKey(tag, text), env: loudness(await loadSource(src)) };
+      const audio: StoryLine['audio'] = { src, length, from: 'voice', key: voiceKey(tag, text), env: loudness(await loadSource(src)) };
+      await whenStill();
+      // Only when the text and the voice did not change while it was being made.
+      const now = storyOf(doc());
+      if (doc().id !== project || !now.lines[id] || voiceKey(voiceTag(now), now.lines[id].text) !== audio.key) continue;
+      setStory(MAKE, (cur) => withLine(cur, id, { ...cur.lines[id], audio }), done > 0);
+      done++;
     }
-    onProgress?.('Done', 1);
-    setStory('Make story voices', (cur) => {
-      const lines = { ...cur.lines };
-      for (const [id, audio] of Object.entries(made)) {
-        const l = lines[id];
-        // Only when the text did not change while the voices were being made.
-        if (l && audio && audio.key === voiceKey(voiceTag(cur), l.text)) lines[id] = { ...l, audio };
-      }
-      return { ...cur, lines };
-    });
-    return ids.length;
+    if (skipped.size) throw new Error(`${CANNOT_SAY} ${[...skipped.values()].map((x) => `"${x}"`).join(', ')}. Change the words a little, or pick another voice.`);
+    if (done) toast(`Made ${done} voice ${done === 1 ? 'line' : 'lines'}. Press Play to hear the story.`, 'success');
+  } catch (e) {
+    const why = (e as Error).message;
+    ui.setState({ voiceError: done ? `${why} (${done} of ${total} voices are made and kept.)` : why });
+    toast(why, 'error');
   } finally {
-    busy = false;
+    ui.setState({ voices: null });
   }
 }
 

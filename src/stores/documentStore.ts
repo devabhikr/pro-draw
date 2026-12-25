@@ -30,7 +30,8 @@ export interface DocumentState {
   savedRevision: number;
 
   load(doc: ProjectDocument): void;
-  apply(label: string, fn: (doc: ProjectDocument) => ProjectDocument): void;
+  /** One undoable edit. `join`: it becomes part of the last undo step when that one has the same label. */
+  apply(label: string, fn: (doc: ProjectDocument) => ProjectDocument, join?: boolean): void;
   begin(): void;
   preview(fn: (doc: ProjectDocument) => ProjectDocument): void;
   commit(label: string): void;
@@ -54,18 +55,21 @@ export const documentStore = createStore<DocumentState>((set, get) => ({
     set({ doc: syncAnimated(doc, now()), past: [], future: [], txBase: null, revision: 0, savedRevision: 0 });
   },
 
-  apply(label, fn) {
+  apply(label, fn, join) {
     const s = get();
     if (s.txBase) s.commit('Edit');
     const before = get().doc;
     // Edits to animated shapes become keyframes at the playhead.
     const after = autoKey(before, fn(before), now());
     if (after === before) return;
-    const patch = diffDocuments(before, after, label);
+    const past = get().past;
+    const last = past[past.length - 1];
+    const joined = !!join && last?.label === label && !last.raster;
+    const patch = diffDocuments(joined ? applyPatch(before, last, 0) : before, after, label);
     if (!patch) return;
     set({
       doc: { ...after, updatedAt: Date.now() },
-      past: [...get().past, patch].slice(-HISTORY_LIMIT),
+      past: [...(joined ? past.slice(0, -1) : past), patch].slice(-HISTORY_LIMIT),
       future: [],
       revision: get().revision + 1,
     });

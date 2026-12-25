@@ -125,5 +125,6 @@ docs/             this file
 `story.talk` turns the story voice-over into a picture that talks while it is made.
 
 - **Time:** `drawAnim.ts` puts each line right after its step (`DrawItem.say`; a "ticklish" line while the part is coloured) and the next step waits. The first line waits for the face to pop up (`faceAt`).
+- **Voices:** `makeVoices` (`app/storyCommands.ts`) makes one line at a time in `services/story/voice.worker.ts`, so the page never freezes. It goes on while the dialog is closed (`uiStore.voices` holds how far it is) and keeps each voice as soon as it is ready. Kokoro's half-size model sometimes gives silence for a sentence; `firstSound` says it again at a slightly different speed.
 - **Look:** `engine/story/talk.ts` works out the face (eyes follow the pen, the mouth opens with the voice's loudness `audio.env`) and one matrix for the whole picture (lean, stretch, squash around its foot) from the time alone. The matrix goes through the shape-moves code, so preview and export match.
 - **Story:** `talkPrompt.ts` joins shapes into at most 12 numbered steps, writes the prompt and reads the pasted answer; `talkPicture.ts` draws the numbered picture. The app calls no AI. The steps are saved in the project, so an answer still fits after a reload.

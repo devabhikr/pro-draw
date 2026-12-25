@@ -14,6 +14,9 @@ export interface UiState {
   toasts: Toast[];
   contextMenu: { screen: Vec2; objectId: string | null } | null;
   busy: string | null;
+  /** Story voices being made in the background (null: not now), and why the last try stopped. */
+  voices: { msg: string; frac: number; done: number; total: number } | null;
+  voiceError: string | null;
   /** Where the Text tool was clicked (document coordinates). */
   textAt: Vec2 | null;
   /** "Click shapes in order" mode: each click on a shape of this layer gives it the next number. */
@@ -40,6 +43,8 @@ export const uiStore = createStore<UiState>((set, get) => ({
   toasts: [],
   contextMenu: null,
   busy: null,
+  voices: null,
+  voiceError: null,
   textAt: null,
   orderPick: null,
   showOrderNumbers: true,

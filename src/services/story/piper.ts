@@ -401,6 +401,20 @@ export const CUTE_PITCH = 1.22;
 /** The cute voice also talks a little slower, so small kids can follow. */
 const CUTE_SPEED = 0.86;
 
+export const CANNOT_SAY = 'The voice could not say';
+
+/**
+ * The small Kokoro model sometimes gives no sound at all for a sentence (its half-size numbers
+ * run over). A tiny change of speed gives a good one, so it is tried again. Null: never a sound.
+ */
+export async function firstSound(say: (speed: number) => Promise<Float32Array>): Promise<Float32Array | null> {
+  for (const k of [1, 1.06, 0.95, 1.12, 0.9]) {
+    const pcm = await say(k);
+    if (pcm.length) return pcm;
+  }
+  return null;
+}
+
 /**
  * Says the text with the voice, one sentence at a time with pauses. Gives a WAV sound.
  * `pitch` over 1: it speaks much slower and is then played faster, so it gets higher but not quicker.
@@ -416,8 +430,9 @@ export async function speak(id: string, text: string, onProgress?: Progress, pcO
   const parts: { pcm: Float32Array; gap: number }[] = [];
   const said = info.engine === 'supertonic' ? supertonicText(text) : dropTags(text);
   for (const s of sentences(said)) {
-    const pcm = await sayOne(rt, voice, info, s.text, pitch > 1 ? CUTE_SPEED / pitch : 1);
-    if (pcm.length) parts.push({ pcm, gap: s.gap });
+    const pcm = await firstSound((k) => sayOne(rt, voice, info, s.text, (pitch > 1 ? CUTE_SPEED / pitch : 1) * k));
+    if (!pcm) throw new Error(`${CANNOT_SAY} "${s.text}".`);
+    parts.push({ pcm, gap: s.gap });
   }
   return wavBlob(joinSentences(parts, rate), Math.round(rate * pitch));
 }

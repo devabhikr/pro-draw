@@ -318,6 +318,7 @@ export function Timeline() {
   const mobile = useIsMobile();
   const style = useDocument((s) => styleOf(s.doc));
   const storyOn = useDocument((s) => !!s.doc.story?.on);
+  const voices = useUi((u) => (u.voices ? `${u.voices.done}/${u.voices.total}` : ''));
   const talking = useDocument((s) => talkOn(s.doc));
   const template = useDocument((s) => templateOf(s.doc));
   const info = templateInfo(template) ?? styleInfo(style);
@@ -348,7 +349,7 @@ export function Timeline() {
             <Icon name="theme" size={13} /> Theme
           </button>
           <button type="button" className={`btn small sound-btn ${storyOn ? 'active' : ''}`} onClick={() => cmd.openDialog('story')} title="Story voice: a line for each step, said by a free voice or your own" data-testid="open-story">
-            <Icon name="mic" size={13} /> Story
+            <Icon name="mic" size={13} /> {voices ? `Voices ${voices}` : 'Story'}
           </button>
           <button type="button" className={`btn small sound-btn ${talking ? 'active' : ''}`} onClick={() => cmd.openDialog('talk')} title="Talking picture: it gets eyes and a mouth, and talks while it is being drawn" data-testid="open-talk">
             <span aria-hidden>💬</span> Talking

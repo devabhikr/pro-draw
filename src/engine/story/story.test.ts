@@ -7,7 +7,7 @@ import { DEFAULT_DRAW_ANIM, drawSchedule } from '../animation/drawAnim';
 import { audibleClips } from '../audio/audioMix';
 import { DEFAULT_STORY, storyClips, storySteps, VOICE_FAST, VOICE_PAD, VOICE_SLOW, voiceKey } from './story';
 import { colourName, templateLines } from './templates';
-import { wavBlob } from '@/services/story/piper';
+import { firstSound, trimQuiet, wavBlob } from '@/services/story/piper';
 
 const style = (color: string) => ({ fill: { kind: 'solid' as const, color }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } });
 
@@ -103,5 +103,17 @@ describe('story voice', () => {
     const v = new DataView(await b.arrayBuffer());
     expect(v.getUint32(24, true)).toBe(22050);
     expect(v.getInt16(46, true)).toBe(Math.trunc(0.5 * 0x7fff));
+  });
+});
+
+describe('voices', () => {
+  it('says a sentence again a little faster when the voice gave no sound', async () => {
+    const speeds: number[] = [];
+    const broken = trimQuiet(new Float32Array([NaN, NaN, 0]), 24000);
+    const pcm = await firstSound(async (k) => (speeds.push(k), speeds.length < 3 ? broken : new Float32Array([0.5])));
+    expect(speeds.length).toBe(3);
+    expect(Math.max(...speeds)).toBeLessThan(1.15);
+    expect(pcm).toHaveLength(1);
+    expect(await firstSound(async () => broken)).toBeNull();
   });
 });
