@@ -5,12 +5,12 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Id, StoryLine, StorySettings } from '@/types/document';
-import { useDocument } from '@/stores/hooks';
+import { useDocument, useUi } from '@/stores/hooks';
 import { toast } from '@/stores/uiStore';
 import { storyOf, storySteps, voiceReady, type StoryStep } from '@/engine/story/story';
 import { AUDIO_ACCEPT, loadSource, VoiceRecorder } from '@/services/audio/audioSources';
 import { previewSound } from '@/services/audio/audioPlayer';
-import { voiceDownloaded, voiceInfo, voicesFor } from '@/services/story/piper';
+import { voiceDownloaded, voiceInfo, voicesFor, type VoiceInfo } from '@/services/story/piper';
 import { PC_SETUP_FILE, PC_STYLES, pcHealth, type PcHealth } from '@/services/story/pcVoice';
 import { pause, play, seek } from '@/engine/animation/playback';
 import * as story from '@/app/storyCommands';
@@ -458,41 +458,71 @@ function VolumeSlider({ value }: { value: number }) {
   return <Slider label="Story volume" value={v} min={0} max={200} step={5} suffix="%" onChange={setV} onCommit={() => v !== value && story.setStoryVolume(v / 100)} />;
 }
 
+/** The button that makes the voices, how far it is, and what went wrong. It keeps working when the dialog is closed. */
+export function MakeVoices({ need, info, testid, children }: { need: number; info: VoiceInfo | undefined; testid: string; children?: ReactNode }) {
+  const making = useUi((u) => u.voices);
+  const error = useUi((u) => u.voiceError);
+  const [have, setHave] = useState<boolean | null>(null);
+  const id = info?.id ?? '';
+  const busy = !!making;
+  useEffect(() => {
+    let live = true;
+    setHave(null);
+    void voiceDownloaded(id).then((h) => live && setHave(h));
+    return () => {
+      live = false;
+    };
+  }, [id, busy]);
+  return (
+    <>
+      <div className="row wrap">
+        {children}
+        <button type="button" className="btn primary" onClick={() => void story.makeVoices()} disabled={busy || !need} data-testid={testid}>
+          <Icon name="mic" size={13} /> {busy ? `Making voices (${making.done} of ${making.total} ready)` : need ? `Make voices (${need})` : 'All voices made'}
+        </button>
+      </div>
+      {making ? (
+        <>
+          <div className="progress" role="progressbar" aria-valuenow={Math.round(making.frac * 100)} aria-valuemin={0} aria-valuemax={100} data-testid="story-progress">
+            <div className="progress-bar" style={{ width: `${Math.round(making.frac * 100)}%` }} />
+            <span>{making.msg}</span>
+          </div>
+          <p className="note">One line can take up to a minute. You can close this box and work on; just keep this tab open.</p>
+        </>
+      ) : (
+        need > 0 && (
+          <>
+            {error && (
+              <p className="error ai-error" role="alert" data-testid="voice-error">
+                {error}
+              </p>
+            )}
+            <p className="note">
+              {need === 1 ? '1 line is' : `${need} lines are`} still silent: click <b>Make voices</b>.
+              {have === false && info?.engine !== 'pc' && <> The first time, the voice is downloaded once (about {info?.mb ?? 60} MB, free). After that it works without internet.</>}
+              {info?.engine === 'supertonic' && <> This voice can laugh, breathe and sigh: write <b>[laughs]</b>, <b>[breath]</b> or <b>[sighs]</b> in a line.</>}
+            </p>
+          </>
+        )
+      )}
+    </>
+  );
+}
+
 export function StoryDialog() {
   const doc = useDocument((d) => d.doc);
   const s = storyOf(doc);
   const steps = storySteps(doc);
   const listen = useListen();
   const [rec, setRec] = useState<{ id: Id; r: VoiceRecorder } | null>(null);
-  const [making, setMaking] = useState<{ msg: string; frac: number } | null>(null);
-  const [have, setHave] = useState<boolean | null>(null);
   useEffect(() => () => rec?.r.cancel(), [rec]);
   // Teaching style: the first time the story opens with steps but no lines, put ready-made lines on them.
   const empty = s.on && steps.length > 0 && !Object.keys(s.lines).length;
   useEffect(() => {
     if (empty) story.fillStoryLines();
   }, [empty]);
-  useEffect(() => {
-    let live = true;
-    setHave(null);
-    voiceDownloaded(s.voice).then((h) => live && setHave(h));
-    return () => {
-      live = false;
-    };
-  }, [s.voice, making]);
   const need = story.linesNeedingVoice(doc).length;
   const lines = steps.filter((st) => s.lines[st.id]?.text.trim() || s.lines[st.id]?.audio).length;
-  const make = async () => {
-    setMaking({ msg: 'Starting…', frac: 0 });
-    try {
-      const n = await story.makeVoices((msg, frac) => setMaking({ msg, frac }));
-      if (n) toast(`Made ${n} voice lines. Press Play to hear the story.`, 'success');
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setMaking(null);
-    }
-  };
   const info = voiceInfo(s.voice);
   return (
     <Dialog
@@ -538,30 +568,12 @@ export function StoryDialog() {
             <Select label="Voice" value={s.voice} options={voicesFor(s.lang).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => story.setStoryVoice(v)} />
           </div>
           {info?.engine === 'pc' && <PcVoicePanel s={s} listen={listen} />}
-          <div className="row wrap">
+          <MakeVoices need={need} info={info} testid="story-make">
             <button type="button" className="btn" onClick={story.fillStoryLines} data-testid="story-fill">
               <Icon name="plus" size={13} /> Fill fun lines
             </button>
-            <button type="button" className="btn primary" onClick={make} disabled={!!making || !need} data-testid="story-make">
-              <Icon name="mic" size={13} /> {need ? `Make voices (${need})` : 'All voices made'}
-            </button>
-            <span className="muted small">{lines} of {steps.length} steps have a line</span>
-          </div>
-          {making ? (
-            <div className="progress" role="progressbar" aria-valuenow={Math.round(making.frac * 100)} aria-valuemin={0} aria-valuemax={100} data-testid="story-progress">
-              <div className="progress-bar" style={{ width: `${Math.round(making.frac * 100)}%` }} />
-              <span>{making.msg}</span>
-            </div>
-          ) : (
-            have === false &&
-            need > 0 &&
-            info?.engine !== 'pc' && (
-              <p className="note">
-                The first time, the voice is downloaded once (about {info?.mb ?? 60} MB, free). After that it works without internet.
-                {info?.engine === 'supertonic' && <> This voice can laugh, breathe and sigh: write <b>[laughs]</b>, <b>[breath]</b> or <b>[sighs]</b> in a line.</>}
-              </p>
-            )
-          )}
+          </MakeVoices>
+          <p className="muted small">{lines} of {steps.length} steps have a line</p>
           <VoiceFilePanel steps={steps} s={s} listen={listen} />
           <VolumeSlider value={Math.round(s.volume * 100)} />
           <div className="story-list">

@@ -119,10 +119,34 @@ async function keep(page, tag) {
   assert.ok(rows > 5 && texts.length >= 3, 'fun lines filled');
   await page.screenshot({ path: 'e2e/story-panel.png' });
 
-  // Make voices (downloads the first time).
+  // No internet: it says why, and the button works again.
+  online = false;
   await page.click('[data-testid=story-make]');
+  await page.waitForSelector('[data-testid=voice-error]:has-text("Connect to the internet")', { timeout: 20000 });
+  online = true;
+
+  // Make voices (downloads the first time). It goes on while the box is closed, and the page never freezes.
+  await page.evaluate(() => {
+    let last = performance.now();
+    window.freeze = 0;
+    setInterval(() => {
+      const t = performance.now();
+      window.freeze = Math.max(window.freeze, t - last);
+      last = t;
+    }, 50);
+  });
+  const undoBefore = await page.evaluate(() => window.prodraw.documentStore.getState().past.length);
+  await page.click('[data-testid=story-make]');
+  await page.click('.modal footer .btn.primary');
+  await page.waitForFunction(() => /Voices [1-9]/.test(document.querySelector('[data-testid=open-story]').textContent), null, { timeout: 120000 });
+  await page.click('[data-testid=open-story]');
+  await page.waitForSelector('[data-testid=story-progress]');
+  assert.ok(await page.evaluate(() => Object.values(window.prodraw.documentStore.getState().doc.story.lines).some((l) => l.audio)), 'each voice is kept as soon as it is ready');
   await page.waitForSelector('[data-testid=story-make]:has-text("All voices made")', { timeout: 400000 });
   const first = hits.length;
+  const after = await page.evaluate(() => ({ freeze: window.freeze, past: window.prodraw.documentStore.getState().past.length }));
+  assert.ok(after.freeze < 3000, `the page stays awake (${Math.round(after.freeze)} ms)`);
+  assert.equal(after.past, undoBefore + 1, 'all new voices are one undo step');
   await keep(page, 'english');
   const s1 = await page.evaluate(() => {
     const d = window.prodraw.documentStore.getState().doc;

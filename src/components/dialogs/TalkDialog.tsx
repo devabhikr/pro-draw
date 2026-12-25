@@ -11,14 +11,13 @@ import { storyOf, storySteps } from '@/engine/story/story';
 import { FEELINGS, NATURES, readTalkAnswer, talkPrompt } from '@/engine/story/talkPrompt';
 import { downloadBlob, safeFileName } from '@/services/exportService';
 import type { VoiceRecorder } from '@/services/audio/audioSources';
-import { voiceDownloaded, voiceInfo, voicesFor } from '@/services/story/piper';
+import { voiceInfo, voicesFor } from '@/services/story/piper';
 import { play, seek } from '@/engine/animation/playback';
 import * as story from '@/app/storyCommands';
 import * as talk from '@/app/talkCommands';
 import { Select } from '../common/Fields';
-import { Icon } from '../common/Icon';
 import { closeDialog, Dialog } from './Dialogs';
-import { StepRow, useListen } from './StoryDialog';
+import { MakeVoices, StepRow, useListen } from './StoryDialog';
 
 /** What you typed stays while the app is open (you go to the AI chat and come back). */
 const kept = { answer: '' };
@@ -38,18 +37,9 @@ export function TalkDialog() {
   const [order, setOrder] = useState(true);
   const [hideOwn, setHideOwn] = useState(true);
   const [rec, setRec] = useState<{ id: Id; r: VoiceRecorder } | null>(null);
-  const [making, setMaking] = useState<{ msg: string; frac: number } | null>(null);
-  const [have, setHave] = useState<boolean | null>(null);
   const listen = useListen();
   useEffect(() => () => rec?.r.cancel(), [rec]);
   useEffect(() => () => (picture ? URL.revokeObjectURL(picture.url) : undefined), [picture]);
-  useEffect(() => {
-    let live = true;
-    void voiceDownloaded(s.voice).then((h) => live && setHave(h));
-    return () => {
-      live = false;
-    };
-  }, [s.voice, making]);
   const setAnswer = (x: string) => {
     setAnswerRaw((kept.answer = x));
     setError(null);
@@ -109,17 +99,6 @@ export function TalkDialog() {
     }
   };
   const need = story.linesNeedingVoice(doc).length;
-  const make = async () => {
-    setMaking({ msg: 'Starting…', frac: 0 });
-    try {
-      const n = await story.makeVoices((msg, frac) => setMaking({ msg, frac }));
-      if (n) toast(`Made ${n} voice lines. Press Play.`, 'success');
-    } catch (e) {
-      toast((e as Error).message, 'error');
-    } finally {
-      setMaking(null);
-    }
-  };
   const said = steps.map((st, i) => ({ st, n: i + 1 })).filter(({ st }) => s.lines[st.id]);
   const info = voiceInfo(s.voice);
 
@@ -217,25 +196,14 @@ export function TalkDialog() {
           {t.on && (
             <>
               <p className="note">Read the lines once: the AI can make mistakes. An eye in the wrong place? Close this and drag it.</p>
-              <div className="row wrap">
+              <MakeVoices need={need} info={info} testid="talk-make">
                 <Select label="Voice" value={s.voice} options={voicesFor(s.lang).map((x) => ({ value: x.id, label: x.name }))} onChange={(v) => story.setStoryVoice(v)} />
                 {info?.engine !== 'pc' && (
                   <label className="check small">
                     <input type="checkbox" checked={!!t.cute} data-testid="talk-cute" onChange={(e) => talk.setTalkCute(e.target.checked)} /> Cute (higher) voice
                   </label>
                 )}
-                <button type="button" className="btn primary" onClick={() => void make()} disabled={!!making || !need} data-testid="talk-make">
-                  <Icon name="mic" size={13} /> {need ? `Make voices (${need})` : 'All voices made'}
-                </button>
-              </div>
-              {making ? (
-                <div className="progress" role="progressbar" aria-valuenow={Math.round(making.frac * 100)} aria-valuemin={0} aria-valuemax={100}>
-                  <div className="progress-bar" style={{ width: `${Math.round(making.frac * 100)}%` }} />
-                  <span>{making.msg}</span>
-                </div>
-              ) : (
-                have === false && need > 0 && info?.engine !== 'pc' && <p className="note">The first time, the voice is downloaded once (about {info?.mb ?? 60} MB, free). Or record your own voice with the mic button: it has the most feeling.</p>
-              )}
+              </MakeVoices>
               <div className="story-list">
                 {said.map(({ st, n }) => (
                   <StepRow
