@@ -11,7 +11,7 @@ import { updateObjects } from '@/engine/document/mutations';
 import { DrawAnimLayerSection, DrawAnimObjectSection } from './DrawAnimPanel';
 import { NumberField, Section, Select, Slider, ColorField, IconButton } from '../common/Fields';
 import { PaintEditor } from './PaintEditor';
-import { STICKERS } from '@/engine/theme/stickers';
+import { isFacePart, STICKERS } from '@/engine/theme/stickers';
 import * as cmd from '@/app/commands';
 
 function TransformSection({ objs }: { objs: SceneObject[] }) {
@@ -219,11 +219,11 @@ function DocumentSection() {
 function StickerSection({ obj }: { obj: SceneObject }) {
   const st = obj.sticker!;
   const looks = STICKERS.filter((s) => s.kind === st.kind);
-  const appear = st.appear === 'start' ? 'start' : typeof st.appear === 'number' ? 'time' : 'done';
+  const appear = st.appear === 'start' ? 'start' : typeof st.appear === 'number' ? 'time' : st.appear === 'talk' ? 'talk' : 'done';
   return (
     <Section id="sticker" title="Moving sticker">
       <p className="note">Drag it to move it. Pull a corner to make it bigger, or the round handle to turn it.</p>
-      {looks.length > 1 && <Select label="Look" value={st.variant} options={looks.map((s) => ({ value: s.variant, label: s.name }))} onChange={(v) => cmd.setSticker({ variant: v })} />}
+      {looks.length > 1 && !isFacePart(st) && <Select label="Look" value={st.variant} options={looks.map((s) => ({ value: s.variant, label: s.name }))} onChange={(v) => cmd.setSticker({ variant: v })} />}
       <Select
         label="Shows"
         value={appear}
@@ -231,6 +231,7 @@ function StickerSection({ obj }: { obj: SceneObject }) {
           { value: 'done', label: 'When the picture is done' },
           { value: 'start', label: 'From the start' },
           { value: 'time', label: 'At a time…' },
+          ...(isFacePart(st) ? [{ value: 'talk' as const, label: 'When it starts talking' }] : []),
         ]}
         onChange={(v) => cmd.setSticker({ appear: v === 'time' ? 1 : v })}
       />

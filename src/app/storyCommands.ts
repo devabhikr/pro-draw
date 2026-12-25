@@ -2,20 +2,24 @@
 import type { Id, ProjectDocument, StoryLine, StorySettings } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { toast } from '@/stores/uiStore';
-import { storyOf, storySteps, voiceKey, voiceReady, voiceTag } from '@/engine/story/story';
+import { storyOf, storySteps, talkOn, voiceKey, voiceReady, voiceTag } from '@/engine/story/story';
 import { templateLines } from '@/engine/story/templates';
 import { picturePause } from '@/engine/animation/drawAnim';
 import { pictureAnswer } from '@/engine/theme/picture';
-import { loadSource, readAudioBlob } from '@/services/audio/audioSources';
-import { defaultVoice, speak, voiceInfo, wavBlob, type Progress } from '@/services/story/piper';
+import { loadSource, loudness, readAudioBlob } from '@/services/audio/audioSources';
+import { CUTE_PITCH, defaultVoice, speak, voiceInfo, wavBlob, type Progress } from '@/services/story/piper';
 import { findLineStarts, parsePlainLines, parseScript, placeScript, trimQuiet, type ScriptLine } from '@/engine/story/script';
 import type { EditedVoice, VoiceMark } from '@/engine/story/voiceEdit';
-import { growTimeline } from './commands';
+import { fitToAnimation, growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
 
 function setStory(label: string, fn: (s: StorySettings, d: ProjectDocument) => StorySettings) {
-  documentStore.getState().apply(label, (d) => growTimeline({ ...d, story: fn(storyOf(d), d) }));
+    documentStore.getState().apply(label, (d) => {
+    const next = { ...d, story: fn(storyOf(d), d) };
+    // A talking picture waits for every line, so its video gets shorter too when the real voices are shorter than guessed.
+    return talkOn(next) ? fitToAnimation(next) : growTimeline(next);
+  });
 }
 
 const withLine = (s: StorySettings, id: Id, line: StoryLine | null): StorySettings => {
@@ -84,7 +88,8 @@ export function clearLineVoice(id: Id) {
 
 /** Your own recorded voice for a step. */
 export async function setLineRecording(id: Id, rec: { src: string; length: number }) {
-  setStory('Record story voice', (s) => withLine(s, id, { text: s.lines[id]?.text ?? '', own: s.lines[id]?.own, audio: { src: rec.src, length: rec.length, from: 'mic' } }));
+  const env = loudness(await loadSource(rec.src));
+  setStory('Record story voice', (s) => withLine(s, id, { text: s.lines[id]?.text ?? '', own: s.lines[id]?.own, audio: { src: rec.src, length: rec.length, from: 'mic', env } }));
 }
 
 /** Your voice clip for the PC voice to copy (kept as a short WAV), or null to use its built-in voice. */
@@ -148,9 +153,9 @@ export async function makeVoices(onProgress?: (msg: string, frac: number) => voi
     for (let i = 0; i < ids.length; i++) {
       const text = s.lines[ids[i]].text;
       onProgress?.(`Making voice ${i + 1} of ${ids.length}${pc ? ' on your PC (this can take a while)' : ''}…`, i / ids.length);
-      const wav = await speak(s.voice, text, i === 0 ? dl : undefined, pc ? { ref: s.pc?.ref?.src, expressive: s.pc?.expressive } : undefined);
+      const wav = await speak(s.voice, text, i === 0 ? dl : undefined, pc ? { ref: s.pc?.ref?.src, expressive: s.pc?.expressive } : undefined, s.talk?.on && s.talk.cute ? CUTE_PITCH : 1);
       const { src, length } = await readAudioBlob(wav);
-      made[ids[i]] = { src, length, from: 'voice', key: voiceKey(tag, text) };
+      made[ids[i]] = { src, length, from: 'voice', key: voiceKey(tag, text), env: loudness(await loadSource(src)) };
     }
     onProgress?.('Done', 1);
     setStory('Make story voices', (cur) => {
@@ -235,7 +240,7 @@ export async function applyEditedVoice(v: EditedVoice, missed = 0): Promise<{ pl
     const [a, b] = trimQuiet(pcm, rate, Math.round(p.start * rate), Math.min(pcm.length, Math.round(p.end * rate)));
     if (b - a < rate * 0.1) continue;
     const { src, length } = await readAudioBlob(wavBlob(pcm.slice(a, b), rate));
-    made[steps[p.step].id] = { text: p.text, own: true, audio: { src, length, from: 'file' } };
+    made[steps[p.step].id] = { text: p.text, own: true, feel: storyOf(d).lines[steps[p.step].id]?.feel, audio: { src, length, from: 'file', env: loudness(await loadSource(src)) } };
   }
   setStory('Use my voice file', (s) => {
     // Pieces from an older voice file are replaced, and ready-made lines with no voice go

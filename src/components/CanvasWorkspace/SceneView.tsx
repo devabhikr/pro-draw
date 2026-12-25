@@ -18,18 +18,17 @@ import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animatio
 import { resolveArt } from '@/engine/animation/realBrushArt';
 import { useRealBrushArt } from '@/services/realBrush';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
-import { stickerFrom, stickerMarkup } from '@/engine/theme/stickers';
-import { drawAnimTotal } from '@/engine/animation/drawAnim';
+import { stickerAt } from '@/engine/theme/stickers';
 import { loopMix } from '@/engine/theme/loop';
 
 /** An animated sticker: still while editing, moving (and appearing on time) while the video plays. */
 function StickerView({ id }: { id: string }) {
-  const o = useDocument((s) => s.doc.objects[id]);
-  const done = useDocument((s) => drawAnimTotal(s.doc));
+  const doc = useDocument((s) => s.doc);
+  const o = doc.objects[id];
   const animating = useAnimation((s) => s.playing || s.time > 0);
   const time = useAnimation((s) => (s.playing || s.time > 0 ? s.time : 0));
   if (!o?.sticker) return null;
-  const markup = stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), animating ? time : undefined, stickerFrom(o.sticker, done));
+  const markup = stickerAt(doc, o, animating ? time : undefined);
   return <g dangerouslySetInnerHTML={{ __html: markup }} />;
 }
 

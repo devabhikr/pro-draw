@@ -76,6 +76,22 @@ export async function readAudioBlob(blob: Blob): Promise<{ src: string; length: 
   return { src, length: buf.duration };
 }
 
+/** How loud a sound is, 0..1, 20 times a second (for a talking mouth). */
+export function loudness(buf: AudioBuffer): number[] {
+  const n = Math.round(buf.sampleRate / 20);
+  const d = buf.getChannelData(0);
+  const out: number[] = [];
+  for (let i = 0; i < d.length; i += n) {
+    let s = 0;
+    const end = Math.min(d.length, i + n);
+    for (let j = i; j < end; j++) s += d[j] * d[j];
+    out.push(Math.sqrt(s / (end - i)));
+  }
+  // The louder parts open the mouth fully, whether the recording is soft or loud.
+  const top = [...out].sort((a, b) => a - b)[Math.floor(out.length * 0.92)] || 1;
+  return out.map((v) => Math.round(Math.min(1, v / top) * 100) / 100);
+}
+
 /** Records the microphone. `start()` asks for permission; `stop()` gives the sound. */
 export class VoiceRecorder {
   private rec: MediaRecorder | null = null;

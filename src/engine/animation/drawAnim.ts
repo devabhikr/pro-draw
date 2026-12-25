@@ -17,7 +17,7 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
-import { voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
+import { sayLength, talkOn, voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
 import { bounceScale, dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { magicPickMarkup, magicPickOn } from '../theme/magic';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
@@ -32,6 +32,7 @@ import { artImage, artVersion, colourKey, lineKey } from './realBrushArt';
 import { colourPictureOf, pictureDefs, pictureFill } from './colourPicture';
 import { mirrorOrder, mirrorTwins } from './mirror';
 import { activeMoves, type ActiveMove, MOVE_LEN, movedBy, moveOf } from './shapeMoves';
+import { talkMove } from '../story/talk';
 import { ownHandMarkup, ownHandOf } from '../theme/ownHand';
 import { colourLookOf, crayonDefs, lookOverlay } from '../theme/colourLook';
 import { boardColour, neonOn, colourBoxFor, COLOUR_MARKER_BODY, COLOUR_PENCIL_BODY, CRAYON_BODY, inkColour, themeOf } from '../theme/theme';
@@ -230,11 +231,19 @@ export interface DrawItem {
   sillyColour?: string;
   /** A small black part filled in with the pen during the line step (no palette, no brush). */
   ink?: boolean;
-  /** Lines layer: black parts are filled in right after this line, until `end`; `id` is the last one. */
-  inkAfter?: { end: number; id: Id };
+  /** Lines layer: black parts are filled in right after this line, until `end`; `id` is the last one of `ids`. */
+  inkAfter?: { end: number; id: Id; ids: Id[] };
   /** The little move the shape does when its colour is done (for MOVE_LEN seconds after fillEnd). */
   move?: ShapeMove;
+  /** Talking picture: when it says this shape's line. The next step waits until it is said. */
+  say?: { start: number; end: number };
+  /** Talking picture: its eyes and mouth pop up now (just before its first line). */
+  faceAt?: number;
 }
+
+/** Talking picture: short pause between a step and its line, and the time the face takes to pop up. */
+const SAY_GAP = 0.2;
+export const FACE_POP = 1.2;
 
 export function drawDuration(o: PathObject, a: DrawAnimation): number {
   if (a.colourOnly) return 0;
@@ -343,7 +352,7 @@ function inkDuration(o: PathObject, lines: DrawAnimation, colours: DrawAnimation
   return Math.min(1.5, Math.max(0.4, scribbleFor(o).length / Math.max(50, lines.drawSpeed)));
 }
 
-const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; layers: ProjectDocument['layers']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; style: ProjectDocument['style']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number; ink?: Map<Id, [number, number]> }>();
+const scheduleCache = new WeakMap<object, { doc: ProjectDocument['objects']; layers: ProjectDocument['layers']; story: ProjectDocument['story']; theme: ProjectDocument['theme']; style: ProjectDocument['style']; bg: string; after: number; items: DrawItem[]; total: number; pause?: number; ink?: Map<Id, [number, number]>; talked?: boolean }>();
 
 /** Schedule of the layer this one waits for (null when it waits for nothing; cycles are ignored). */
 function afterOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>) {
@@ -359,7 +368,7 @@ export function drawSchedule(doc: ProjectDocument, layer: Layer & { drawAnim: Dr
   return scheduleOf(doc, layer, new Set([layer.id]));
 }
 
-function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number; pause?: number; ink?: Map<Id, [number, number]> } {
+function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimation }, seen: Set<Id>): { items: DrawItem[]; total: number; pause?: number; ink?: Map<Id, [number, number]>; talked?: boolean } {
   const before = afterOf(doc, layer, seen);
   const after = before?.total ?? 0;
   const cached = scheduleCache.get(layer);
@@ -393,8 +402,10 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   // Story voice: the voice starts with its step, and the shape's speed fits the voice so both end
   // together (at most VOICE_SLOW times slower or VOICE_FAST times faster than usual). A voice longer
   // than that keeps talking over the next steps; the next step with a voice waits for it to end.
+  // A talking picture says its line after the step instead (see sayAfter), so its steps keep their usual speed.
+  const talking = talkOn(doc);
   const voice = (id: Id) => {
-    const v = voiceLength(doc, id);
+    const v = talking ? 0 : voiceLength(doc, id);
     return v > 0 ? v + VOICE_PAD : 0;
   };
   const fit = (usual: number, v: number) => (v > 0 ? Math.min(usual * VOICE_SLOW, Math.max(usual / VOICE_FAST, v)) : usual);
@@ -404,6 +415,32 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     const v = voice(id);
     if (v > 0) talkEnd = start + v;
   };
+  /** Whether the picture has already said something (its face is there). */
+  let talked = !!before?.talked;
+  /** A tickle is said while the brush paints the part; every other line right after its step. */
+  const tickled = (id: Id, drawn: boolean) => talking && talked && !drawn && doc.story!.lines[id]?.feel === 'ticklish' && sayLength(doc, id) > 0;
+  /** Talking picture: it says the line of this shape now (call when the shape's step is done, at time t). */
+  const sayAfter = (it: DrawItem) => {
+    const n = talking && !it.say ? sayLength(doc, it.objectId) : 0;
+    if (!n) return;
+    let at = t + SAY_GAP;
+    if (!talked) {
+      it.faceAt = at;
+      at += FACE_POP;
+    }
+    talked = true;
+    it.say = { start: at, end: at + n };
+    t = at + n + VOICE_PAD;
+    talkEnd = t;
+  };
+  /** The line is said while the part is being coloured; the next step waits for it. */
+  const sayWhile = (it: DrawItem) => {
+    if (it.say) return;
+    const end = it.fillStart + sayLength(doc, it.objectId);
+    it.say = { start: it.fillStart, end };
+    t = Math.max(t, end + VOICE_PAD);
+    talkEnd = Math.max(talkEnd, end + VOICE_PAD);
+  };
   const drawTime = (id: Id) => {
     if (linesShown) return 0;
     const dd = drawDuration(doc.objects[id], a);
@@ -412,6 +449,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   /** Colour time; a shape that is not drawn says its line while it is coloured. */
   const fillTime = (id: Id, pk: number, drawn: boolean) => {
     const fd = fillDuration(doc.objects[id], a, bg, doc);
+    if (fd > 0 && tickled(id, drawn)) return Math.max(fd, Math.min(fd * VOICE_SLOW, sayLength(doc, id)));
     return fd > 0 && !drawn && voice(id) > 0 ? fit(fd, Math.max(0.2, voice(id) - pk)) : fd;
   };
   // Guessing game: shapes whose colour is new (not the colour just used) are asked about first.
@@ -509,7 +547,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       inkAt.set(pid, [t, t + d]);
       t += d + gap;
     }
-    if (!linesShown) it.inkAfter = { end: t - gap, id: parts[parts.length - 1] };
+    if (!linesShown) it.inkAfter = { end: t - gap, id: parts[parts.length - 1], ids: parts };
   };
   const shapeIds = shapesOn(doc) ? shapePlan(doc) : null;
   const named = (id: Id) => shapeIds?.get(id);
@@ -548,6 +586,8 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       t = d0 + pk + fd + gap + (fd > 0 ? countPause(id) : 0) + (shapeAfterDraw ? 0 : sh);
       addInk(id, items[items.length - 1]);
       maybePause(dd);
+      if (fd > 0 && tickled(id, dd > 0)) sayWhile(items[items.length - 1]);
+      else if (dd > 0 || fd > 0) sayAfter(items[items.length - 1]);
     });
   } else {
     ids.forEach((id, i) => {
@@ -568,6 +608,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
         }
         addInk(id, items[items.length - 1]);
         maybePause(dd);
+        if (dd > 0) sayAfter(items[items.length - 1]);
       } else addInk(id, items[items.length - 1]);
     });
     let prevFilled: Id | undefined;
@@ -600,6 +641,10 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
         it.shapeAt = it.fillEnd;
         t += SHAPE_HOLD;
       }
+      if (fd > 0) {
+        if (tickled(it.objectId, !a.colourOnly && it.drawEnd > it.drawStart)) sayWhile(it);
+        else sayAfter(it);
+      }
     }
   }
   // Black parts filled in during the line step: no palette trip, no brush.
@@ -610,7 +655,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     }
   const inkEnd = Math.max(0, ...[...inkAt.values()].map((x) => x[1]));
   const total = Math.max(inkEnd, talkEnd, settled, items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0);
-  const res = { doc: doc.objects, layers: doc.layers, ink: inkAt.size ? inkAt : undefined, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause };
+  const res = { doc: doc.objects, layers: doc.layers, ink: inkAt.size ? inkAt : undefined, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause, talked };
   scheduleCache.set(layer, res);
   return res;
 }
@@ -1301,7 +1346,7 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   const pic = colourPictureOf(layer);
   let picUsed = false;
   // Shape moves: a part that was just coloured jumps, spins, … with everything on it and its outline.
-  const moves = activeMoves(doc, t);
+  const moves = activeMoves(doc, t).concat(talkMove(doc, t) ?? []);
   const carried = new Map<Id, string>();
   /** A moving shape and its lines pass behind the parts stacked above it, and behind white parts that wait for their colour. */
   const behind = (mv: ActiveMove | undefined, body: string) => {
@@ -1546,6 +1591,29 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
       const p = lerp(from, to, f);
       tool = ownHand ? ownHandMarkup(doc, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, t) : penMarkup(a, { x: p.x, y: p.y - Math.sin(f * Math.PI) * toolSize * 0.15 }, toolSize);
       break;
+    }
+  }
+
+  // While the picture talks, the pen or brush slides away, so the picture can move freely.
+  if (talkOn(doc)) {
+    /** The line was said after the shape was coloured (else after it was drawn). */
+    const afterColour = (i: DrawItem) => i.fillEnd > i.fillStart && i.say!.start >= i.fillStart;
+    const it = items.find((i) => i.say && (!afterColour(i) || i.say.start >= i.fillEnd) && t >= (i.faceAt ?? i.say.start) - SAY_GAP && t < i.say.end + VOICE_PAD);
+    const o = it && doc.objects[it.objectId];
+    if (it && o) {
+      const coloured = afterColour(it);
+      const rings = objectRings(o);
+      const from = coloured ? (a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, o), 1) : null) : a.pencil && rings.length ? pointAlong(rings[rings.length - 1], 1) : null;
+      const out = ease(clamp01((t - ((it.faceAt ?? it.say!.start) - SAY_GAP)) / 0.45));
+      const back = ease(clamp01((it.say!.end + VOICE_PAD - t) / 0.4));
+      // Only comes back when there is something left to do.
+      const more = items.some((i) => (coloured ? i.fillStart : i.drawStart) >= it.say!.end && (coloured ? i.fillEnd > i.fillStart : i.drawEnd > i.drawStart));
+      const away = more ? Math.min(out, back) : out;
+      tool = '';
+      if (from && away < 1) {
+        const p = lerp(from, { x: Math.max(from.x, doc.canvas.width * 0.8), y: doc.canvas.height + toolSize * 2.5 }, away);
+        tool = ownHand ? ownHandMarkup(doc, p, t) : coloured ? brushMarkup(a, p, toolSize, fillColor(o), scribbleIn(doc, o).width, colourTool) : penMarkup(a, p, toolSize);
+      }
     }
   }
 

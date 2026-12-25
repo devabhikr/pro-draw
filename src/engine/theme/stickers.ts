@@ -9,6 +9,8 @@
  */
 import type { PathObject, ProjectDocument, StickerData, StickerKind } from '@/types/document';
 import { drawAnimTotal } from '../animation/drawAnim';
+import { faceAt, talkEnd, talkFace, talkMove, type Face } from '../story/talk';
+import { fromTransform, multiply, toSvgMatrix } from '../math/matrix';
 
 export interface StickerInfo {
   kind: StickerKind;
@@ -170,8 +172,59 @@ function motion(t: number, seed: number): string {
   return s;
 }
 
+// ---------------------------------------------------------------- the face of a talking picture
+
+const INK = '#2a1a16';
+
+/** One eye of a talking picture. `side`: -1 the left one, 1 the right one (for the eyebrow). */
+function talkEye(side: number, f: Face): string {
+  const brow = (inner: number, outer: number) => `<path d="M${-side * 24} ${n2(-46 + inner)} Q${side * 2} ${n2(-54 + (inner + outer) / 2)} ${side * 26} ${n2(-46 + outer)}" fill="none" stroke="${INK}" stroke-width="7" stroke-linecap="round"/>`;
+  // Laughing eyes: shut tight and round ("^").
+  if (f.arc) return `<path d="M-24 10 Q0 ${n2(-34 + f.arc * 4)} 24 10" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>`;
+  const rx = 30 * f.wide;
+  const ry = Math.max(3, 35 * f.wide * f.open);
+  const pr = 17 * f.pupil;
+  const px = f.look.x * (rx - pr - 3);
+  const py = Math.max(-ry + pr * 0.6, Math.min(ry - pr * 0.6, f.look.y * (35 - pr - 3)));
+  let s = `<ellipse rx="${n2(rx)}" ry="${n2(ry)}" fill="#ffffff" stroke="${INK}" stroke-width="5.5"/>`;
+  if (f.open > 0.3) s += `<ellipse cx="${n2(px)}" cy="${n2(py)}" rx="${n2(pr)}" ry="${n2(Math.min(pr * 1.1, ry - 3))}" fill="${INK}"/><circle cx="${n2(px - pr * 0.33)}" cy="${n2(py - pr * 0.4)}" r="${n2(pr * 0.34)}" fill="#ffffff"/><circle cx="${n2(px + pr * 0.32)}" cy="${n2(py + pr * 0.36)}" r="${n2(pr * 0.16)}" fill="#ffffff"/>`;
+  if (f.feel === 'angry') s += brow(16, -8);
+  if (f.feel === 'scared') s += brow(-14, 4);
+  return s;
+}
+
+/** The mouth of a talking picture, open as wide as the voice is loud. */
+function talkMouth(f: Face, t: number): string {
+  const angry = f.feel === 'angry';
+  const scared = f.feel === 'scared';
+  const w = scared ? 22 : angry ? 26 : f.feel === 'ticklish' ? 34 : 30;
+  // How much it smiles (minus: the corners hang down).
+  const c = angry ? -11 : scared ? -4 : 13;
+  const o = f.mouth;
+  if (o < 0.08) {
+    if (scared) {
+      const y = (i: number) => n2(Math.sin(t * 22 + i * 2) * 1.5 + (i % 2 ? 6 : -6));
+      return `<path d="M-${w} 0 Q-${w * 0.75} ${y(0)} -${w / 2} 0 T0 0 T${w / 2} 0 T${w} 0" fill="none" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>`;
+    }
+    return `<path d="M${-w} ${n2(-c * 0.45)} Q0 ${n2(c * 1.5)} ${w} ${n2(-c * 0.45)}" fill="none" stroke="${INK}" stroke-width="6.5" stroke-linecap="round"/>`;
+  }
+  const h = 6 + o * 38;
+  const d = `M${-w} ${n2(-c * 0.4)} Q0 ${n2(c * 0.4 - h * 0.25)} ${w} ${n2(-c * 0.4)} C${n2(w * 1.05)} ${n2(h * 0.75)} ${n2(w * 0.55)} ${n2(h)} 0 ${n2(h)} C${n2(-w * 0.55)} ${n2(h)} ${n2(-w * 1.05)} ${n2(h * 0.75)} ${-w} ${n2(-c * 0.4)} Z`;
+  const tongue = h > 14 ? `<ellipse cy="${n2(h * 0.8)}" rx="${n2(w * 0.45)}" ry="${n2(h * 0.16)}" fill="#ff7d86"/>` : '';
+  return `<path d="${d}" fill="#7a1f2b"/>${tongue}<path d="${d}" fill="none" stroke="${INK}" stroke-width="6" stroke-linejoin="round"/>`;
+}
+
+const TALK_EYES: Record<string, number> = { 'talk-left': -1, 'talk-right': 1 };
+/** A sticker that is part of a talking picture's face. */
+export const isFacePart = (st: StickerData | undefined) => !!st && (st.variant in TALK_EYES || st.variant === 'talk-mouth');
+
+const CALM: Face = { feel: null, open: 1, wide: 1, pupil: 1, arc: 0, look: { x: 0, y: 0 }, mouth: 0 };
+
+const facePart = (st: StickerData, f: Face, t: number) => (st.kind === 'mouth' ? talkMouth(f, t) : talkEye(TALK_EYES[st.variant], f));
+
 /** The sticker's own picture at time t (centred on 0,0, about 100 × 100). */
 export function stickerBody(st: StickerData, t: number, seed = 0): string {
+  if (isFacePart(st)) return facePart(st, CALM, t);
   switch (st.kind) {
     case 'eyes':
       return eyes(st.variant, t, seed);
@@ -201,16 +254,29 @@ export function stickerFrom(st: StickerData, pictureDone: number): number {
   return pictureDone;
 }
 
+/** Markup of a sticker at a time of this document's video (`time` undefined: while editing). */
+export function stickerAt(doc: ProjectDocument, o: PathObject, time: number | undefined, pictureDone?: number): string {
+  const st = o.sticker!;
+  const own = fromTransform(o.transform);
+  if (time === undefined) return stickerMarkup(o, toSvgMatrix(own), undefined, 0);
+  const face = isFacePart(st) && st.appear === 'talk';
+  // The mouth pops up a moment after the eyes.
+  const from = face ? faceAt(doc) + (st.kind === 'mouth' ? 0.45 : 0) : stickerFrom(st, pictureDone ?? drawAnimTotal(doc));
+  // The face sits on the picture, so it moves with it.
+  const move = face ? talkMove(doc, time) : null;
+  return stickerMarkup(o, toSvgMatrix(move ? multiply(move.matrix, own) : own), time, from, face && time >= from ? facePart(st, talkFace(doc, time), time) : undefined);
+}
+
 /**
  * Markup for a sticker shape. `time`: the video time, or undefined while editing
  * (then it shows still, fully there). `from`: when it appears.
  */
-export function stickerMarkup(o: PathObject, matrix: string, time: number | undefined, from: number): string {
+export function stickerMarkup(o: PathObject, matrix: string, time: number | undefined, from: number, picture?: string): string {
   const st = o.sticker!;
   const seed = seedOf(o.id);
   const k = time === undefined ? 1 : popIn(time - from);
   if (k <= 0) return '';
-  const body = stickerBody(st, time === undefined ? 0 : Math.max(0, time - from), seed);
+  const body = picture ?? stickerBody(st, time === undefined ? 0 : Math.max(0, time - from), seed);
   const op = o.opacity < 1 ? ` opacity="${o.opacity}"` : '';
   return `<g data-id="${o.id}" data-sticker="${st.kind}" transform="${matrix}"${op}><g transform="scale(${n2(k)})">${body}</g></g>`;
 }
@@ -228,5 +294,5 @@ export function stickersEnd(doc: ProjectDocument): number {
   const st = stickerObjects(doc);
   if (!st.length) return 0;
   const done = drawAnimTotal(doc);
-  return Math.max(...st.map((o) => stickerFrom(o.sticker!, done))) + STICKER_SHOW;
+  return Math.max(talkEnd(doc), ...st.filter((o) => o.sticker!.appear !== 'talk').map((o) => stickerFrom(o.sticker!, done) + STICKER_SHOW));
 }

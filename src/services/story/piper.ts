@@ -367,10 +367,10 @@ export function joinSentences(parts: { pcm: Float32Array; gap: number }[], rate:
 }
 
 /** Says one sentence. */
-async function sayOne(rt: Runtime, voice: Voice, info: VoiceInfo, text: string): Promise<Float32Array> {
+async function sayOne(rt: Runtime, voice: Voice, info: VoiceInfo, text: string, speed = 1): Promise<Float32Array> {
   const { session, config } = voice;
   if (voice.st) {
-    const { pcm, rate } = await supertonicSay(rt.ort, voice.st.model, voice.st.style, text, info.lang);
+    const { pcm, rate } = await supertonicSay(rt.ort, voice.st.model, voice.st.style, text, info.lang, speed);
     return trimQuiet(pcm, rate);
   }
   const ort = rt.ort;
@@ -384,20 +384,28 @@ async function sayOne(rt: Runtime, voice: Voice, info: VoiceInfo, text: string):
     const ids = [0, ...tokens, 0];
     feeds[session.inputNames.includes('tokens') ? 'tokens' : 'input_ids'] = new ort.Tensor('int64', big(ids), [1, ids.length]);
     feeds.style = new ort.Tensor('float32', voice.style!.slice(row * 256, row * 256 + 256), [1, 256]);
-    feeds.speed = new ort.Tensor('float32', Float32Array.from([KID_SPEED]), [1]);
+    feeds.speed = new ort.Tensor('float32', Float32Array.from([KID_SPEED * speed]), [1]);
   } else {
     const ids = ph.phoneme_ids;
     feeds.input = new ort.Tensor('int64', big(ids), [1, ids.length]);
     feeds.input_lengths = new ort.Tensor('int64', big([ids.length]));
-    feeds.scales = new ort.Tensor('float32', Float32Array.from([config.inference.noise_scale, config.inference.length_scale / KID_SPEED, config.inference.noise_w]));
+    feeds.scales = new ort.Tensor('float32', Float32Array.from([config.inference.noise_scale, config.inference.length_scale / (KID_SPEED * speed), config.inference.noise_w]));
     if ((config.num_speakers ?? 1) > 1) feeds.sid = new ort.Tensor('int64', big([0]));
   }
   const out = await session.run(feeds);
   return trimQuiet(Float32Array.from(out[session.outputNames[0]].data as Float32Array), config.audio.sample_rate);
 }
 
-/** Says the text with the voice, one sentence at a time with pauses. Gives a WAV sound. */
-export async function speak(id: string, text: string, onProgress?: Progress, pcOpts?: { ref?: string; expressive?: number }): Promise<Blob> {
+/** How much higher the cute voice of a talking picture is. */
+export const CUTE_PITCH = 1.22;
+/** The cute voice also talks a little slower, so small kids can follow. */
+const CUTE_SPEED = 0.86;
+
+/**
+ * Says the text with the voice, one sentence at a time with pauses. Gives a WAV sound.
+ * `pitch` over 1: it speaks much slower and is then played faster, so it gets higher but not quicker.
+ */
+export async function speak(id: string, text: string, onProgress?: Progress, pcOpts?: { ref?: string; expressive?: number }, pitch = 1): Promise<Blob> {
   const pcInfo = voiceInfo(id);
   if (pcInfo?.engine === 'pc') return pcSpeak(text, pcInfo.lang, pcOpts?.ref, pcOpts?.expressive);
   await prepareVoice(id, onProgress);
@@ -408,8 +416,8 @@ export async function speak(id: string, text: string, onProgress?: Progress, pcO
   const parts: { pcm: Float32Array; gap: number }[] = [];
   const said = info.engine === 'supertonic' ? supertonicText(text) : dropTags(text);
   for (const s of sentences(said)) {
-    const pcm = await sayOne(rt, voice, info, s.text);
+    const pcm = await sayOne(rt, voice, info, s.text, pitch > 1 ? CUTE_SPEED / pitch : 1);
     if (pcm.length) parts.push({ pcm, gap: s.gap });
   }
-  return wavBlob(joinSentences(parts, rate), rate);
+  return wavBlob(joinSentences(parts, rate), Math.round(rate * pitch));
 }

@@ -26,13 +26,13 @@ function hash(s: string): string {
 }
 
 /** The voice as it makes lines: for the PC voice, also your clip and liveliness. */
-export function voiceTag(story: Pick<StorySettings, 'voice' | 'pc'>): string {
-  if (!story.voice.startsWith('pc-')) return story.voice;
+export function voiceTag(story: Pick<StorySettings, 'voice' | 'pc' | 'talk'>): string {
+  if (!story.voice.startsWith('pc-')) return story.talk?.on && story.talk.cute ? `${story.voice}~cute` : story.voice;
   return `${story.voice}~${story.pc?.ref ? hash(story.pc.ref.src) : 'built-in'}~${story.pc?.expressive ?? 0.5}`;
 }
 
 /** The line's voice can be used: a recording, or a made voice that matches the text and voice. */
-export function voiceReady(story: Pick<StorySettings, 'voice' | 'pc'>, line: StoryLine | undefined): boolean {
+export function voiceReady(story: Pick<StorySettings, 'voice' | 'pc' | 'talk'>, line: StoryLine | undefined): boolean {
   const a = line?.audio;
   if (!a || !(a.length > 0)) return false;
   return a.from === 'mic' || a.from === 'file' || a.key === voiceKey(voiceTag(story), line!.text);
@@ -44,6 +44,21 @@ export function voiceLength(doc: Pick<ProjectDocument, 'story'>, id: Id): number
   if (!s || !s.on) return 0;
   const line = s.lines[id];
   return voiceReady(s, line) ? line!.audio!.length : 0;
+}
+
+/** The picture itself says the story lines (it has a face and moves). */
+export const talkOn = (doc: Pick<ProjectDocument, 'story'>) => !!doc.story?.on && !!doc.story.talk?.on;
+
+/**
+ * Talking picture: seconds a shape's line takes to say. Before its voice is made,
+ * a guess from the length of the text, so the mouth and the moves can be seen already.
+ */
+export function sayLength(doc: Pick<ProjectDocument, 'story'>, id: Id): number {
+  if (!talkOn(doc)) return 0;
+  const v = voiceLength(doc, id);
+  if (v > 0) return v;
+  const text = doc.story!.lines[id]?.text.trim() ?? '';
+  return text ? Math.min(7, 0.6 + text.length * 0.08) : 0;
 }
 
 /** Small pause after a voice line before the next step. */
@@ -60,6 +75,10 @@ export interface StoryStep {
   /** When the step starts (the voice starts here). */
   start: number;
   end: number;
+  /** Talking picture: when it says this step's line (right after the step; a tickle is said while colouring). */
+  say?: { start: number; end: number };
+  /** Small black parts the pen fills in at the end of this step. */
+  ink?: Id[];
   /** Fill colour of the shape (#rrggbb), for colour steps and the list. */
   colour: string | null;
   name: string;
@@ -86,8 +105,8 @@ export function storySteps(doc: ProjectDocument): StoryStep[] {
       const o = doc.objects[it.objectId];
       if (!o || !o.visible) continue;
       const colour = o.fill.kind === 'none' ? null : colorOfPaint(o.fill, '#888888').toLowerCase();
-      if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name, shape: it.shape });
-      else if (it.fillEnd > it.fillStart && !it.ink) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape, silly: it.sillyColour });
+      if (!l.drawAnim.colourOnly && it.drawEnd > it.drawStart) out.push({ id: o.id, layerId: lid, phase: 'draw', start: it.drawStart, end: it.drawEnd, colour, name: o.name, shape: it.shape, say: it.say, ink: it.inkAfter?.ids });
+      else if (it.fillEnd > it.fillStart && !it.ink) out.push({ id: o.id, layerId: lid, phase: 'colour', start: it.pickStart, end: it.fillEnd, colour, name: o.name, guess: !!it.guess, learn: !!it.hold, count: it.count, countOf: it.countOf, shape: it.shape, silly: it.sillyColour, say: it.say });
     }
   }
   return out.sort((a, b) => a.start - b.start);
@@ -102,7 +121,7 @@ export function storyClips(doc: ProjectDocument): AudioClip[] {
     const line = s.lines[st.id];
     if (!voiceReady(s, line)) continue;
     const a = line.audio!;
-    out.push({ id: `story-${st.id}`, name: 'Story', kind: 'voice', src: a.src, length: a.length, start: st.start, duration: a.length, trimStart: 0, volume: s.volume, fadeIn: 0, fadeOut: 0.03, loop: false, muted: false, auto: true });
+    out.push({ id: `story-${st.id}`, name: 'Story', kind: 'voice', src: a.src, length: a.length, start: st.say?.start ?? st.start, duration: a.length, trimStart: 0, volume: s.volume, fadeIn: 0, fadeOut: 0.03, loop: false, muted: false, auto: true });
   }
   return out;
 }

@@ -3,7 +3,7 @@
  * said by a free voice made in the browser, or by your own recorded voice.
  * Each step waits for its voice, and the voice moves with its shape.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Id, StoryLine, StorySettings } from '@/types/document';
 import { useDocument } from '@/stores/hooks';
 import { toast } from '@/stores/uiStore';
@@ -24,7 +24,7 @@ import type { EditedVoice } from '@/engine/story/voiceEdit';
 const sec = (t: number) => `${t.toFixed(1)} s`;
 
 /** Plays one line's voice; a second tap stops it. */
-function useListen() {
+export function useListen() {
   const stopRef = useRef<(() => void) | null>(null);
   const [playing, setPlaying] = useState<Id | null>(null);
   const stop = () => {
@@ -107,7 +107,7 @@ function MicButton({ id, rec, setRec }: { id: Id; rec: { id: Id; r: VoiceRecorde
   );
 }
 
-function StepRow({ n, step, line, s, listen, rec, setRec }: { n: number; step: StoryStep; line: StoryLine | undefined; s: StorySettings; listen: ReturnType<typeof useListen>; rec: { id: Id; r: VoiceRecorder } | null; setRec: (r: { id: Id; r: VoiceRecorder } | null) => void }) {
+export function StepRow({ n, step, line, s, listen, rec, setRec, extra }: { extra?: ReactNode; n: number; step: StoryStep; line: StoryLine | undefined; s: StorySettings; listen: ReturnType<typeof useListen>; rec: { id: Id; r: VoiceRecorder } | null; setRec: (r: { id: Id; r: VoiceRecorder } | null) => void }) {
   const ready = voiceReady(s, line);
   const mic = line?.audio?.from === 'mic' || line?.audio?.from === 'file';
   const status = ready ? (mic ? `My voice ${sec(line!.audio!.length)}` : `Voice ${sec(line!.audio!.length)}`) : line?.text.trim() ? 'Needs voice' : '';
@@ -126,6 +126,7 @@ function StepRow({ n, step, line, s, listen, rec, setRec }: { n: number; step: S
         <span className="story-dot" style={{ background: step.colour ?? 'transparent' }} />
         {n}. {step.phase === 'draw' ? 'Draw' : 'Colour'}
       </button>
+      {extra}
       <LineText id={step.id} value={line?.text ?? ''} lang={s.lang} />
       <span className={`story-status small ${ready ? 'ok' : 'muted'}`}>{status}</span>
       {ready && (

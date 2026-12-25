@@ -92,7 +92,7 @@ export async function loadSupertonicStyle(ort: any, getBytes: Bytes, name: strin
 const randn = () => Math.sqrt(-2 * Math.log(Math.max(1e-4, Math.random()))) * Math.cos(2 * Math.PI * Math.random());
 
 /** Says one sentence. Gives the sound and its sample rate. */
-export async function supertonicSay(ort: any, m: SupertonicModel, style: SupertonicStyle, text: string, lang: string): Promise<{ pcm: Float32Array; rate: number }> {
+export async function supertonicSay(ort: any, m: SupertonicModel, style: SupertonicStyle, text: string, lang: string, speed = 1): Promise<{ pcm: Float32Array; rate: number }> {
   const rate: number = m.cfg.ae.sample_rate;
   const s = prepText(text, lang);
   const ids: bigint[] = [];
@@ -104,7 +104,7 @@ export async function supertonicSay(ort: any, m: SupertonicModel, style: Superto
   const textIds = new ort.Tensor('int64', BigInt64Array.from(ids), [1, n]);
   const textMask = new ort.Tensor('float32', new Float32Array(n).fill(1), [1, 1, n]);
 
-  const dur = (await m.dp.run({ text_ids: textIds, style_dp: style.dp, text_mask: textMask })).duration.data[0] / SPEED;
+  const dur = (await m.dp.run({ text_ids: textIds, style_dp: style.dp, text_mask: textMask })).duration.data[0] / (SPEED * speed);
   const textEmb = (await m.enc.run({ text_ids: textIds, style_ttl: style.ttl, text_mask: textMask })).text_emb;
 
   const chunk = m.cfg.ae.base_chunk_size * m.cfg.ttl.chunk_compress_factor;
