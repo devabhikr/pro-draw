@@ -1,0 +1,16 @@
+{
+  "name": "ProDraw Studio",
+  "short_name": "ProDraw",
+  "description": "Draw, colour and animate pictures, then export a video.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#16171b",
+  "theme_color": "#1e1f24",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
