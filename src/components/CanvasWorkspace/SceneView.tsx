@@ -4,7 +4,7 @@
  * each object is a memoized component subscribed only to its own entity —
  * editing one shape re-renders only that shape.
  */
-import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { Paint } from '@/types/document';
 import { useAnimation, useDocument, useTool } from '@/stores/hooks';
 import { getSurface } from '@/engine/raster/surfaces';
@@ -12,7 +12,7 @@ import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
 import { documentToSvg, gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/rendering/paint';
-import { finishMarkup, finishScale } from '@/engine/theme/fun';
+import { finishMarkup, finishScale, popupStart } from '@/engine/theme/fun';
 import { inkColour, neonDefs, neonOn, neonWrap, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
 import { resolveArt } from '@/engine/animation/realBrushArt';
@@ -20,6 +20,15 @@ import { useRealBrushArt } from '@/services/realBrush';
 import { layerAlpha, layerShown } from '@/engine/document/groups';
 import { stickerAt } from '@/engine/theme/stickers';
 import { loopMix } from '@/engine/theme/loop';
+import { isPopupReady, popupOn, popupRest, popupVersion, setPopupReady, subscribePopup } from '@/engine/theme/popup';
+import { PopupStage, preparePopup } from '@/services/popup3d';
+import type { ProjectDocument } from '@/types/document';
+
+/** The document to draw flat at this time: without the shapes that are up as a 3D toy (pop-up ending). */
+function useFlat(doc: ProjectDocument, time: number): ProjectDocument {
+  useSyncExternalStore(subscribePopup, popupVersion);
+  return useMemo(() => popupRest(doc, popupStart(doc), time) ?? doc, [doc, time, popupVersion()]);
+}
 
 /** An animated sticker: still while editing, moving (and appearing on time) while the video plays. */
 function StickerView({ id }: { id: string }) {
@@ -27,7 +36,8 @@ function StickerView({ id }: { id: string }) {
   const o = doc.objects[id];
   const animating = useAnimation((s) => s.playing || s.time > 0);
   const time = useAnimation((s) => (s.playing || s.time > 0 ? s.time : 0));
-  if (!o?.sticker) return null;
+  const flat = useFlat(doc, animating ? time : 0);
+  if (!o?.sticker || !flat.objects[id].visible) return null;
   const markup = stickerAt(doc, o, animating ? time : undefined);
   return <g dangerouslySetInnerHTML={{ __html: markup }} />;
 }
@@ -174,8 +184,9 @@ const RevealCoverView = memo(function RevealCoverView({ id, width, height }: { i
 
 /** A vector layer playing its draw & colour animation (same markup as export). */
 function AnimatedVectorLayer({ id, width, height }: { id: string; width: number; height: number }) {
-  const doc = useDocument((s) => s.doc);
+  const whole = useDocument((s) => s.doc);
   const time = useAnimation((s) => s.time);
+  const doc = useFlat(whole, time);
   const layer = doc.layers[id];
   const look = useLook(id);
   // Real brush pictures are painted in the background; the layer redraws when they are ready.
@@ -200,10 +211,51 @@ function DrawToolsOverlay({ width, height }: { width: number; height: number }) 
   const doc = useDocument((s) => s.doc);
   const time = useAnimation((s) => s.time);
   const animating = useAnimation((s) => s.playing || s.time > 0);
+  const flat = useFlat(doc, animating ? time : 0);
   if (!animating) return null;
-  const markup = resolveArt(drawToolsMarkup(doc, time, markupFor(doc), (l) => layerShown(doc, l)) + finishMarkup(doc, time), 'blob');
+  const markup = resolveArt(drawToolsMarkup(flat, time, markupFor(doc), (l) => layerShown(doc, l)) + finishMarkup(doc, time), 'blob');
   if (!markup) return null;
   return <svg className="layer-svg" data-draw-tools="" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" overflow="visible" style={{ pointerEvents: 'none' }} dangerouslySetInnerHTML={{ __html: markup }} />;
+}
+
+let popupWarned = false;
+
+/** 3D pop-up ending: the finished picture as a balloon toy, on its own see-through canvas. */
+function PopupView({ width, height }: { width: number; height: number }) {
+  const doc = useDocument((s) => s.doc);
+  const time = useAnimation((s) => s.time);
+  const animating = useAnimation((s) => s.playing || s.time > 0);
+  const host = useRef<HTMLDivElement>(null);
+  const stage = useRef<PopupStage | null>(null);
+  useSyncExternalStore(subscribePopup, popupVersion);
+  const on = popupOn(doc);
+  const start = useMemo(() => popupStart(doc), [doc]);
+  const warn = (e: unknown) => {
+    if (!popupWarned) console.warn('The 3D pop-up could not be drawn; the picture stays flat.', e);
+    popupWarned = true;
+  };
+  // The toy is made in the background as soon as the video plays, so it is ready at the end.
+  useEffect(() => {
+    if (!on || !animating || popupWarned) return;
+    const id = setTimeout(() => preparePopup(doc).catch(warn), 150);
+    return () => clearTimeout(id);
+  }, [doc, on, animating]);
+  useEffect(() => () => void (stage.current?.dispose(), (stage.current = null)), []);
+  const up = on && start !== null && time >= start && isPopupReady(doc);
+  useEffect(() => {
+    if (!up || !host.current) return;
+    try {
+      const s = (stage.current ??= new PopupStage());
+      const k = Math.min(1, 1600 / Math.max(width, height));
+      s.render(doc, time - start!, Math.round(width * k), Math.round(height * k));
+      s.canvas.className = 'layer-canvas';
+      if (s.canvas.parentElement !== host.current) host.current.append(s.canvas);
+    } catch (e) {
+      warn(e);
+      setPopupReady(null);
+    }
+  }, [up, doc, time, start, width, height]);
+  return <div ref={host} className="layer-raster" data-popup={up ? 'up' : 'off'} style={{ display: up ? undefined : 'none', pointerEvents: 'none' }} />;
 }
 
 /** Loop ending: the start of the video fades in over the end. */
@@ -282,6 +334,7 @@ export function SceneView() {
         {order.map((id) => (
           <LayerView key={id} id={id} width={width} height={height} />
         ))}
+        <PopupView width={width} height={height} />
         <ThemeView part="front" />
         <DrawToolsOverlay width={width} height={height} />
       </Bounce>

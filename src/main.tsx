@@ -1,3 +1,4 @@
+import { popupStart } from './engine/theme/fun';
 import { uiStore } from './stores/uiStore';
 import { animationStore } from '@/stores/animationStore';
 import { StrictMode } from 'react';
@@ -14,7 +15,7 @@ import { audibleClips } from './engine/audio/audioMix';
 import './styles/global.css';
 
 // Expose stores for debugging and automated tests.
-(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, uiStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor, scribbleIn, objectRings }, audioMix: () => import('./services/video/audioTrack').then((m) => m.renderMix), audibleClips };
+(window as unknown as { prodraw: unknown }).prodraw = { documentStore, selectionStore, toolStore, uiStore, viewStore, animationStore, renderComposite, drawAnim: { drawSchedule, pointAlong, scribbleFor, scribbleIn, objectRings }, audioMix: () => import('./services/video/audioTrack').then((m) => m.renderMix), audibleClips, popupStart, popup3d: () => import('./services/popup3d') };
 
 restoreLastProject().finally(() => {
   startAutosave();

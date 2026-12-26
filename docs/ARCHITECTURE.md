@@ -132,3 +132,13 @@ docs/             this file
 - **Face place and size:** `facePlan` shrinks eyes that would cover the lines around them; `StickerEditor.tsx` (in the Talking and Stickers dialogs) moves and resizes any moving sticker.
 - **Look:** `engine/story/talk.ts` works out the face (eyes follow the pen, the mouth opens with the voice's loudness `audio.env`) and one matrix for the whole picture (lean, stretch, squash around its foot) from the time alone. The matrix goes through the shape-moves code, so preview and export match.
 - **Story:** `talkPrompt.ts` joins shapes into at most 12 numbered steps, writes the prompt and reads the pasted answer; `talkPicture.ts` draws the numbered picture. The app calls no AI. The steps are saved in the project, so an answer still fits after a reload.
+
+## 3D pop-up ending
+
+`theme.popupFx` (Theme → Fun): when the picture is done it puffs up like a balloon toy, lifts off the page, tilts and jumps.
+
+- `engine/theme/popup.ts` is pure: which shapes are the toy (not a sky as big as the page), how it moves at a time, and the height map. Each coloured part is blown up like a soap film; small parts lie on top of big ones.
+- `services/popup3d.ts` draws it with three.js, which is loaded only when the option is on. `preparePopup` makes the skin (a picture of the finished drawing) and the heights once per picture; a `PopupStage` draws any moment on a see-through canvas as big as the page. The editor (`PopupView`) and the video export (`renderComposite({ popup })`) each have their own stage.
+- While the toy is up, `popupRest` gives the document without its shapes for the flat picture. If the toy is not ready or WebGL is missing, the flat picture simply stays.
+- `popupStart` in `fun.ts` puts it after the end cards, the happy dance and the written name; the other end effects start at its jump.
+- Stickers on the picture (eyes, mouth) are painted on the toy and stand still.

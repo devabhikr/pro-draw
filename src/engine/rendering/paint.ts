@@ -208,6 +208,8 @@ export interface SvgOptions {
   themeFront?: boolean;
   /** Fun end show (confetti, stars, text) over everything, when `time` is set (default true). */
   fun?: boolean;
+  /** Pens, brushes, hands and the colour box, when `time` is set (default true). */
+  tools?: boolean;
 }
 
 export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): string {
@@ -251,7 +253,7 @@ export function documentToSvg(doc: ProjectDocument, opts: SvgOptions = {}): stri
   }
   if (opts.themeFront ?? !transparent) parts.push(themeFrontMarkup(doc));
   // Pens, brushes and hands go above every layer.
-  if (opts.time !== undefined) parts.push(drawToolsMarkup(doc, opts.time, om, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
+  if (opts.time !== undefined && (opts.tools ?? true)) parts.push(drawToolsMarkup(doc, opts.time, om, (l) => layerShown(doc, l) && (!opts.layerIds || opts.layerIds.has(l.id))));
   if (opts.time !== undefined && (opts.fun ?? true)) parts.push(finishMarkup(doc, opts.time));
   // Loop ending: the start of the video fades in over the end.
   const mix = opts.time !== undefined && !opts.layerIds && !transparent ? loopMix(doc, opts.time) : 0;

@@ -382,6 +382,8 @@ export interface VideoTheme {
   glitterFx?: boolean;
   /** Your own hand pictures, used instead of the cartoon pen, brush and hand. */
   ownHand?: OwnHand;
+  /** At the end, the picture puffs up like a 3D balloon toy, tilts and jumps. */
+  popupFx?: boolean;
   /** At the end, a rainbow of colours sweeps across the picture. */
   rainbowFx?: boolean;
   /** Each part bounces when it is done colouring. */

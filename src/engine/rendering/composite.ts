@@ -10,7 +10,9 @@ import { documentToSvg } from './paint';
 import { peekSurface } from '../raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '../animation/reveal';
 import { boardColour, themeSvg } from '../theme/theme';
-import { finishScale } from '../theme/fun';
+import { finishMarkup, finishScale, popupStart } from '../theme/fun';
+import { popupRest } from '../theme/popup';
+import { resolveArt } from '../animation/realBrushArt';
 
 export interface CompositeOptions {
   scale?: number;
@@ -22,6 +24,8 @@ export interface CompositeOptions {
   canvas?: HTMLCanvasElement;
   /** Render reveal covers and draw & colour animations as they look at this timeline time (seconds). */
   time?: number;
+  /** Draws the 3D pop-up ending, `e` seconds into it, at this size (without it the flat picture stays). */
+  popup?: (doc: ProjectDocument, e: number, width: number, height: number) => HTMLCanvasElement;
   /** Don't keep the rendered vector image in the cache (video frames are each used once). */
   noCache?: boolean;
 }
@@ -80,13 +84,17 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
   });
   const lastVector = [...drawn].reverse().find((lid) => doc.layers[lid].type === 'vector');
 
+  // 3D pop-up ending: its shapes leave the flat picture and come back as a toy on top.
+  const popAt = opts.time !== undefined && opts.popup ? popupStart(doc) : null;
+  const rest = opts.time !== undefined ? popupRest(doc, popAt, opts.time) : null;
+
   // Batch consecutive vector layers into one SVG render.
   let batch: string[] = [];
   const flush = async () => {
     if (!batch.length) return;
     const last = batch.includes(lastVector!);
-    const withFront = !!front && last;
-    const svg = documentToSvg(doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time, themeBack: false, themeFront: withFront, fun: last });
+    const withFront = !!front && last && !rest;
+    const svg = documentToSvg(rest ?? doc, { transparent: true, width: W, height: H, layerIds: new Set(batch), time: opts.time, themeBack: false, themeFront: withFront, fun: last && !rest });
     if (withFront) front = '';
     batch = [];
     ctx.drawImage(await svgImage(svg, !opts.noCache), 0, 0, W, H);
@@ -124,6 +132,13 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
     ctx.restore();
   }
   await flush();
+  if (rest) {
+    ctx.drawImage(opts.popup!(doc, opts.time! - popAt!, W, H), 0, 0, W, H);
+    if (front) ctx.drawImage(await svgImage(front), 0, 0, W, H);
+    front = '';
+    const fun = resolveArt(finishMarkup(doc, opts.time!), 'data');
+    if (fun) ctx.drawImage(await svgImage(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${doc.canvas.width} ${doc.canvas.height}">${fun}</svg>`, false), 0, 0, W, H);
+  }
   ctx.restore();
   if (front) ctx.drawImage(await svgImage(front), 0, 0, W, H);
   // Loop ending: the start of the video fades in over the end.
