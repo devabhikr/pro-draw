@@ -8,7 +8,7 @@
 import type { AudioClip, PathObject, ProjectDocument, Vec2 } from '@/types/document';
 import { drawAnimTotal, drawSchedule, hasDrawAnim, insideRings, objectRings, picturePause, sameColour, type DrawItem } from '../animation/drawAnim';
 import { pictureGameMarkup, pictureWait } from './picture';
-import { talkSounds } from '../story/talk';
+import { talkEnd, talkSounds } from '../story/talk';
 import { friendPops } from '../story/friend';
 import { friendMarkup } from './friend';
 import { SILLY_OOPS, SILLY_WIPE, sillyOn } from './silly';
@@ -17,7 +17,8 @@ import { guessClips, guessVoiceOn, guessWait, WRONG_DIP, WRONG_LEN } from './gue
 import { voiceLength } from '../story/story';
 import { guessCardMarkup } from './guessCard';
 import { COUNT_RECAP_PER, countOn, countRecapLen, countRecapMarkup } from './count';
-import { nameTraceMarkup } from './nameTrace';
+import { nameTraceEnd, nameTraceMarkup } from './nameTrace';
+import { POPUP_LEN, POPUP_PUFF, POPUP_SHOW, popupOn, popupToy } from './popup';
 import { learnLang, learnOn, recapLen, recapMarkup, recapPer } from './learn';
 import { colourVoice, sayNamesOn } from './colourVoice';
 import { colorOfPaint } from '@/stores/toolStore';
@@ -49,9 +50,21 @@ function rng(seed: number) {
 export function finishStart(doc: ProjectDocument): number | null {
   if (!themeOf(doc).finishFx) return null;
   const total = drawAnimTotal(doc);
-  if (total <= 0) return null;
-  // After the "we learned colours" and "let's count" cards, when there are some.
-  return total + FINISH_DELAY + cardsLen(doc);
+  return total <= 0 ? null : showAt(doc, total);
+}
+
+/** When the end effects start: after the "we learned colours" and "let's count" cards, and at the jump of the 3D pop-up, when there are some. */
+function showAt(doc: ProjectDocument, total: number): number {
+  const p = popupStart(doc);
+  return p === null ? total + FINISH_DELAY + cardsLen(doc) : p + POPUP_SHOW;
+}
+
+/** When the finished picture starts to pop up in 3D (after the end cards, the happy dance and the written name), or null when it is off. */
+export function popupStart(doc: ProjectDocument): number | null {
+  if (!popupOn(doc)) return null;
+  const total = drawAnimTotal(doc);
+  if (total <= 0 || !popupToy(doc)) return null;
+  return Math.max(total + FINISH_DELAY + cardsLen(doc), talkEnd(doc), nameTraceEnd(doc));
 }
 
 /** Seconds of end cards (learned colours, then counting). */
@@ -108,7 +121,8 @@ export const finishEnd = (doc: ProjectDocument) => {
   const c = cheerAt(doc);
   const rb = rainbowStart(doc);
   const m = magicStart(doc);
-  return Math.max(s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN, rb === null ? 0 : rb + RAINBOW_LEN, m === null ? 0 : m + MAGIC_FINISH_LEN);
+  const p = popupStart(doc);
+  return Math.max(p === null ? 0 : p + POPUP_LEN, s === null ? 0 : s + FINISH_LEN, cards && total > 0 ? total + FINISH_DELAY + cards : 0, c === null ? 0 : c + CHEER_LEN, rb === null ? 0 : rb + RAINBOW_LEN, m === null ? 0 : m + MAGIC_FINISH_LEN);
 };
 
 // ---------------------------------------------------------------- magic effects
@@ -118,7 +132,7 @@ export function magicStart(doc: ProjectDocument): number | null {
   if (!magicFinishOn(doc)) return null;
   const total = drawAnimTotal(doc);
   if (total <= 0) return null;
-  return finishStart(doc) ?? total + FINISH_DELAY + cardsLen(doc);
+  return showAt(doc, total);
 }
 
 /** Parts that get a star pop when coloured: where, how big and when. */
@@ -170,7 +184,7 @@ export function rainbowStart(doc: ProjectDocument): number | null {
   if (!themeOf(doc).rainbowFx) return null;
   const total = drawAnimTotal(doc);
   if (total <= 0) return null;
-  return finishStart(doc) ?? total + FINISH_DELAY + cardsLen(doc);
+  return showAt(doc, total);
 }
 
 /** Size of a part's bounce at `k` seconds after it is done (1 = normal size). */
@@ -226,7 +240,7 @@ export function cheerAt(doc: ProjectDocument): number | null {
   if (!themeOf(doc).cheerSfx) return null;
   const total = drawAnimTotal(doc);
   if (total <= 0) return null;
-  return (finishStart(doc) ?? total + FINISH_DELAY + cardsLen(doc)) + 0.2;
+  return (showAt(doc, total)) + 0.2;
 }
 
 /** Joins time spans that are less than `gap` apart. */
@@ -407,7 +421,8 @@ export function splashMarkup(p: Vec2, r: number, colour: string, f: number, seed
 /** Scale of the picture at time t (a happy bounce when it is finished), around the page centre. */
 export function finishScale(doc: ProjectDocument, t: number): number {
   const s = finishStart(doc);
-  if (s === null || t < s || t > s + 0.9) return 1;
+  // In 3D the picture jumps instead.
+  if (s === null || t < s || t > s + 0.9 || popupOn(doc)) return 1;
   const p = (t - s) / 0.9;
   return 1 + 0.06 * Math.sin(p * Math.PI * 2) * (1 - p);
 }
@@ -555,6 +570,8 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
   cr?.groups.forEach((_, i) => out.push(clip(`count-card-${i}`, 'sfx:ding', cr.start + 0.4 + i * COUNT_RECAP_PER, 1.5, 0.4)));
   const s = finishStart(doc);
   if (s !== null) out.push(clip('fun-tada', 'sfx:tada', s, 1.8, 0.6), clip('fun-clap', 'sfx:clap', s + 0.5, 2.4, 0.6));
+  const pop = popupStart(doc);
+  if (pop !== null) out.push(clip('popup-magic', 'sounds/fx/magic.mp3', Math.max(0, pop - 0.1), 2.52, 0.6), clip('popup-puff', 'sounds/fx/xylo-up.mp3', pop + POPUP_PUFF, 1.584, 0.7), clip('popup-jump', 'sounds/fx/bounce.mp3', pop + POPUP_SHOW - 0.1, 1.608, 0.7));
   const fx = drawSfxTimes(doc);
   const pen = fx.marker ? 'sfx:marker' : 'sfx:pencil';
   fx.scratch.forEach(([a, b], i) => out.push({ ...clip(`sfx-scratch-${i}`, pen, a, 2, 0.55), duration: b - a, trimStart: ((i * 0.37) % 1) * 1, fadeIn: 0.05, fadeOut: 0.12, loop: true }));

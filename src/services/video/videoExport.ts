@@ -14,6 +14,8 @@
  */
 import { paintRealBrush } from '../realBrush';
 import type { ProjectDocument } from '@/types/document';
+import { popupOn } from '@/engine/theme/popup';
+import { PopupStage, preparePopup } from '../popup3d';
 import { renderComposite } from '@/engine/rendering/composite';
 import { WebmMuxer } from './webmMuxer';
 import { Mp4Muxer } from './mp4Muxer';
@@ -315,6 +317,18 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
   // Real brush: paint every line and colour picture before the frames (normal pen and brush if it cannot run).
   await paintRealBrush(doc).catch((e) => console.warn('Real brush could not paint; using the normal pen and brush.', e));
   if (signal?.aborted) throw new ExportCancelled();
+  // 3D pop-up ending: make the toy first (the flat picture stays if this computer cannot draw 3D).
+  let stage: PopupStage | null = null;
+  if (popupOn(doc)) {
+    await preparePopup(doc)
+      .then(() => (stage = new PopupStage()))
+      .catch((e) => console.warn('The 3D pop-up could not be drawn; the picture stays flat.', e));
+    if (signal?.aborted) {
+      (stage as PopupStage | null)?.dispose();
+      throw new ExportCancelled();
+    }
+  }
+  const popup = stage && ((d: ProjectDocument, e: number, w: number, h: number) => stage!.render(d, e, w, h));
   await backend.start(width, height, s.fps, s.bitrate);
   if (sound.audio) backend.setAudio!(sound.audio);
   const scale = height / doc.canvas.height;
@@ -329,7 +343,7 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
       if (signal?.aborted) throw new ExportCancelled();
       const t = i / s.fps;
       // Video frames always have an opaque background.
-      const img = await renderComposite(doc, { scale, time: t, canvas: frameCanvas, transparent: false, noCache: true });
+      const img = await renderComposite(doc, { scale, time: t, canvas: frameCanvas, transparent: false, noCache: true, popup: popup ?? undefined });
       octx.fillStyle = doc.canvas.transparent ? '#ffffff' : doc.canvas.background;
       octx.fillRect(0, 0, width, height);
       octx.drawImage(img, 0, 0, width, height);
@@ -342,5 +356,7 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
   } catch (e) {
     backend.cancel();
     throw e;
+  } finally {
+    (stage as PopupStage | null)?.dispose();
   }
 }
