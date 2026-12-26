@@ -66,6 +66,18 @@ const SHOTS = process.env.SHOTS || '';
   st = await stickers();
   assert.equal(st.length, 2);
 
+  // The same in the stickers box: tap one, change its size.
+  await page.getByTestId('open-stickers').click();
+  await page.getByTestId('sticker-editor').scrollIntoViewIfNeeded();
+  await page.locator('[data-part=talk]').click({ force: true });
+  await page.getByTestId('sticker-size').locator('input').focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-sticker-size.png` });
+  const grown = await stickers();
+  assert.ok(grown[1].s > st[1].s && grown[0].s === st[0].s, 'only the tapped sticker is bigger');
+  await page.click('.modal footer .btn');
+
   // In the video they move: two times give different pictures.
   const frames = await page.evaluate(async () => {
     const p = window.prodraw;

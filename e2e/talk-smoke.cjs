@@ -63,6 +63,23 @@ const SHOTS = process.env.SHOTS || '';
   assert.equal(count, Object.keys(d.story.lines).length, 'every line is in the list');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-talk-lines.png` });
 
+  // The face: drag the mouth, and make the eyes smaller.
+  const part = (x, v) => Object.values(x.objects).find((o) => o.sticker?.variant === v).transform;
+  await page.getByTestId('sticker-editor').scrollIntoViewIfNeeded();
+  const m = await page.locator('[data-part=talk-mouth] circle').boundingBox();
+  await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+  await page.mouse.down();
+  const page2doc = (await doc()).canvas.width / (await page.locator('.sticker-editor > svg').boundingBox()).width;
+  await page.mouse.move(m.x + m.width / 2 + 10, m.y + m.height / 2 + 5, { steps: 3 });
+  await page.mouse.up();
+  await page.getByTestId('face-eyes').locator('input').focus();
+  await page.keyboard.press('ArrowLeft');
+  const moved = await doc();
+  assert.ok(Math.abs(part(moved, 'talk-mouth').x - part(d, 'talk-mouth').x - 10 * page2doc) < page2doc * 1.5, 'the mouth follows the finger');
+  assert.ok(part(moved, 'talk-left').scaleX < part(d, 'talk-left').scaleX, 'left eye smaller');
+  assert.equal(part(moved, 'talk-left').scaleX, part(moved, 'talk-right').scaleX, 'both eyes the same');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-talk-face.png` });
+
   // Another feeling for the first line.
   assert.equal(await page.getByTestId('story-text').first().inputValue(), 'Let us draw!', 'the pen starts');
   const lineRow = page.locator('[data-testid=story-row]:not(.pen)').first();

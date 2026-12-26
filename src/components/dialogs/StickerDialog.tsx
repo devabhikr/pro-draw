@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { STICKERS, stickerBody } from '@/engine/theme/stickers';
 import { Dialog, closeDialog } from './Dialogs';
+import { StickerEditor } from './StickerEditor';
 import * as cmd from '@/app/commands';
 
 /** Seconds since the dialog opened, so the previews move. */
@@ -27,7 +28,7 @@ export function StickerDialog() {
         </button>
       }
     >
-      <p className="note">Tap a sticker to put it on the picture. Then drag it to move it, and pull its corners to make it bigger or turn it.</p>
+      <p className="note">Tap a sticker to put it on the picture. Then drag it to move it, and pull its corners to make it bigger or turn it. The stickers on your picture can be changed here too, at the bottom.</p>
       <div className="seg" role="radiogroup" aria-label="When it shows">
         <button type="button" className={appear === 'done' ? 'active' : ''} onClick={() => setAppear('done')}>
           Show when the picture is done
@@ -54,6 +55,7 @@ export function StickerDialog() {
           </button>
         ))}
       </div>
+      <StickerEditor />
     </Dialog>
   );
 }

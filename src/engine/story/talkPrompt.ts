@@ -324,9 +324,17 @@ export function facePlan(doc: ProjectDocument, a: Pick<TalkAnswer, 'eyes' | 'mou
   ];
   const gap = Math.max(W * 0.02, Math.hypot(eyes[1].x - eyes[0].x, eyes[1].y - eyes[0].y));
   // The two eyes never touch, however big the AI wants them.
-  const eye = Math.min(gap * 0.94, Math.max(gap * 0.45, a.eyeSize ? a.eyeSize * W : gap * 0.7));
+  const wanted = Math.min(gap * 0.94, Math.max(gap * 0.3, a.eyeSize ? a.eyeSize * W : gap * 0.7));
   const mouth = mouthAt ?? { x: (eyes[0].x + eyes[1].x) / 2, y: (eyes[0].y + eyes[1].y) / 2 + gap * 0.9 };
-  const mouthWidth = Math.min(gap * 1.6, Math.max(gap * 0.5, a.mouthSize ? a.mouthSize * W : gap * 0.85));
+  const wide = Math.min(gap * 1.6, Math.max(gap * 0.3, a.mouthSize ? a.mouthSize * W : gap * 0.85));
+  // Eyes that would cover the lines around them (a window, the edge of a roof) are made smaller, but not tiny.
+  // The picture's own eyes and mouth do not count: the new ones take their place.
+  const under = new Set(ownFace(doc, { eyes, eye: wanted, mouth, mouthWidth: wide }, Object.keys(doc.objects)));
+  const lines = Object.values(doc.objects).filter((o) => !o.sticker && o.visible && !under.has(o.id)).flatMap((o) => objectRings(o));
+  const room = (p: Point) => lines.reduce((m, l) => l.pts.reduce((n, q, i) => Math.min(n, segmentDistance(p, l.pts[Math.max(0, i - 1)], q)), m), Infinity);
+  const eye = Math.min(wanted, Math.max(wanted * 0.55, Math.min(room(eyes[0]), room(eyes[1])) * 2.2));
+  // The mouth goes with the eyes.
+  const mouthWidth = Math.min(wide, eye * 1.5);
   return { eyes, eye, mouth, mouthWidth };
 }
 

@@ -17,6 +17,7 @@ import * as story from '@/app/storyCommands';
 import * as talk from '@/app/talkCommands';
 import { Select } from '../common/Fields';
 import { closeDialog, Dialog } from './Dialogs';
+import { StickerEditor } from './StickerEditor';
 import { MakeVoices, numbered, StepRow, useListen } from './StoryDialog';
 
 /** What you typed stays while the app is open (you go to the AI chat and come back). */
@@ -203,7 +204,8 @@ export function TalkDialog() {
           </details>
           {t.on && (
             <>
-              <p className="note">Read the lines once: the AI can make mistakes. An eye in the wrong place? Close this and drag it.</p>
+              <p className="note">Look at the face and read the lines once: the AI can make mistakes.</p>
+              <StickerEditor />
               <MakeVoices need={need} info={info} testid="talk-make">
                 <Select label="Voice" value={s.voice} options={voiceChoices(s.lang, s.voice)} onChange={(v) => story.setStoryVoice(v)} />
                 {info?.engine !== 'pc' && (
