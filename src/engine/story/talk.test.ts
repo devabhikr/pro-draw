@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectDocument, StoryLine } from '@/types/document';
 import { createDocument, createPathObject } from '@/services/projectService';
-import { applyTalkAnswer, jokeOn, prepareTalk, setJoke, stopTalking, talkOf } from '@/app/talkCommands';
+import { addAnswer, applyTalkAnswer, jokeOn, penOn, prepareTalk, setJoke, setPen, stopTalking, talkOf } from '@/app/talkCommands';
 import { documentStore } from '@/stores/documentStore';
 import { addObject, updateLayer } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, drawSchedule, FACE_POP } from '../animation/drawAnim';
 import { stickersEnd } from '../theme/stickers';
 import { documentToSvg } from '../rendering/paint';
-import { DEFAULT_STORY, jokeKey, storySteps } from './story';
+import { DEFAULT_STORY, jokeKey, PEN_START, penKey, shapeSteps, storySteps, voiceKey, voiceReady, voiceTag } from './story';
+import { friendAt, friendTurns } from './friend';
 import { faceAt, talkCues, talkFace, talkMove } from './talk';
 import { talkPictureSvg } from './talkPicture';
 import { planJoke, readTalkAnswer, TALK_MOVES, talkPrompt, talkSteps } from './talkPrompt';
@@ -216,5 +217,85 @@ describe('talking picture: the AI story', () => {
     d = documentStore.getState().doc;
     expect(Object.values(d.objects).some((o) => o.sticker)).toBe(false);
     expect(d.objects[steps[3].ids[0]].visible).toBe(true);
+  });
+});
+
+describe('talking picture: the pen talks back', () => {
+  const pen = (text: string): StoryLine => ({ text, by: 'pen' });
+
+  it('says hello before the first line, and answers right after the picture; everything waits', () => {
+    const plain = doc();
+    const [a, b] = storySteps(plain).map((s) => s.id);
+    const lines = { [a]: { text: 'Where am I?', feel: 'scared' as const }, [b]: { text: 'Hi', feel: 'happy' as const } };
+    const d = talking(plain, { ...lines, [PEN_START]: pen('Let us draw a box!'), [penKey(a)]: pen('I am here!') });
+    const quiet = shapeSteps(storySteps(talking(plain, lines)));
+    const steps = storySteps(d);
+    expect(steps.map((s) => s.id).slice(0, 4)).toEqual([PEN_START, a, penKey(a), b]);
+    const [hello, first, reply, second] = steps;
+    expect(first.start).toBeGreaterThan(hello.say!.end);
+    expect(reply.say!.start).toBeGreaterThan(first.say!.end);
+    expect(second.start).toBeGreaterThan(reply.say!.end);
+    expect(second.end - second.start).toBeCloseTo(quiet[1].end - quiet[1].start, 5);
+    // The picture stands still and listens, and does not take the words for its own.
+    expect(talkCues(d).map((c) => c.id)).toEqual([a, b]);
+    const mid = (reply.say!.start + reply.say!.end) / 2;
+    expect(talkMove(d, mid)).toBeNull();
+    expect(talkFace(d, mid).look.x).toBeGreaterThan(0);
+    expect(faceAt(d)).toBeGreaterThan(hello.say!.end);
+    expect(documentToSvg(d, { time: mid })).toContain('data-pen-talk="pen"');
+    expect(friendAt(d, first.start + 0.1)).toBeNull();
+    expect(friendTurns(d).map((x) => x.as)).toEqual(['hello', 'answer', 'show']);
+    expect(talkSteps(d).flatMap((s) => s.ids)).toEqual(storySteps(plain).map((s) => s.id));
+  });
+
+  it('the brush says sorry while the wrong colour is still on, and answers a tickle when the part is done', () => {
+    const plain = doc(2, true);
+    const [a, b, c] = storySteps(plain).map((s) => s.id);
+    const base = talking(plain, { [a]: { text: 'Hello', feel: 'happy' }, [jokeKey(b)]: { text: 'No! Not red!', feel: 'angry' }, [penKey(jokeKey(b))]: pen('Oh, sorry!'), [c]: { text: 'Hi hi', feel: 'ticklish' }, [penKey(c)]: pen('All done!') });
+    const d = { ...base, story: { ...base.story!, talk: { ...base.story!.talk!, joke: { id: b, colour: '#e53935' } } } };
+    const at = (id: string) => drawSchedule(d, layerOf(d)).items.find((i) => i.objectId === id)!;
+    const sorry = at(b).jokeReply!;
+    expect(sorry.start).toBeGreaterThan(at(b).jokeSay!.end);
+    expect(at(b).fillStart).toBeGreaterThan(sorry.end);
+    const svg = documentToSvg(d, { time: sorry.start + 0.3 });
+    expect(svg).toContain(`silly-${b}`);
+    expect(svg).toContain('data-pen-talk="brush"');
+    expect(at(c).reply!.start).toBeGreaterThanOrEqual(at(c).fillEnd);
+    expect(drawAnimTotal(d)).toBeGreaterThan(at(c).reply!.end);
+  });
+
+  it('has its own voice, not the cute one', () => {
+    const s = { voice: 'st-hi-F4', talk: { on: true, what: '', nature: '', steps: [], cute: true, penVoice: 'st-hi-F2' } };
+    expect(voiceTag(s)).toBe('st-hi-F4~cute');
+    expect(voiceTag(s, { by: 'pen' })).toBe('st-hi-F2');
+    const audio = { src: 'data:x', length: 1, from: 'voice' as const, key: voiceKey('st-hi-F2', 'Hi') };
+    expect(voiceReady(s, { text: 'Hi', by: 'pen', audio })).toBe(true);
+    expect(voiceReady(s, { text: 'Hi', audio })).toBe(false);
+  });
+
+  it('reads what the pen says from the answer, and puts ready-made lines when there is nothing', () => {
+    const rows = '1 | body | scared | jump | Where am I?\n2 | dot | happy | hop | Hello!';
+    const a = readTalkAnswer(`${rows}\nPEN START: Let us go!\n**PEN:** 1 | I am here!\n| PEN | 2 | Hi hi! |\nPEN WRONG: Oh, sorry!`, 2);
+    expect(a.lines).toHaveLength(2);
+    expect(a.pen).toEqual({ start: 'Let us go!', wrong: 'Oh, sorry!', answers: [{ step: 1, text: 'I am here!' }, { step: 2, text: 'Hi hi!' }] });
+
+    documentStore.getState().load(doc());
+    const { steps } = prepareTalk({ what: 'box', nature: 'scared' }, 'en');
+    expect(talkPrompt(documentStore.getState().doc, talkOf(documentStore.getState().doc), 'en')).toContain('PEN START');
+    const answer = readTalkAnswer(steps.map((_, i) => `${i + 1} | part | scared | jump | Line ${i + 1}`).join('\n') + '\nPEN: 1 | I am here!', steps.length);
+    applyTalkAnswer(answer, { order: true, hideOwn: true, joke: true, pen: true });
+    const now = () => documentStore.getState().doc;
+    const texts = () => Object.values(now().story!.lines).filter((l) => l.by === 'pen').map((l) => l.text);
+    expect(texts()).toContain('I am here!');
+    expect(texts()).toContain("Come on, let's draw a box!");
+    setPen(false);
+    expect(penOn(now())).toBe(false);
+    expect(storySteps(now()).some((s) => s.pen)).toBe(false);
+    setPen(true);
+    expect(texts().length).toBeGreaterThanOrEqual(2);
+    setPen(false);
+    const id = shapeSteps(storySteps(now()))[0].id;
+    addAnswer(id);
+    expect(storySteps(now()).filter((s) => s.pen).map((s) => s.id)).toEqual([penKey(id)]);
   });
 });

@@ -2,20 +2,22 @@
 import type { Id, ProjectDocument, StoryLine, StorySettings } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { toast, uiStore } from '@/stores/uiStore';
-import { storyOf, storySteps, talkOn, voiceKey, voiceReady, voiceTag } from '@/engine/story/story';
+import { cuteLine, shapeSteps as onlyShapes, storyOf, storySteps, talkOn, voiceKey, voiceOf, voiceReady, voiceTag } from '@/engine/story/story';
 import { templateLines } from '@/engine/story/templates';
 import { picturePause } from '@/engine/animation/drawAnim';
 import { pictureAnswer } from '@/engine/theme/picture';
 import { loadSource, loudness, readAudioBlob } from '@/services/audio/audioSources';
-import { CANNOT_SAY, CUTE_PITCH, defaultVoice, speak, voiceInfo, wavBlob } from '@/services/story/piper';
+import { CANNOT_SAY, CUTE_PITCH, defaultVoice, penVoiceFor, speak, voiceInfo, wavBlob } from '@/services/story/piper';
 import { sayInBackground } from '@/services/story/voiceMaker';
 import { findLineStarts, parsePlainLines, parseScript, placeScript, trimQuiet, type ScriptLine } from '@/engine/story/script';
 import type { EditedVoice, VoiceMark } from '@/engine/story/voiceEdit';
 import { fitToAnimation, growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
-/** The steps without the talking picture's wrong-colour joke. */
-const shapeSteps = (d: ProjectDocument) => storySteps(d).filter((s) => !s.joke);
+/** The steps that are shapes (not the talking picture's joke, not what its pen says). */
+const shapeSteps = (d: ProjectDocument) => onlyShapes(storySteps(d));
+/** Another voice for the pen when the picture's voice or language changed so that the old one does not fit. */
+const withPenVoice = (s: StorySettings): StorySettings => (s.talk?.penVoice ? { ...s, talk: { ...s.talk, penVoice: penVoiceFor(s.voice, s.lang, s.talk.penVoice) } } : s);
 
 function setStory(label: string, fn: (s: StorySettings, d: ProjectDocument) => StorySettings, join = false) {
     documentStore.getState().apply(label, (d) => {
@@ -55,11 +57,16 @@ export function setStoryVolume(volume: number) {
 
 /** New language: its first voice, and fresh ready-made lines (your own lines stay). */
 export function setStoryLang(lang: StorySettings['lang']) {
-  setStory('Story language', (s, d) => filled({ ...s, lang, voice: voiceInfo(s.voice)?.engine === 'pc' ? `pc-${lang}` : voiceInfo(s.voice)?.lang === lang ? s.voice : defaultVoice(lang) }, d));
+  setStory('Story language', (s, d) => filled(withPenVoice({ ...s, lang, voice: voiceInfo(s.voice)?.engine === 'pc' ? `pc-${lang}` : voiceInfo(s.voice)?.lang === lang ? s.voice : defaultVoice(lang) }), d));
 }
 
 export function setStoryVoice(voice: string) {
-  setStory('Story voice', (s) => ({ ...s, voice }));
+  setStory('Story voice', (s) => {
+    // Another kind of voice: the pen changes too, so there is only one to download.
+    const same = voiceInfo(s.voice)?.engine === voiceInfo(voice)?.engine;
+    const next = { ...s, voice };
+    return s.talk?.penVoice && !same ? { ...next, talk: { ...s.talk, penVoice: penVoiceFor(voice, s.lang) } } : withPenVoice(next);
+  });
 }
 
 /** Puts fun ready-made lines on the steps (lines you wrote stay). */
@@ -92,7 +99,7 @@ export function clearLineVoice(id: Id) {
 /** Your own recorded voice for a step. */
 export async function setLineRecording(id: Id, rec: { src: string; length: number }) {
   const env = loudness(await loadSource(rec.src));
-  setStory('Record story voice', (s) => withLine(s, id, { text: s.lines[id]?.text ?? '', own: s.lines[id]?.own, audio: { src: rec.src, length: rec.length, from: 'mic', env } }));
+  setStory('Record story voice', (s) => withLine(s, id, { ...s.lines[id], text: s.lines[id]?.text ?? '', audio: { src: rec.src, length: rec.length, from: 'mic', env } }));
 }
 
 /** Your voice clip for the PC voice to copy (kept as a short WAV), or null to use its built-in voice. */
@@ -170,13 +177,14 @@ export async function makeVoices(): Promise<void> {
       const id = need[0];
       const s = storyOf(d);
       const text = s.lines[id].text;
-      const tag = voiceTag(s);
-      const pc = voiceInfo(s.voice)?.engine === 'pc';
+      const tag = voiceTag(s, s.lines[id]);
+      const voice = voiceOf(s, s.lines[id]);
+      const pc = voiceInfo(voice)?.engine === 'pc';
       const say = () => show(`Making voice ${done + 1} of ${total}${pc ? ' on your PC (this can take a while)' : ''}…`, done / total);
       say();
       const wav = await (pc
-        ? speak(s.voice, text, undefined, { ref: s.pc?.ref?.src, expressive: s.pc?.expressive })
-        : sayInBackground(s.voice, text, s.talk?.on && s.talk.cute ? CUTE_PITCH : 1, (loaded, all) =>
+        ? speak(voice, text, undefined, { ref: s.pc?.ref?.src, expressive: s.pc?.expressive })
+        : sayInBackground(voice, text, cuteLine(s, s.lines[id]) ? CUTE_PITCH : 1, (loaded, all) =>
             loaded < all ? show(`Getting the voice ready: ${Math.round(loaded / 1048576)} of ${Math.round(all / 1048576)} MB`, loaded / all) : say(),
           )
       ).catch((e: Error) => {
@@ -190,7 +198,7 @@ export async function makeVoices(): Promise<void> {
       await whenStill();
       // Only when the text and the voice did not change while it was being made.
       const now = storyOf(doc());
-      if (doc().id !== project || !now.lines[id] || voiceKey(voiceTag(now), now.lines[id].text) !== audio.key) continue;
+      if (doc().id !== project || !now.lines[id] || voiceKey(voiceTag(now, now.lines[id]), now.lines[id].text) !== audio.key) continue;
       setStory(MAKE, (cur) => withLine(cur, id, { ...cur.lines[id], audio }), done > 0);
       done++;
     }

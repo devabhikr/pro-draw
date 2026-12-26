@@ -17,7 +17,7 @@ import { applyToPoint, fromTransform, toSvgMatrix } from '../math/matrix';
 import { flatten, length as cubicLength } from '../bezier/cubic';
 import { geometryBounds, segments, toSvgPathData } from '../paths/pathOps';
 import { worldBounds } from '../selection/geometry';
-import { jokeKey, sayLength, talkOn, voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
+import { jokeKey, PEN_START, penKey, sayLength, talkOn, voiceLength, VOICE_FAST, VOICE_PAD, VOICE_SLOW } from '../story/story';
 import { bounceScale, dipTime, glitterFx, glitterOn, isGlitter, pickFx, splashMarkup } from '../theme/fun';
 import { magicPickMarkup, magicPickOn } from '../theme/magic';
 import { badgeMarkup, COUNT_MAX, COUNT_PAUSE, COUNT_STAY, countOn } from '../theme/count';
@@ -234,6 +234,8 @@ export interface DrawItem {
   sillyOops?: number;
   /** Talking picture: when it says no to the wrong colour. */
   jokeSay?: { start: number; end: number };
+  /** Talking picture: when the brush answers that. */
+  jokeReply?: { start: number; end: number };
   /** A small black part filled in with the pen during the line step (no palette, no brush). */
   ink?: boolean;
   /** Lines layer: black parts are filled in right after this line, until `end`; `id` is the last one of `ids`. */
@@ -242,6 +244,10 @@ export interface DrawItem {
   move?: ShapeMove;
   /** Talking picture: when it says this shape's line. The next step waits until it is said. */
   say?: { start: number; end: number };
+  /** Talking picture: when the pen or the brush answers that line. */
+  reply?: { start: number; end: number };
+  /** Talking picture, first shape only: when the pen says hello, before it starts to draw. */
+  intro?: { start: number; end: number };
   /** Talking picture: its eyes and mouth pop up now (just before its first line). */
   faceAt?: number;
 }
@@ -251,6 +257,9 @@ const SAY_GAP = 0.2;
 export const FACE_POP = 1.2;
 /** A short line still gets this long, so its move can be seen to the end. */
 const MIN_ACT = 2;
+/** The same for an answer of the pen, and the time it takes to pop up before it says hello. */
+const MIN_REPLY = 1.2;
+const PEN_POP = 0.7;
 /** Wrong-colour joke: it looks at the wrong colour this long before it says no. */
 const JOKE_BEAT = 0.45;
 
@@ -442,6 +451,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     it.say = { start: at, end: at + n };
     t = at + n + VOICE_PAD;
     talkEnd = t;
+    answer(it);
   };
   /** The line is said while the part is being coloured; the next step waits for it. */
   const sayWhile = (it: DrawItem) => {
@@ -450,7 +460,24 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     it.say = { start: it.fillStart, end };
     t = Math.max(t, end + VOICE_PAD);
     talkEnd = Math.max(talkEnd, end + VOICE_PAD);
+    answer(it);
   };
+  const replyLength = (id: Id) => {
+    const n = sayLength(doc, penKey(id));
+    return n > 0 ? Math.max(MIN_REPLY, n) : 0;
+  };
+  /** The pen or the brush answers the line that was just said. */
+  const answer = (it: DrawItem) => {
+    const n = talking && !it.reply ? replyLength(it.objectId) : 0;
+    if (!n) return;
+    it.reply = { start: t, end: t + n };
+    t += n + VOICE_PAD;
+    talkEnd = Math.max(talkEnd, t);
+  };
+  // The pen says hello first; whatever starts at the beginning waits for it.
+  const hello = talking && !before ? sayLength(doc, PEN_START) : 0;
+  const intro = hello > 0 ? { start: t + PEN_POP, end: t + PEN_POP + Math.max(MIN_REPLY, hello) } : null;
+  if (intro) t = intro.end + VOICE_PAD * 2;
   const drawTime = (id: Id) => {
     if (linesShown) return 0;
     const dd = drawDuration(doc.objects[id], a);
@@ -478,12 +505,12 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
   }
   const gl = guessed.size ? guessLen(doc) : 0;
   // Wrong-colour fun: the biggest few parts (not asked about) get a silly colour first.
-  type Silly = { len: number; colour: string; paint: number; oops: number; say: number };
+  type Silly = { len: number; colour: string; paint: number; oops: number; say: number; reply: number };
   const silly = new Map<Id, Silly>();
-  const sillyTime = (id: Id, colour: string, say = 0): Silly => {
+  const sillyTime = (id: Id, colour: string, say = 0, reply = 0): Silly => {
     const fill = fillDuration(doc.objects[id], a, bg, doc);
-    const oops = say ? JOKE_BEAT + say + 0.15 : SILLY_OOPS;
-    return { len: sillyLen(fill, oops), colour, paint: sillyPaint(fill), oops, say };
+    const oops = say ? JOKE_BEAT + say + (reply ? VOICE_PAD + reply : 0) + 0.15 : SILLY_OOPS;
+    return { len: sillyLen(fill, oops), colour, paint: sillyPaint(fill), oops, say, reply };
   };
   if (a.palette && pick > 0 && sillyOn(doc)) {
     const coloured = ids.filter((id) => fillDuration(doc.objects[id], a, bg, doc) > 0);
@@ -512,7 +539,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     const said = sayLength(doc, jokeKey(joke.id));
     const say = said && Math.max(MIN_ACT, said);
     const inBox = ids.some((id) => fillDuration(doc.objects[id], a, bg, doc) > 0 && fillColor(doc.objects[id]).toLowerCase() === joke.colour);
-    if (say > 0 && inBox) silly.set(joke.id, sillyTime(joke.id, joke.colour, say));
+    if (say > 0 && inBox) silly.set(joke.id, sillyTime(joke.id, joke.colour, say, replyLength(jokeKey(joke.id))));
   }
   /** It can only say no once its face is there. */
   const sillyOf = (id: Id) => {
@@ -594,6 +621,7 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
     if (!sl?.say) return;
     const start = it.pickStart + (it.guess ?? 0) + SILLY_GO + sl.paint + JOKE_BEAT;
     it.jokeSay = { start, end: start + sl.say };
+    if (sl.reply) it.jokeReply = { start: it.jokeSay.end + VOICE_PAD, end: it.jokeSay.end + VOICE_PAD + sl.reply };
   };
   // Shape moves: the next part is not worked on before the last one has settled (the trip to the colours may overlap).
   let settled = 0;
@@ -691,6 +719,13 @@ function scheduleOf(doc: ProjectDocument, layer: Layer & { drawAnim: DrawAnimati
       const at = inkFromLines.get(id);
       if (at) items.push({ objectId: id, drawStart: at[0], drawEnd: at[0], pickStart: at[0], fillStart: at[0], fillEnd: at[1], ink: true });
     }
+  // The first layer that waits for no other one has the pen's hello.
+  const waits = (l: Layer & { drawAnim: DrawAnimation }) => {
+    const other = l.drawAnim.startAfter ? doc.layers[l.drawAnim.startAfter] : undefined;
+    return hasDrawAnim(other) && layerShown(doc, other);
+  };
+  const firstLayer = doc.layerOrder.map((id) => doc.layers[id]).find((l) => hasDrawAnim(l) && layerShown(doc, l) && !waits(l));
+  if (intro && items.length && layer.id === firstLayer?.id) items[0].intro = intro;
   const inkEnd = Math.max(0, ...[...inkAt.values()].map((x) => x[1]));
   const total = Math.max(inkEnd, talkEnd, settled, items.length ? Math.max(...items.map((i) => Math.max(i.drawEnd, i.fillEnd))) : 0);
   const res = { doc: doc.objects, layers: doc.layers, ink: inkAt.size ? inkAt : undefined, story: doc.story, theme: doc.theme, style: doc.style, bg, after, items, total: Math.max(total, pause !== undefined ? pause + gpLen : 0), pause, talked };
@@ -1636,16 +1671,26 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
   if (talkOn(doc)) {
     /** The line was said after the shape was coloured (else after it was drawn). */
     const afterColour = (i: DrawItem) => i.fillEnd > i.fillStart && i.say!.start >= i.fillStart;
-    const it = items.find((i) => i.say && (!afterColour(i) || i.say.start >= i.fillEnd) && t >= (i.faceAt ?? i.say.start) - SAY_GAP && t < i.say.end + VOICE_PAD);
+    /** From when to when the page is free for the picture and what the pen answers (a tickle is said under the brush). */
+    const free = (i: DrawItem): [number, number] | null => {
+      const under = !!i.say && afterColour(i) && i.say.start < i.fillEnd;
+      if (!i.say || (under && !i.reply)) return null;
+      return [(under ? i.reply!.start : (i.faceAt ?? i.say.start)) - SAY_GAP, (i.reply ?? i.say).end];
+    };
+    const it = items.find((i) => {
+      const w = free(i);
+      return !!w && t >= w[0] && t < w[1] + VOICE_PAD;
+    });
     const o = it && doc.objects[it.objectId];
     if (it && o) {
       const coloured = afterColour(it);
       const rings = objectRings(o);
       const from = coloured ? (a.fillStyle === 'brush' ? pointAlong(scribbleIn(doc, o), 1) : null) : a.pencil && rings.length ? pointAlong(rings[rings.length - 1], 1) : null;
-      const out = ease(clamp01((t - ((it.faceAt ?? it.say!.start) - SAY_GAP)) / 0.45));
-      const back = ease(clamp01((it.say!.end + VOICE_PAD - t) / 0.4));
+      const [goes, comes] = free(it)!;
+      const out = ease(clamp01((t - goes) / 0.45));
+      const back = ease(clamp01((comes + VOICE_PAD - t) / 0.4));
       // Only comes back when there is something left to do.
-      const more = items.some((i) => (coloured ? i.fillStart : i.drawStart) >= it.say!.end && (coloured ? i.fillEnd > i.fillStart : i.drawEnd > i.drawStart));
+      const more = items.some((i) => (coloured ? i.fillStart : i.drawStart) >= comes && (coloured ? i.fillEnd > i.fillStart : i.drawEnd > i.drawStart));
       const away = more ? Math.min(out, back) : out;
       tool = '';
       if (from && away < 1) {
@@ -1762,6 +1807,9 @@ function layerFrameUncached(doc: ProjectDocument, layer: Layer & { drawAnim: Dra
               // Shake "no, no!" above the part (about twice a second, however long the picture talks).
               const shake = ph.phase === 'oops' ? Math.sin(ph.f * Math.PI * 2 * Math.round((cur.sillyOops ?? SILLY_OOPS) * 2.3)) * pal.r * 0.8 : 0;
               p = { x: curEnd.x + shake, y: curEnd.y - pal.r * 1.2 };
+              // The brush answers as itself (see theme/friend.ts): the one on the page is away for that long.
+              const r = cur.jokeReply;
+              if (r) p = lerp(p, { x: Math.max(p.x, doc.canvas.width * 0.8), y: doc.canvas.height + toolSize * 2.5 }, ease(Math.min(clamp01((t - r.start + VOICE_PAD) / 0.35), clamp01((r.end + 0.15 - t) / 0.35))));
               paint = cur.sillyColour!;
             }
           } else if (g && t < sillyFrom) {

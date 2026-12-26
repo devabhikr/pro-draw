@@ -177,7 +177,7 @@ function motion(t: number, seed: number): string {
 const INK = '#2a1a16';
 
 /** One eye of a talking picture. `side`: -1 the left one, 1 the right one (for the eyebrow). */
-function talkEye(side: number, f: Face): string {
+export function talkEye(side: number, f: Face): string {
   const brow = (inner: number, outer: number) => `<path d="M${-side * 24} ${n2(-46 + inner)} Q${side * 2} ${n2(-54 + (inner + outer) / 2)} ${side * 26} ${n2(-46 + outer)}" fill="none" stroke="${INK}" stroke-width="7" stroke-linecap="round"/>`;
   // Laughing eyes: shut tight and round ("^").
   if (f.arc) return `<path d="M-24 10 Q0 ${n2(-34 + f.arc * 4)} 24 10" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>`;
@@ -195,7 +195,7 @@ function talkEye(side: number, f: Face): string {
 }
 
 /** The mouth of a talking picture, open as wide as the voice is loud. */
-function talkMouth(f: Face, t: number): string {
+export function talkMouth(f: Face, t: number): string {
   const angry = f.feel === 'angry';
   const scared = f.feel === 'scared';
   const w = scared ? 22 : angry ? 26 : f.feel === 'ticklish' ? 34 : 30;

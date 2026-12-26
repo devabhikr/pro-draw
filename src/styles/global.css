@@ -2214,6 +2214,9 @@ button.music-card {
   flex-basis: 100%;
   order: 3;
 }
+.story-row.pen {
+  margin-left: 22px;
+}
 .talk-lines .story-status {
   margin-left: auto;
 }

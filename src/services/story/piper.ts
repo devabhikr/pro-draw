@@ -88,6 +88,14 @@ export const voiceInfo = (id: string) => [...VOICES, ...OLD_VOICES].find((x) => 
 export const voicesFor = (lang: 'en' | 'hi') => VOICES.filter((x) => x.lang === lang);
 /** What the voice box offers: the voices of the language, and the removed one a project still uses. */
 export const voiceChoices = (lang: 'en' | 'hi', now: string) => [...OLD_VOICES.filter((x) => x.id === now), ...voicesFor(lang)].map((x) => ({ value: x.id, label: x.name }));
+/** The voice of the pen in a talking picture: `now` when it still fits, else not the picture's own, but one that needs no second download. */
+export function penVoiceFor(voice: string, lang: 'en' | 'hi', now?: string): string {
+  if (now && now !== voice && voiceInfo(now)?.lang === lang) return now;
+  const me = voiceInfo(voice);
+  const twin = ['F2', 'F4'].map((w) => `st-${lang}-${w}`).find((id) => id !== voice)!;
+  if (me?.engine !== 'kokoro') return twin;
+  return voicesFor(lang).find((x) => x.engine === 'kokoro' && x.id !== voice)?.id ?? twin;
+}
 export const defaultVoice = (lang: 'en' | 'hi') => voicesFor(lang)[0].id;
 
 /** Called while files download: bytes so far and total (total 0 when not known). */

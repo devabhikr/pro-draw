@@ -14,10 +14,9 @@ import { layerShown } from '../document/groups';
 import { multiply, type Matrix } from '../math/matrix';
 import { sillyPhase } from '../theme/silly';
 import { worldBounds } from '../selection/geometry';
+import { friendLook, TALK_SHOW } from './friend';
 import { sayLength, storySteps, talkOn, type StoryStep } from './story';
 
-/** Seconds of the show (a spin and two jumps) after the picture is done and has said its last line. */
-export const TALK_SHOW = 3.2;
 
 export interface Cue {
   id: Id;
@@ -58,7 +57,7 @@ function planOf(doc: ProjectDocument): Plan | null {
   const steps = storySteps(doc);
   const nth: Partial<Record<Feeling, number>> = {};
   const cues = steps
-    .filter((s) => s.say)
+    .filter((s) => s.say && !s.pen)
     .sort((a, b) => a.say!.start - b.say!.start)
     .map((s): Cue => {
       const line = story.lines[s.id];
@@ -330,7 +329,7 @@ function penAt(doc: ProjectDocument, t: number): Vec2 | null {
 }
 
 /** Blinks about every 3 seconds (both eyes together). */
-function blink(t: number): number {
+export function blink(t: number): number {
   const d = Math.abs((t % 3.3) - 3);
   return d < 0.06 ? 0.08 : d < 0.13 ? (d - 0.06) / 0.07 : 1;
 }
@@ -342,6 +341,9 @@ export function talkFace(doc: ProjectDocument, t: number): Face {
   if (!p || !act) {
     // Not talking: it smiles and watches the pen (averaged over a moment, so the eyes glide).
     const look = { x: 0, y: 0 };
+    // It listens to the pen.
+    const friend = p && friendLook(doc, t);
+    if (friend) return { feel: null, open: blink(t), wide: 1, pupil: 1, arc: 0, look: friend, mouth: 0 };
     const eyes = doc.canvas.width * 0.22;
     const mid = p ? { x: (p.box.minX + p.box.maxX) / 2, y: p.box.minY + (p.box.maxY - p.box.minY) * 0.4 } : look;
     for (const back of [0, 0.1, 0.2, 0.3, 0.4]) {
