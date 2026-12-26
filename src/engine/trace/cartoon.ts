@@ -21,7 +21,7 @@
 import type { Anchor, Vec2 } from '@/types/document';
 import type { Cubic } from '../bezier/cubic';
 import { fitCurve } from '../bezier/fit';
-import { contours, fitLoop, signedArea, type Placement, type TracedShape, type TraceImage, type TraceOptions } from './trace';
+import { contours, fitLoop, pointInPolygon, signedArea, type Placement, type TracedShape, type TraceImage, type TraceOptions } from './trace';
 
 export interface TracedLine {
   anchors: Anchor[];
@@ -742,6 +742,8 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
   // 3. Solid dark areas: much thicker than a line.
   const thick = Math.max(2.4 * half, half + 3);
   const blob = new Uint8Array(N);
+  /** Solid parts too long to be a round spot (a penguin's head, wings and body in one piece). */
+  const big = new Uint8Array(N);
   {
     const q: number[] = [];
     const reachLeft = new Float32Array(N).fill(-1);
@@ -794,7 +796,17 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
       const ws = leaving[c].sort((a, b) => a - b);
       return ws.length >= 2 && ws[Math.floor(ws.length / 2)] >= 0.6 * deepest[c];
     };
-    const isBlob = (c: number) => cc.sizes[c] >= Math.max(noise, half * half * 12) && cc.sizes[c] <= 16 * deepest[c] * deepest[c] && !boldLine(c);
+    const solidEnough = (c: number) => cc.sizes[c] >= Math.max(noise, half * half * 12) && !boldLine(c);
+    const roundish = (c: number) => cc.sizes[c] <= 16 * deepest[c] * deepest[c];
+    // A big black part is long too, but far thicker than the lines. Drawn as a
+    // line it would be one huge stroke, so it is a solid part with its own outline.
+    // (A bold frame is thick as well, but even all along: that stays a line.)
+    const along = Array.from({ length: cc.sizes.length }, () => [] as number[]);
+    for (let p = 0; p < N; p++) if (skel[p] && blob[p]) along[cc.label[p]].push(dist[p]);
+    const even = along.map((ds, c) => ds.sort((a, b) => a - b)[Math.floor(ds.length / 2)] >= 0.7 * deepest[c]);
+    const isBig = (c: number) => solidEnough(c) && !roundish(c) && !even[c] && deepest[c] >= 3.5 * half;
+    const isBlob = (c: number) => solidEnough(c) && (roundish(c) || isBig(c));
+    for (let p = 0; p < N; p++) if (blob[p] && isBig(cc.label[p])) big[p] = 1;
     for (let p = 0; p < N; p++) if (blob[p] && !isBlob(cc.label[p])) blob[p] = 0;
     // Shines stay their own colour, on top of the solid shape; other shines are not special.
     // A shine is a small dot in a big dark shape. A light area that is a big
@@ -824,6 +836,35 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
       }
     }
     for (let p = 0; p < N; p++) if (shine[p]) blob[p] = 0;
+    // A big part narrows to a tip where it runs into a line: keep its ink down
+    // to a little more than a line's thickness, or the tip is cut off round.
+    const core = new Uint8Array(N);
+    const q3: number[] = [];
+    for (let p = 0; p < N; p++) if (big[p] && blob[p] && dist[p] > 1.4 * half) { core[p] = 1; q3.push(p); }
+    const spread = (from: number[], ok: (r: number, p: number) => boolean) => {
+      for (let i = 0; i < from.length; i++) {
+        const p = from[i];
+        const x = p % W;
+        const y = (p - x) / W;
+        for (let k = 0; k < 8; k += 2) {
+          const xx = x + NX[k];
+          const yy = y + NY[k];
+          if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+          const r = yy * W + xx;
+          if (ink[r] && ok(r, p)) from.push(r);
+        }
+      }
+    };
+    spread(q3, (r) => !core[r] && dist[r] > 1.4 * half && !!(core[r] = 1));
+    // ...and back out to the edge of the ink around that core.
+    const left = new Float32Array(N).fill(-1);
+    for (const p of q3) left[p] = dist[p] + 0.5;
+    spread(q3.slice(), (r, p) => {
+      if (left[p] - 1 <= 0 || left[r] >= left[p] - 1) return false;
+      left[r] = left[p] - 1;
+      return true;
+    });
+    for (let p = 0; p < N; p++) if (left[p] >= 0) blob[p] = big[p] = 1;
   }
   for (let p = 0; p < N; p++) if (blob[p]) skel[p] = 0;
   // Re-skeletonize lines that touched a blob so their ends are clean.
@@ -864,6 +905,19 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
     } else closed = false;
     if (!closed) anchors = fitOpen(smoothOpen(pts, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, place);
     if (anchors!.length >= 2) lines.push({ anchors: anchors!, closed, width, color: toHex(inkColor) });
+  }
+  // Outline of the big solid parts, just inside their edge, so they are drawn
+  // with the pen like the rest before they are filled.
+  {
+    const inner = new Uint8Array(N);
+    let any = false;
+    for (let p = 0; p < N; p++) if (big[p] && blob[p] && dist[p] > half) any = !!(inner[p] = 1);
+    if (any)
+      for (const loop of contours(inner, W, H)) {
+        if (Math.abs(signedArea(loop)) < half * half * 12) continue;
+        const anchors = fitLoop(smoothClosed(loop, iterations), { detail: o.detail * 0.8, cornerAngle: o.cornerAngle }, place);
+        if (anchors.length >= 2) lines.push({ anchors, closed: true, width: Math.max(1, 2 * half) * place.scale, color: toHex(inkColor) });
+      }
   }
   // 5. Dots and tiny dashes (eyes, a door knob): their skeleton is too short to
   // be a path, so they were lost. Each ink spot that no line or solid area
@@ -906,7 +960,7 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
       if (anchors.length >= 2) lines.push({ anchors, closed: false, width: Math.max(1, 2 * r) * place.scale, color: toHex(inkColor) });
     }
   }
-  return { lines, blob, half, inkColor, shine };
+  return { lines, blob, big, half, inkColor, shine };
 }
 
 /**
@@ -943,18 +997,34 @@ export function traceLineArt(img: TraceImage, o: TraceOptions, place: Placement 
     const l = 0.299 * r + 0.587 * g + 0.114 * b;
     ink[p] = (o.invert ? l > t : l < t) ? 1 : 0;
   }
-  const { lines, blob, half, inkColor } = centreLines(img, ink, o, place, onProgress);
+  const { lines, blob, big, half, inkColor } = centreLines(img, ink, o, place, onProgress);
   const fills: { shape: TracedShape; area: number }[] = [];
   const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
-  for (const loop of contours(blob, W, H)) {
+  const minArea = Math.max(4, o.noise, half * half * 4);
+  const loops = contours(blob, W, H);
+  for (const loop of loops) {
     const area = signedArea(loop);
-    if (area < Math.max(4, o.noise, half * half * 4)) continue;
+    if (area < minArea) continue;
     const outer = fitLoop(smoothClosed(loop, iterations), o, place);
-    if (outer.length >= 2) fills.push({ shape: { outer, holes: [], color: toHex(inkColor), level: 0 }, area });
+    if (outer.length >= 2) fills.push({ shape: { outer, holes: bigHoles(loop, loops, big, W, minArea, iterations, o, place), color: toHex(inkColor), level: 0 }, area });
   }
   fills.sort((a, b) => b.area - a.area);
   onProgress?.(1);
   return { lines, fills: fills.map((f) => f.shape) };
+}
+
+/**
+ * Holes of a big solid part (a black ring of head, wings and body around a white
+ * belly). They stay open: a filled hole would hide the belly under black.
+ * Other shapes have none: smaller shapes are stacked on top of them.
+ */
+function bigHoles(outer: Vec2[], loops: Vec2[][], big: Uint8Array, W: number, minArea: number, iterations: number, o: TraceOptions, place: Placement): Anchor[][] {
+  const isBig = outer.some((v) => big[Math.min(big.length - 1, v.y * W + v.x)] === 1);
+  if (!isBig) return [];
+  return loops
+    .filter((l) => signedArea(l) <= -minArea && pointInPolygon({ x: l[0].x, y: l[0].y }, outer))
+    .map((l) => fitLoop(smoothClosed(l, iterations), o, place))
+    .filter((h) => h.length >= 2);
 }
 
 export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement = { scale: 1, offset: { x: 0, y: 0 } }, onProgress?: (f: number) => void): CartoonResult {
@@ -963,7 +1033,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   const noise = Math.max(4, o.noise);
   // 1–4. Ink → centre lines (and solid dark areas).
   const ink = cartoonInk(img, Math.max(20, Math.min(230, o.threshold)));
-  const { lines, blob, half, shine } = centreLines(img, ink, o, place, onProgress);
+  const { lines, blob, big, half, shine } = centreLines(img, ink, o, place, onProgress);
   const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   onProgress?.(0.55);
 
@@ -1120,12 +1190,16 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
     const m = new Uint8Array(bw * bh);
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) m[y * bw + x] = region[(y + y0) * W + x + x0] === r ? 1 : 0;
     const local: Placement = { scale: place.scale, offset: { x: place.offset.x + x0 * place.scale, y: place.offset.y + y0 * place.scale } };
-    for (const loop of contours(m, bw, bh)) {
+    const loops = contours(m, bw, bh);
+    const bigHere = new Uint8Array(bw * bh);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) bigHere[y * bw + x] = m[y * bw + x] & big[(y + y0) * W + x + x0];
+    for (const loop of loops) {
       const area = signedArea(loop);
       if (area < (isShine(r) ? noise : minArea)) continue; // holes (negative) are filled: inner shapes stack on top.
       const outer = fitLoop(smoothClosed(loop, iterations), o, local);
       if (outer.length < 2) continue;
-      found.push({ shape: { outer, holes: [], color: toHex(centers[cc.values[r]]), level: 0 }, area });
+      const holes = bigHoles(loop, loops, bigHere, bw, minArea, iterations, o, local);
+      found.push({ shape: { outer, holes, color: toHex(centers[cc.values[r]]), level: 0 }, area });
     }
   }
   found.sort((a, b) => b.area - a.area);
