@@ -251,3 +251,44 @@ describe('shiny black eyes', () => {
     expect(r.fills.indexOf(shine!)).toBeGreaterThan(r.fills.indexOf(dark[0]));
   });
 });
+
+/** A penguin-like picture: one thick black ring (head and body) around a white belly, a thin-lined orange beak and feet. */
+function blackBody(): TraceImage {
+  const W = 300;
+  const H = 340;
+  const data = new Uint8ClampedArray(W * H * 4);
+  const oval = (x: number, y: number, cx: number, cy: number, rx: number, ry: number) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1;
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      let c = [255, 255, 255];
+      for (const cx of [100, 200]) {
+        if (oval(x, y, cx, 305, 46, 22)) c = [10, 10, 10];
+        if (oval(x, y, cx, 305, 40, 16)) c = [247, 147, 32];
+      }
+      if (oval(x, y, 150, 160, 108, 140) || oval(x, y, 45, 190, 30, 55) || oval(x, y, 255, 190, 30, 55)) c = [10, 10, 10];
+      if (oval(x, y, 150, 185, 84, 90)) c = [255, 255, 255];
+      if (oval(x, y, 150, 150, 40, 24)) c = [10, 10, 10];
+      if (oval(x, y, 150, 150, 34, 18)) c = [247, 147, 32];
+      data.set([...c, 255], (y * W + x) * 4);
+    }
+  return { data, width: W, height: H };
+}
+
+describe('a big black body', () => {
+  it('is a solid black part with a thin outline, not one huge line', () => {
+    const r = traceCartoon(blackBody(), { ...DEFAULT_TRACE, mode: 'cartoon' });
+    for (const l of r.lines) expect(l.width).toBeLessThan(12);
+    const body = r.fills.find((f) => colourName(f.color) === 'Black')!;
+    expect(body).toBeTruthy();
+    // The belly stays open and the outline follows both edges.
+    expect(body.holes).toHaveLength(1);
+    expect(r.lines.filter((l) => l.closed && Math.max(...l.anchors.map((a) => a.x)) - Math.min(...l.anchors.map((a) => a.x)) > 150)).toHaveLength(2);
+    expect(r.fills.filter((f) => colourName(f.color) === 'Orange')).toHaveLength(3);
+  });
+
+  it('keeps the belly open in line art too', () => {
+    const r = traceLineArt(blackBody(), { ...DEFAULT_TRACE, mode: 'shapes' });
+    expect(r.fills.some((f) => f.holes.length === 1)).toBe(true);
+    for (const l of r.lines) expect(l.width).toBeLessThan(12);
+  });
+});
