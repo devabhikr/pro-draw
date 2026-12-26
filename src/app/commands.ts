@@ -1115,6 +1115,18 @@ export function addSticker(info: StickerInfo, appear: 'done' | 'start' = 'done')
 }
 
 /** Changes the picked sticker(s): look or when it appears. */
+export interface StickerPlace {
+  x: number;
+  y: number;
+  /** Times its size now. */
+  k: number;
+}
+
+/** Moves and resizes stickers (by shape id), in one undo step. */
+export function placeStickers(places: Record<string, StickerPlace>) {
+  apply('Move sticker', (d) => updateObjects(d, Object.keys(places).filter((id) => d.objects[id]), (o) => ({ ...o, transform: { ...o.transform, x: places[o.id].x, y: places[o.id].y, scaleX: o.transform.scaleX * places[o.id].k, scaleY: o.transform.scaleY * places[o.id].k } })));
+}
+
 export function setSticker(patch: Partial<import('@/types/document').StickerData>) {
   updateSelected('Sticker', (o) => (o.sticker ? { ...o, sticker: { ...o.sticker, ...patch } } : o));
 }

@@ -2540,6 +2540,25 @@ button.music-card {
   top: 56px;
 }
 /* Talking picture: the numbered picture for the AI chat. */
+.sticker-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 8px 0;
+}
+.sticker-editor > svg {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.sticker-editor [data-part] {
+  cursor: grab;
+  touch-action: none;
+}
+.sticker-sizes {
+  flex: 1 1 200px;
+}
 .talk-picture {
   display: block;
   max-width: 100%;
