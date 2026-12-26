@@ -326,19 +326,19 @@ export class PopupStage {
     const cx = s.x + (s.w * s.cell) / 2 - W / 2;
     const cy = H / 2 - s.y - (s.h * s.cell) / 2;
     // A picture as big as the page gets a little smaller, so it can move without being cut off.
-    const fit = Math.min(1, (W * 0.8) / s.size.w, (H * 0.72) / s.size.h);
+    const fit = Math.min(1, (W * 0.8) / s.size.w, (H * 0.66) / s.size.h);
     const scale = 1 + (fit - 1) * p.settle;
     const z = p.z * long * scale;
     // Nearer to the eye it looks bigger. Move it towards the middle only as much as it needs.
     const near = far / (far - z);
     const hold = (at: number, half: number, size: number) => {
-      const free = Math.max(0, (half * 0.92) / near - (size * scale) / 2);
+      const free = Math.max(0, (half * 0.88) / near - (size * scale) / 2);
       return at + (Math.max(-free, Math.min(free, at)) - at) * p.settle;
     };
     const tx = hold(cx, W / 2, s.size.w);
     const ty = hold(cy, H / 2, s.size.h);
     // The jump stays on the page.
-    const y = Math.min(p.y * long * scale, Math.max(0, (H * 0.485) / near - (s.size.h * scale) / 2 - ty));
+    const y = Math.min(p.y * long * scale, Math.max(0, (H * 0.45) / near - (s.size.h * scale) / 2 - ty));
     this.toy.position.set(tx, ty + y, z + 1);
     this.toy.rotation.set(p.pitch, p.yaw, p.roll);
     this.toy.scale.set(scale * (1 + p.squash), scale * (1 - p.squash), scale);
