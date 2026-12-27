@@ -84,7 +84,7 @@ export function TraceDialog() {
           setResult(r);
           if (!widthTouched.current && r.lines.length) {
             const ws = r.lines.map((l) => l.width).sort((a, b) => a - b);
-            setLineWidthState(Math.max(2, Math.round(ws[Math.floor(ws.length / 2)] * 2) / 2));
+            setLineWidthState(r.mixedWidths ? 0 : Math.max(2, Math.round(ws[Math.floor(ws.length / 2)] * 2) / 2));
           }
           setBusy(false);
         })

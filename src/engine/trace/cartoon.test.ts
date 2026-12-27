@@ -292,3 +292,41 @@ describe('a big black body', () => {
     for (const l of r.lines) expect(l.width).toBeLessThan(12);
   });
 });
+
+describe('traceCartoon: dark hair with black strands', () => {
+  // Dark grey hair (black outline, two black strands) over a blue and white striped shirt.
+  const W = 320;
+  const H = 320;
+  const at = (hair: number[]) => (x: number, y: number) => {
+    const inHair = x >= 40 && x < 280 && y >= 30 && y < 200;
+    if (inHair) {
+      const edge = x < 46 || x >= 274 || y < 36 || y >= 194;
+      const strand = y >= 60 && y < 170 && ((x >= 117 && x < 123) || (x >= 197 && x < 203));
+      return edge || strand ? [3, 3, 3] : hair;
+    }
+    if (y >= 210 && y < 300 && x >= 40 && x < 280) return Math.floor((x - 40) / 5) % 2 ? [250, 250, 250] : [3, 41, 111];
+    return [255, 255, 255];
+  };
+
+  it('keeps the hair a dark colour, the strands lines and the stripes apart', () => {
+    const r = traceCartoon(paint(W, H, at([30, 28, 31])), { ...DEFAULT_TRACE, mode: 'cartoon' });
+    expect(r.mixedWidths).toBe(true);
+    expect(r.fills.some((f) => f.color === '#1e1c1f')).toBe(true);
+    for (const cx of [120, 200]) expect(r.lines.some((l) => l.anchors.every((a) => Math.abs(a.x - cx) < 4))).toBe(true);
+    expect(r.fills.filter((f) => colourName(f.color) === 'Blue').length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('leaves a picture with only one black alone', () => {
+    const r = traceCartoon(paint(W, H, at([3, 3, 3])), { ...DEFAULT_TRACE, mode: 'cartoon' });
+    expect(r.mixedWidths).toBeUndefined();
+    expect(r.fills.every((f) => f.color !== '#1e1c1f')).toBe(true);
+  });
+
+  it('does not treat a dark frame around the page as a dark colour area', () => {
+    const r = traceCartoon(
+      paint(W, H, (x, y) => (x < 20 || y < 20 || x >= 300 || y >= 300 ? [32, 33, 38] : Math.abs(Math.hypot(x - 160, y - 160) - 70) < 4 ? [3, 3, 3] : [255, 255, 255])),
+      { ...DEFAULT_TRACE, mode: 'cartoon' },
+    );
+    expect(r.mixedWidths).toBeUndefined();
+  });
+});
