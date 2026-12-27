@@ -3,6 +3,8 @@ import type { GradientStop, Paint } from '@/types/document';
 import { colorOfPaint } from '@/stores/toolStore';
 import { ColorField, NumberField, Select, IconButton } from '../common/Fields';
 import { useRef, useState } from 'react';
+import { isShiny, SHINY } from '@/engine/rendering/shinyTextures';
+import { ShinyChips } from '../common/ShinyChips';
 import { PATTERN_NAMES, TEXTURE_NAMES, textureLabel } from '@/engine/rendering/paint';
 import { loadImageFill } from '@/services/imageFill';
 import { useAllTools } from '@/stores/hooks';
@@ -85,10 +87,11 @@ export function PaintEditor({ paint, onChange, onLive, secondary, allowGradient 
       <Select value={paint.kind as Kind} options={kinds} onChange={pick} />
       <input ref={file} type="file" accept="image/*" hidden data-testid="image-fill-file" onChange={(e) => (void onFile(e.target.files?.[0]), (e.target.value = ''))} />
       {error && <p className="error">{error}</p>}
+      {allowGradient && <ShinyChips value={paint.kind === 'texture' ? paint.texture : ''} onPick={(n) => onChange({ kind: 'texture', texture: n, color: SHINY[n].color, scale: 1, strength: 1 })} />}
       {paint.kind === 'texture' && (
         <>
-          <Select value={paint.texture} options={TEXTURE_NAMES.map((n) => ({ value: n, label: textureLabel(n) }))} onChange={(n) => onChange({ ...paint, texture: n })} />
-          <ColorField value={paint.color} onChange={(c) => onLive({ ...paint, color: c })} />
+          <Select value={paint.texture} options={[...TEXTURE_NAMES, ...(isShiny(paint.texture) ? [paint.texture] : [])].map((n) => ({ value: n, label: textureLabel(n) }))} onChange={(n) => onChange({ ...paint, texture: n })} />
+          {!(isShiny(paint.texture) && SHINY[paint.texture].fixed) && <ColorField value={paint.color} onChange={(c) => onLive({ ...paint, color: c })} />}
           <div className="row">
             <NumberField label="Grain" value={Math.round(paint.scale * 100)} min={10} max={1000} suffix="%" precision={0} onChange={(v) => onChange({ ...paint, scale: v / 100 })} />
             <NumberField label="Strength" value={Math.round(paint.strength * 100)} min={0} max={200} suffix="%" precision={0} onChange={(v) => onChange({ ...paint, strength: v / 100 })} />

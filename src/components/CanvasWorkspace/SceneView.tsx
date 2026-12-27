@@ -11,7 +11,7 @@ import { getSurface } from '@/engine/raster/surfaces';
 import { isRevealCover, revealPlayerFor } from '@/engine/animation/reveal';
 import { fromTransform, toSvgMatrix } from '@/engine/math/matrix';
 import { geometryBounds, toSvgPathData } from '@/engine/paths/pathOps';
-import { documentToSvg, gradientMarkup, markupFor, paintRef, paintServerId } from '@/engine/rendering/paint';
+import { documentToSvg, gradientMarkup, markupFor, needsBox, paintRef, paintServerId } from '@/engine/rendering/paint';
 import { finishMarkup, finishScale, popupStart } from '@/engine/theme/fun';
 import { inkColour, neonDefs, neonOn, neonWrap, themeBackMarkup, themeFrontMarkup } from '@/engine/theme/theme';
 import { drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '@/engine/animation/drawAnim';
@@ -80,7 +80,7 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
   if (o.stroke.paint.kind === 'solid') stroke.value = inkColour({ theme }, stroke.value);
   const hasGradient = o.fill.kind === 'linear' || o.fill.kind === 'radial' || o.stroke.paint.kind === 'linear' || o.stroke.paint.kind === 'radial';
   const served = (p: Paint) => p.kind === 'pattern' || p.kind === 'texture' || p.kind === 'image';
-  const box = o.fill.kind === 'image' || o.stroke.paint.kind === 'image' ? geometryBounds(o.geometry) : undefined;
+  const box = needsBox(o.fill) || needsBox(o.stroke.paint) ? geometryBounds(o.geometry) : undefined;
   const patterns = (served(o.fill) ? gradientMarkup(o.fill, paintServerId(o.id, 'fill'), box) : '') + (served(o.stroke.paint) ? gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke'), box) : '');
   return (
     <>
@@ -90,7 +90,7 @@ export const ObjectView = memo(function ObjectView({ id }: { id: string }) {
           <GradientDef paint={o.stroke.paint} id={paintServerId(o.id, 'stroke')} />
         </defs>
       )}
-      {patterns && <defs dangerouslySetInnerHTML={{ __html: patterns }} />}
+      {patterns && <defs dangerouslySetInnerHTML={{ __html: resolveArt(patterns, 'blob') }} />}
       <path
         data-id={o.id}
         d={toSvgPathData(o.geometry)}

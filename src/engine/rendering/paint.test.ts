@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { SHINY, SHINY_NAMES, shinyShade } from './shinyTextures';
+import { finishOf, finishPaint } from '@/stores/toolStore';
 import { gradientMarkup, paintRef, TEXTURE_NAMES } from './paint';
 
 describe('texture and picture fills', () => {
@@ -15,6 +17,22 @@ describe('texture and picture fills', () => {
     expect(g).toContain('fill="#ffffff"');
     // Strength 0 leaves the plain colour.
     expect(gradientMarkup({ kind: 'texture', texture: 'paper', color: '#00ff00', scale: 1, strength: 0 }, 'p2')).not.toContain('feTurbulence');
+  });
+
+  it('shiny textures fit the shape box, follow the colour and have light and shade', () => {
+    const box = { minX: 10, minY: 20, maxX: 110, maxY: 70 };
+    for (const n of SHINY_NAMES) {
+      const p = finishPaint(SHINY[n].color, n);
+      expect(finishOf(p)).toBe(n);
+      const m = gradientMarkup(p, 'p5', box);
+      expect(m).toContain('<pattern id="p5" patternUnits="userSpaceOnUse" x="8" y="18" width="104" height="54"');
+      expect(m).toContain(SHINY[n].color);
+    }
+    expect(gradientMarkup(finishPaint('#0000ff', 'glitterfade'), 'p6', box)).toContain('stop-color="#0000ff"');
+    const shade = shinyShade('gold');
+    expect(shade.some((v) => v > 0.8)).toBe(true);
+    expect(shade.some((v) => v < -0.2)).toBe(true);
+    expect(shade.every(Number.isFinite)).toBe(true);
   });
 
   it('a picture covers the shape box, or repeats as tiles', () => {
