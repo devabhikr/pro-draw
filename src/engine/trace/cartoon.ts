@@ -35,6 +35,8 @@ export interface CartoonResult {
   lines: TracedLine[];
   /** Fill shapes, bottom → top (largest first). */
   fills: TracedShape[];
+  /** Lines are drawn best as thick as in the picture: thin face lines next to thick hair strands. */
+  mixedWidths?: boolean;
 }
 
 let nextId = 0;
@@ -74,8 +76,9 @@ export function inkMask(img: TraceImage, threshold: number): Uint8Array {
  * across a line, not just at the edge of a darker colour area) and it joins
  * up with sure ink. Then a faint line is followed to its end instead of
  * breaking into pieces, while dark colour areas (a brown door) stay colour.
+ * `keepStripes`: narrow stripes of a strong colour are never taken for faint lines.
  */
-export function cartoonInk(img: TraceImage, threshold: number): Uint8Array {
+export function cartoonInk(img: TraceImage, threshold: number, keepStripes = false): Uint8Array {
   const { width: W, height: H } = img;
   const N = W * H;
   const v = new Float32Array(N);
@@ -106,6 +109,20 @@ export function cartoonInk(img: TraceImage, threshold: number): Uint8Array {
       }
     return false;
   };
+  // A narrow stripe of a real colour (navy on a white shirt) is a dark ridge too,
+  // but it is not a faint line: its strong colour covers a real part of the picture.
+  const key = (p: number) => {
+    const [r, g, b] = rgb(img.data, p);
+    return Math.max(r, g, b) - Math.min(r, g, b) < 60 ? -1 : ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+  };
+  const colourCount = new Map<number, number>();
+  if (keepStripes)
+    for (let p = 0; p < N; p++)
+      if (!m[p] && v[p] < weak) {
+        const k = key(p);
+        if (k >= 0) colourCount.set(k, (colourCount.get(k) ?? 0) + 1);
+      }
+  const isColour = (p: number) => (colourCount.get(key(p)) ?? 0) > N * 0.01;
   const tried = new Uint8Array(N);
   for (let i = 0; i < queue.length; i++) {
     const p = queue[i];
@@ -118,12 +135,121 @@ export function cartoonInk(img: TraceImage, threshold: number): Uint8Array {
       const q = yy * W + xx;
       if (m[q] || tried[q] || v[q] >= weak) continue;
       tried[q] = 1;
-      if (!ridge(q)) continue;
+      if (!ridge(q) || (keepStripes && isColour(q))) continue;
       m[q] = 1;
       queue.push(q);
     }
   }
   return m;
+}
+
+/**
+ * Dark colour areas that are not the lines: dark grey hair with black strands
+ * drawn over it. All of it is darker than the ink threshold, so the hair and its
+ * lines became one flat black shape. When the dark flat pixels have two clearly
+ * separate brightness levels (black lines, and a somewhat lighter dark colour
+ * that covers a real area), the lighter level is a colour to fill, not ink.
+ * Returns a mask of those areas, or null when the picture has only one dark level.
+ */
+export function darkAreas(img: TraceImage, ink: Uint8Array, threshold: number): Uint8Array | null {
+  const { width: W, height: H } = img;
+  const N = W * H;
+  const v = new Uint8Array(N);
+  for (let p = 0; p < N; p++) v[p] = Math.round(Math.max(...rgb(img.data, p)));
+  // Brightness of the flat dark pixels (soft line edges would blur the two levels together).
+  const hist = new Float32Array(256);
+  let total = 0;
+  for (let y = 1; y < H - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const p = y * W + x;
+      if (!ink[p] || v[p] >= threshold) continue;
+      if ([p - 1, p + 1, p - W, p + W].some((q) => Math.abs(v[q] - v[p]) > 5)) continue;
+      hist[v[p]]++;
+      total++;
+    }
+  if (!total) return null;
+  const level = Float32Array.from(hist, (_, i) => {
+    let n = 0;
+    for (let k = Math.max(0, i - 2); k <= Math.min(255, i + 2); k++) n += hist[k];
+    return n;
+  });
+  const peak = (from: number, to: number) => {
+    let best = from;
+    for (let i = from; i <= to; i++) if (level[i] > level[best]) best = i;
+    return best;
+  };
+  // The best pair: a dark level, a lighter one at least 16 steps up, and a deep dip between them.
+  const limit = Math.min(255, Math.ceil(threshold));
+  let split = -1;
+  let top = -1;
+  for (let cut = 6; cut < limit - 6; cut++) {
+    const lo = peak(0, cut);
+    const hi = peak(cut + 1, limit);
+    if (hi - lo < 16 || level[lo] < total * 0.02 || level[hi] < total * 0.1) continue;
+    if (level[cut] > 0.2 * Math.min(level[lo], level[hi])) continue;
+    if (split < 0 || level[cut] < level[split]) [split, top] = [cut, hi];
+  }
+  if (split < 0) return null;
+  // Halfway is the fairest edge between a line and the colour beside it.
+  const from = Math.max(split, Math.round((peak(0, split) + top) / 2));
+  const area = new Uint8Array(N);
+  for (let p = 0; p < N; p++) if (ink[p] && v[p] >= from && v[p] <= top + 14) area[p] = 1;
+  // Soft edges of black lines on light paper pass through the same brightness:
+  // only places at least a few pixels wide count, grown back out to their edge.
+  const d = distanceInside(area, W, H);
+  const wide = Math.max(2.5, Math.max(W, H) / 400);
+  const out = new Uint8Array(N);
+  const reach = new Float32Array(N);
+  const q: number[] = [];
+  for (let p = 0; p < N; p++) if (d[p] >= wide) {
+    out[p] = 1;
+    reach[p] = 2 * d[p] + 2;
+    q.push(p);
+  }
+  for (let i = 0; i < q.length; i++) {
+    const p = q[i];
+    const x = p % W;
+    const left = reach[p] - 1;
+    if (left <= 0) continue;
+    for (const r of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) {
+      if (r < 0 || r >= N || !area[r] || reach[r] >= left) continue;
+      reach[r] = left;
+      out[r] = 1;
+      q.push(r);
+    }
+  }
+  const cc = components(out, W, H, false, (x) => x === 1);
+  // Black lines must go around or through it, as on hair or a penguin. A dark
+  // colour that simply ends at paper (a dark frame or background) is left as it was.
+  const edge = new Float64Array(cc.sizes.length);
+  const lined = new Float64Array(cc.sizes.length);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const p = y * W + x;
+      if (!out[p]) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (x + dx < 0 || y + dy < 0 || x + dx >= W || y + dy >= H || out[p + dy * W + dx]) continue;
+        edge[cc.label[p]]++;
+        // Two pixels on, past the soft edge.
+        const xx = Math.max(0, Math.min(W - 1, x + 2 * dx));
+        const yy = Math.max(0, Math.min(H - 1, y + 2 * dy));
+        if (v[yy * W + xx] < from) lined[cc.label[p]]++;
+      }
+    }
+  for (let p = 0; p < N; p++) if (out[p] && lined[cc.label[p]] < 0.5 * edge[cc.label[p]]) out[p] = 0;
+  for (let c = 0; c < edge.length; c++) if (lined[c] < 0.5 * edge[c]) cc.sizes[c] = 0;
+  // It must be a real part of the picture, not a few dark spots.
+  const large = N * 0.004;
+  if (!cc.sizes.some((n) => n >= large)) return null;
+  // Smaller pieces count only right next to a large one (the hair between two
+  // strands). An eyebrow or a pupil on its own stays solid black, as before.
+  const notLarge = new Uint8Array(N);
+  for (let p = 0; p < N; p++) notLarge[p] = out[p] && cc.sizes[cc.label[p]] >= large ? 0 : 1;
+  const away = distanceInside(notLarge, W, H);
+  const beside = new Uint8Array(cc.sizes.length);
+  for (let p = 0; p < N; p++) if (out[p] && away[p] <= Math.max(W, H) / 100) beside[cc.label[p]] = 1;
+  for (let p = 0; p < N; p++) if (out[p] && (!beside[cc.label[p]] || cc.sizes[cc.label[p]] < 30)) out[p] = 0;
+  return out;
 }
 
 /** Connected components (4- or 8-connected) of pixels where value[p] === v. Returns labels (-1 = other) and sizes. */
@@ -689,7 +815,7 @@ function lineHalf(sorted: number[]): number {
  * Ink → centre-line strokes. Solid areas far thicker than a line (pupils, a
  * black nose) are returned as a mask instead, to become filled shapes.
  */
-function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: Placement, onProgress?: (f: number) => void) {
+function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: Placement, onProgress?: (f: number) => void, clean?: (c: number[]) => number[]) {
   const { width: W, height: H } = img;
   const N = W * H;
   const noise = Math.max(4, o.noise);
@@ -712,7 +838,9 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
   // counts as "too small" and is lost, and a black eye becomes a ring of line.
   const median = onSkel.length ? onSkel[Math.floor(onSkel.length / 2)] : 1;
   const common = onSkel.length ? lineHalf(onSkel) : 1;
-  const half = Math.max(1, median > 2 * common && median - common > 3 ? common : median);
+  // Dark hair adds many thick strands; the thin face lines still set the scale there.
+  const typical = clean ? onSkel[Math.floor(onSkel.length * 0.3)] ?? 1 : median;
+  const half = Math.max(1, typical > 2 * common && typical - common > 3 ? common : typical);
   // Shines: small light spots fully inside ink (the white dots in a black eye).
   // For finding solid areas they count as ink, so a shiny black eye is one
   // solid shape (with the shine on top), not a ring of line around the dot.
@@ -885,7 +1013,7 @@ function centreLines(img: TraceImage, ink: Uint8Array, o: TraceOptions, place: P
         b += c[2];
         n++;
       }
-    return n ? tidy([r / n, g / n, b / n]) : [26, 26, 26];
+    return n ? (clean ?? tidy)([r / n, g / n, b / n]) : [26, 26, 26];
   })();
   const { chains } = skeletonChains(skel, W, H);
   const spur = Math.max(3, Math.round(half * 2.5 + 2));
@@ -1032,8 +1160,16 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   const N = W * H;
   const noise = Math.max(4, o.noise);
   // 1–4. Ink → centre lines (and solid dark areas).
-  const ink = cartoonInk(img, Math.max(20, Math.min(230, o.threshold)));
-  const { lines, blob, big, half, shine } = centreLines(img, ink, o, place, onProgress);
+  const inkBelow = Math.max(20, Math.min(230, o.threshold));
+  let ink = cartoonInk(img, inkBelow);
+  // Dark hair with black strands: the hair is a colour, only the strands are lines.
+  // Everything that depends on `dark` below is only for such pictures; all others trace as before.
+  const dark = darkAreas(img, ink, inkBelow);
+  if (dark) ink = cartoonInk(img, inkBelow, true);
+  if (dark) for (let p = 0; p < N; p++) if (dark[p]) ink[p] = 0;
+  // Then black and the dark colour must stay two different colours.
+  const clean = dark ? (c: number[]) => (Math.max(...c) < 30 ? c : tidy(c)) : tidy;
+  const { lines, blob, big, half, shine } = centreLines(img, ink, o, place, onProgress, dark ? clean : undefined);
   const iterations = 1 + Math.round(Math.max(0, Math.min(1, o.smoothing)) * 6);
   onProgress?.(0.55);
 
@@ -1055,7 +1191,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   });
   const raw = palette(img, flat.length > 100 ? flat : paperPx, Math.max(2, Math.min(24, o.colors)));
   // Near-same colours (a slightly different red on the chimney and the roof, JPEG noise) become one.
-  for (const c of raw.map(tidy)) if (!centers.some((x) => (x[0] - c[0]) ** 2 + (x[1] - c[1]) ** 2 + (x[2] - c[2]) ** 2 < 30 * 30)) centers.push(c);
+  for (const c of raw.map(clean)) if (!centers.some((x) => (x[0] - c[0]) ** 2 + (x[1] - c[1]) ** 2 + (x[2] - c[2]) ** 2 < 30 * 30)) centers.push(c);
   const NONE = 255;
   const cls = new Uint8Array(N).fill(NONE);
   for (const p of paperPx) {
@@ -1087,7 +1223,7 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
         b += c[2];
         n++;
       }
-    centers.push(n ? tidy([r / n, g / n, b / n]) : [17, 17, 17]);
+    centers.push(n ? clean([r / n, g / n, b / n]) : [17, 17, 17]);
   }
   const cc = components(cls, W, H, false, (v) => v !== NONE);
   // Background: the class most common on the image border, in areas touching the border.
@@ -1127,7 +1263,9 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   for (let p = 0; p < N; p++) if (shine[p] && cc.label[p] >= 0) shiny[cc.label[p]]++;
   // (Only light areas: the in-between colours on the shine's soft edge are not kept.)
   const isShine = (c: number) => shiny[c] >= cc.sizes[c] * 0.5 && cc.sizes[c] >= noise && Math.min(...centers[cc.values[c]]) > 170;
-  const keep = (c: number) => (cc.sizes[c] >= minArea && core[c] >= Math.max(4, minArea / 6)) || isShine(c);
+  const wideEnough = (c: number) => cc.sizes[c] >= minArea && core[c] >= Math.max(4, minArea / 6);
+  const thin = dark ? thinParts(img, cls, cc, centers, wideEnough, blobClass, minArea) : null;
+  const keep = (c: number) => wideEnough(c) || isShine(c) || thin?.[c] === 1;
   const region = new Int32Array(N).fill(-1);
   const queue = new Int32Array(N);
   let qh = 0;
@@ -1183,12 +1321,32 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
       if (y > b[3]) b[3] = y;
     }
   }
+  // Beside dark hair the solid black strands are shapes too. Each bigger area
+  // reaches a little under the smaller shape next to it, so no white shows between them.
+  const pixels = new Float64Array(cc.sizes.length);
+  if (dark) for (let p = 0; p < N; p++) if (region[p] >= 0) pixels[region[p]]++;
   const found: { shape: TracedShape; area: number }[] = [];
-  for (const [r, [x0, y0, x1, y1]] of box) {
+  for (const [r, b] of box) {
+    const under = dark ? 3 : 0;
+    const x0 = Math.max(0, b[0] - under);
+    const y0 = Math.max(0, b[1] - under);
+    const x1 = Math.min(W - 1, b[2] + under);
+    const y1 = Math.min(H - 1, b[3] + under);
     const bw = x1 - x0 + 1;
     const bh = y1 - y0 + 1;
     const m = new Uint8Array(bw * bh);
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) m[y * bw + x] = region[(y + y0) * W + x + x0] === r ? 1 : 0;
+    for (let k = 0; k < under; k++) {
+      const add: number[] = [];
+      for (let y = 0; y < bh; y++)
+        for (let x = 0; x < bw; x++) {
+          const i = y * bw + x;
+          const q = region[(y + y0) * W + x + x0];
+          if (m[i] || q < 0 || q === r || isBg(q) || pixels[q] >= pixels[r]) continue;
+          if ((x > 0 && m[i - 1]) || (x < bw - 1 && m[i + 1]) || (y > 0 && m[i - bw]) || (y < bh - 1 && m[i + bw])) add.push(i);
+        }
+      for (const i of add) m[i] = 1;
+    }
     const local: Placement = { scale: place.scale, offset: { x: place.offset.x + x0 * place.scale, y: place.offset.y + y0 * place.scale } };
     const loops = contours(m, bw, bh);
     const bigHere = new Uint8Array(bw * bh);
@@ -1204,7 +1362,29 @@ export function traceCartoon(img: TraceImage, o: TraceOptions, place: Placement 
   }
   found.sort((a, b) => b.area - a.area);
   onProgress?.(1);
-  return { lines, fills: found.map((f) => f.shape) };
+  return { lines, fills: found.map((f) => f.shape), ...(dark ? { mixedWidths: true } : {}) };
+}
+
+/**
+ * Thin colour areas that are real parts, not the soft edge between two colours:
+ * the stripes of a shirt, the skin in a hair parting. Many of their pixels have
+ * the palette colour itself (an edge is a mix).
+ */
+function thinParts(img: TraceImage, cls: Uint8Array, cc: ReturnType<typeof components>, centers: number[][], wideEnough: (c: number) => boolean, blobClass: number, minArea: number): Uint8Array {
+  const pure = new Float64Array(cc.sizes.length);
+  for (let p = 0; p < cls.length; p++) {
+    const c = cc.label[p];
+    if (c < 0) continue;
+    const m = centers[cls[p]];
+    const [r, g, b] = rgb(img.data, p);
+    if ((r - m[0]) ** 2 + (g - m[1]) ** 2 + (b - m[2]) ** 2 < 40 * 40) pure[c]++;
+  }
+  const out = new Uint8Array(cc.sizes.length);
+  for (let c = 0; c < out.length; c++) {
+    if (wideEnough(c) || cc.values[c] === blobClass || cc.sizes[c] < Math.max(24, minArea) || pure[c] < cc.sizes[c] * 0.35) continue;
+    out[c] = 1;
+  }
+  return out;
 }
 
 /**

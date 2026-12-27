@@ -24,6 +24,8 @@ export interface TraceResult {
   lines: TracedLine[];
   /** Colours mode found black outlines and traced them as one line each (the Cartoon way). */
   outlined?: boolean;
+  /** Each line keeps its own thickness unless the person moves the slider (see CartoonResult). */
+  mixedWidths?: boolean;
 }
 
 /**
