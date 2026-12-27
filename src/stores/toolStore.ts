@@ -1,5 +1,5 @@
 import { createStore } from 'zustand/vanilla';
-import type { Anchor, Paint, PatternName, RevealBrush, StrokeStyle, TextureName, Vec2 } from '@/types/document';
+import type { Anchor, Paint, PatternName, RevealBrush, ShinyName, StrokeStyle, TextureName, Vec2 } from '@/types/document';
 import { DEFAULT_REVEAL_BRUSH } from '@/engine/animation/reveal';
 import type { Rect } from '@/engine/bezier/cubic';
 import type { ShapeKind } from '@/engine/paths/primitives';
@@ -59,14 +59,14 @@ export interface StepsSettings {
 }
 
 /** How the Fill tool paints a tapped shape: flat colour, a texture, or a pattern. */
-export type FillFinish = 'plain' | TextureName | PatternName;
+export type FillFinish = 'plain' | TextureName | ShinyName | PatternName;
 
-const TEXTURES: readonly string[] = ['paper', 'crayon', 'canvas', 'watercolor', 'chalk', 'glitter'];
+const TEXTURES: readonly string[] = ['paper', 'crayon', 'canvas', 'watercolor', 'chalk', 'glitter', 'glitterfade', 'metal', 'rainbow', 'bronze', 'gems', 'holo', 'shimmer', 'cream', 'gloss', 'gold'];
 
 /** Paint for a colour in the chosen finish (patterns draw the colour on white). */
 export function finishPaint(color: string, finish: FillFinish): Paint {
   if (finish === 'plain') return { kind: 'solid', color };
-  if (TEXTURES.includes(finish)) return { kind: 'texture', texture: finish as TextureName, color, scale: 1, strength: 1 };
+  if (TEXTURES.includes(finish)) return { kind: 'texture', texture: finish as TextureName | ShinyName, color, scale: 1, strength: 1 };
   return { kind: 'pattern', pattern: finish as PatternName, color, background: '#ffffff', scale: 1, rotation: 0 };
 }
 
