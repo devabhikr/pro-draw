@@ -37,9 +37,10 @@ import { renderComposite } from '@/engine/rendering/composite';
 import { isRevealCover, renderFullCover, revealTotal } from '@/engine/animation/reveal';
 import { deleteKeyframesAt, keyAllProps, keyframesEnd, moveKeyframes, setEasingAt, type Easing } from '@/engine/animation/keyframes';
 import { animationStore } from '@/stores/animationStore';
+import { painterOn } from '@/engine/painter/show';
 import { DEFAULT_DRAW_ANIM, drawAnimTotal, drawOrder, hasDrawAnim, orderByPreset } from '@/engine/animation/drawAnim';
 import { addRevealCover as addCover } from '@/engine/tools/RevealTool';
-import type { DrawAnimation, DrawOrderPreset, RevealData, ShapeMove, VideoStyle, VideoTheme } from '@/types/document';
+import type { DrawAnimation, DrawOrderPreset, PainterSettings, RevealData, ShapeMove, VideoStyle, VideoTheme } from '@/types/document';
 import { storyOf } from '@/engine/story/story';
 import { lastStyle, rememberStyle } from '@/engine/theme/style';
 import { lastTemplate, rememberTemplate, templateInfo, templateTheme, type TemplateId } from '@/engine/theme/templates';
@@ -266,7 +267,10 @@ export function withStyle(d: ProjectDocument, style: VideoStyle): ProjectDocumen
 export function setVideoStyle(style: VideoStyle) {
   rememberStyle(style);
   rememberTemplate(null);
-  apply('Video style', (d) => growTimeline(withStyle(d, style)));
+  apply('Video style', (x) => {
+    const d = withoutPainter(x);
+    return growTimeline(withStyle(d, style));
+  });
 }
 
 /** A ready-made video: style, board, colour box, game and effects together. The picture and the story voice stay. */
@@ -283,11 +287,37 @@ export function setVideoTemplate(id: TemplateId) {
   if (!t) return;
   rememberStyle(t.style);
   rememberTemplate(id);
-  apply('Video template', (d) => {
+  apply('Video template', (x) => {
+    const d = withoutPainter(x);
     const next = withTemplate(d, id);
     // A length that just fits the animation keeps fitting; a length set by hand only grows.
     return d.timeline.duration === fitLength(d) ? { ...next, timeline: { ...next.timeline, duration: fitLength(next) } } : growTimeline(next);
   });
+}
+
+/** Turns "Paint like a painter" on (one undo step). `page` also changes the page size. */
+export function setPainter(p: Omit<PainterSettings, 'before'>, page: { width: number; height: number } | null) {
+  const { width, height } = doc().canvas;
+  apply('Paint like a painter', (d) => ({
+    ...d,
+    painter: { ...p, before: d.painter?.before ?? { duration: d.timeline.duration, width: d.canvas.width, height: d.canvas.height } },
+    canvas: page ? { ...d.canvas, ...page } : d.canvas,
+    timeline: { ...d.timeline, duration: p.seconds },
+  }));
+  if (page && (page.width !== width || page.height !== height)) fitToScreen();
+}
+
+/** The normal drawing video again, with the length and page it had before. */
+function withoutPainter(d: ProjectDocument): ProjectDocument {
+  if (!d.painter) return d;
+  const { before } = d.painter;
+  const next = { ...d, painter: undefined };
+  return before ? { ...next, canvas: { ...d.canvas, width: before.width, height: before.height }, timeline: { ...d.timeline, duration: before.duration } } : next;
+}
+
+export function removePainter() {
+  apply('Paint like a painter off', withoutPainter);
+  fitToScreen();
 }
 
 /** A new video starts with the template (or style) picked last time. */
@@ -740,7 +770,7 @@ export function setRevealTiming(id: Id, patch: Partial<Pick<RevealData, 'speed' 
 }
 
 /** End of every animation in the document (reveal covers and draw & colour layers). */
-export const animationTotal = (d: ProjectDocument) => Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d), stickersEnd(d), nameTraceEnd(d) + 1, loopEnd(d));
+export const animationTotal = (d: ProjectDocument) => (painterOn(d) ? d.painter!.seconds - 1.5 - 1e-6 : Math.max(revealTotal(d.layers), drawAnimTotal(d), keyframesEnd(d), finishEnd(d), stickersEnd(d), nameTraceEnd(d) + 1, loopEnd(d)));
 
 /** Sets the timeline duration to the end of all animations (plus a short hold on the final picture). */
 export function fitTimelineToAnimation() {

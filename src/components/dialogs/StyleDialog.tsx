@@ -52,6 +52,7 @@ export function StylePicker({ value, onPick }: { value: VideoStyle | null; onPic
 export function StyleDialog() {
   const style = useDocument((s) => styleOf(s.doc));
   const template = useDocument((s) => templateOf(s.doc));
+  const painter = useDocument((s) => !!s.doc.painter);
   const theme = useDocument((s) => s.doc.theme);
   const name = useDocument((s) => s.doc.name);
   return (
@@ -84,9 +85,18 @@ export function StyleDialog() {
           <PictureName testid="template-picture-name" value={theme.pictureName ?? ''} placeholder={/^untitled/i.test(name) ? 'for example: house' : name} />
         </div>
       )}
-      <TemplatePicker value={template} onPick={cmd.setVideoTemplate} />
+      <TemplatePicker value={painter ? null : template} onPick={cmd.setVideoTemplate} />
       <h3 className="new-step">Or change only the style</h3>
-      <StylePicker value={template ? null : style} onPick={cmd.setVideoStyle} />
+      <button type="button" style={{ width: '100%', marginBottom: 8 }} className={`style-card ${painter ? 'active' : ''}`} data-testid="open-painter" onClick={() => cmd.openDialog('painter')}>
+        <span className="style-icon" aria-hidden>
+          🖌️
+        </span>
+        <span className="style-text">
+          <b>Paint like a painter{painter ? ' (on)' : ''}</b>
+          <span>No lines first. A brush paints the whole picture with colour, big parts first. Good for faces too.</span>
+        </span>
+      </button>
+      <StylePicker value={painter || template ? null : style} onPick={cmd.setVideoStyle} />
     </Dialog>
   );
 }

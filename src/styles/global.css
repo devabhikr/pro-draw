@@ -2596,3 +2596,65 @@ button.music-card {
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+
+/* Paint like a painter */
+.painter-ask {
+  margin: 8px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-2);
+}
+.painter-pick {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.painter-picture {
+  position: relative;
+  cursor: crosshair;
+  background: #fff;
+  border-radius: var(--radius);
+  overflow: hidden;
+  touch-action: manipulation;
+}
+.painter-picture img {
+  display: block;
+  max-width: 100%;
+  max-height: 44vh;
+  user-select: none;
+}
+.painter-mark {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  margin: -9px 0 0 -9px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.painter-mark b {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.painter-pages {
+  margin: 10px 0;
+}
+.painter-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #fdf0d6;
+  color: #6b4b20;
+  font-size: 40px;
+}

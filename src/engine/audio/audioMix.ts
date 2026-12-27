@@ -7,6 +7,7 @@
  */
 import type { AudioClip, AudioSettings, ProjectDocument } from '@/types/document';
 import { funClips } from '../theme/fun';
+import { painterOn } from '../painter/show';
 import { storyClips } from '../story/story';
 
 /** How much quieter music gets while a voice plays (when ducking is on). */
@@ -23,7 +24,7 @@ export const liveClip = (c: AudioClip, videoEnd: number): AudioClip => (c.toEnd 
 
 /** Clips that make sound inside a video of length `videoEnd`. */
 export const audibleClips = (doc: ProjectDocument, videoEnd = doc.timeline.duration) =>
-  [...audioSettings(doc).clips.map((c) => liveClip(c, videoEnd)), ...funClips(doc), ...storyClips(doc)].filter((c) => !c.muted && c.volume > 0 && c.duration > 0 && c.start < videoEnd && c.length - c.trimStart > 0.001);
+  [...audioSettings(doc).clips.map((c) => liveClip(c, videoEnd)), ...(painterOn(doc) ? [] : [...funClips(doc), ...storyClips(doc)])].filter((c) => !c.muted && c.volume > 0 && c.duration > 0 && c.start < videoEnd && c.length - c.trimStart > 0.001);
 
 export interface Segment {
   /** Timeline time the piece starts. */

@@ -12,6 +12,7 @@ import { isRevealCover, revealPlayerFor } from '../animation/reveal';
 import { boardColour, themeSvg } from '../theme/theme';
 import { finishMarkup, finishScale, popupStart } from '../theme/fun';
 import { popupRest } from '../theme/popup';
+import { painterOn } from '../painter/show';
 import { resolveArt } from '../animation/realBrushArt';
 
 export interface CompositeOptions {
@@ -26,6 +27,8 @@ export interface CompositeOptions {
   time?: number;
   /** Draws the 3D pop-up ending, `e` seconds into it, at this size (without it the flat picture stays). */
   popup?: (doc: ProjectDocument, e: number, width: number, height: number) => HTMLCanvasElement;
+  /** Draws the "Paint like a painter" video at this time and size (without it the normal picture shows). */
+  painter?: (doc: ProjectDocument, time: number, width: number, height: number) => HTMLCanvasElement;
   /** Don't keep the rendered vector image in the cache (video frames are each used once). */
   noCache?: boolean;
 }
@@ -77,6 +80,13 @@ export async function renderComposite(doc: ProjectDocument, opts: CompositeOptio
   const back = themed ? themeSvg(doc, 'back', W, H) : '';
   if (back) ctx.drawImage(await svgImage(back), 0, 0, W, H);
   let front = themed ? themeSvg(doc, 'front', W, H) : '';
+
+  // Paint like a painter: this is the whole video, the layers are not in it.
+  if (opts.painter && opts.time !== undefined && painterOn(doc)) {
+    ctx.drawImage(opts.painter(doc, opts.time, W, H), 0, 0, W, H);
+    if (front) ctx.drawImage(await svgImage(front), 0, 0, W, H);
+    return canvas;
+  }
 
   const drawn = doc.layerOrder.filter((lid) => {
     const l = doc.layers[lid];

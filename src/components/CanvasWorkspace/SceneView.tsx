@@ -22,6 +22,9 @@ import { stickerAt } from '@/engine/theme/stickers';
 import { loopMix } from '@/engine/theme/loop';
 import { isPopupReady, popupOn, popupRest, popupVersion, setPopupReady, subscribePopup } from '@/engine/theme/popup';
 import { PopupStage, preparePopup } from '@/services/popup3d';
+import { painterOn } from '@/engine/painter/show';
+import { paintingFor, paintingVersion, PainterStage, preparePainting, subscribePainting } from '@/services/painter';
+import { toast } from '@/stores/uiStore';
 import type { ProjectDocument } from '@/types/document';
 
 /** The document to draw flat at this time: without the shapes that are up as a 3D toy (pop-up ending). */
@@ -258,6 +261,36 @@ function PopupView({ width, height }: { width: number; height: number }) {
   return <div ref={host} className="layer-raster" data-popup={up ? 'up' : 'off'} style={{ display: up ? undefined : 'none', pointerEvents: 'none' }} />;
 }
 
+/** Paint like a painter: the whole video on one canvas, in place of the layers. */
+function PainterView({ width, height }: { width: number; height: number }) {
+  const doc = useDocument((s) => s.doc);
+  const time = useAnimation((s) => s.time);
+  const host = useRef<HTMLDivElement>(null);
+  const stage = useRef<PainterStage | null>(null);
+  useSyncExternalStore(subscribePainting, paintingVersion);
+  const painting = paintingFor(doc.painter);
+  useEffect(() => {
+    if (!painting && doc.painter) preparePainting(doc.painter).catch((e: Error) => toast(e.message, 'error'));
+  }, [painting, doc.painter]);
+  useEffect(() => {
+    if (!painting || !host.current) return;
+    if (stage.current?.painting !== painting) {
+      stage.current?.canvas.remove();
+      stage.current = new PainterStage(painting);
+    }
+    const s = stage.current;
+    const k = Math.min(1, 1600 / Math.max(width, height));
+    s.render(doc, time, Math.round(width * k), Math.round(height * k));
+    s.canvas.className = 'layer-canvas';
+    if (s.canvas.parentElement !== host.current) host.current.append(s.canvas);
+  }, [painting, doc, time, width, height]);
+  return (
+    <div ref={host} className="layer-raster" data-painter={painting ? 'ready' : 'wait'} style={{ pointerEvents: 'none' }}>
+      {!painting && <div className="painter-wait">Getting the brush ready…</div>}
+    </div>
+  );
+}
+
 /** Loop ending: the start of the video fades in over the end. */
 function LoopOverlay() {
   const doc = useDocument((s) => s.doc);
@@ -327,6 +360,16 @@ export function SceneView() {
   const order = useDocument((s) => s.doc.layerOrder);
   const width = useDocument((s) => s.doc.canvas.width);
   const height = useDocument((s) => s.doc.canvas.height);
+  const painter = useDocument((s) => painterOn(s.doc));
+  const animating = useAnimation((s) => s.playing || s.time > 0);
+  if (painter && animating)
+    return (
+      <>
+        <ThemeView part="back" />
+        <PainterView width={width} height={height} />
+        <ThemeView part="front" />
+      </>
+    );
   return (
     <>
       <ThemeView part="back" />

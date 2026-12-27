@@ -179,6 +179,11 @@ export function LayerPanel() {
           Trace image…
         </button>
       )}
+      {(active?.type === 'reference' || active?.type === 'raster') && (
+        <button type="button" className="btn small" onClick={() => cmd.openDialog('painter')}>
+          Paint like a painter…
+        </button>
+      )}
       {active?.type === 'mask' && active.reveal && (
         <button type="button" className="btn small" disabled={!active.reveal.strokes.length} onClick={() => cmd.resetReveal(activeId)}>
           Reset reveal ({active.reveal.strokes.length} stroke{active.reveal.strokes.length === 1 ? '' : 's'})

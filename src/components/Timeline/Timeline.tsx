@@ -321,7 +321,8 @@ export function Timeline() {
   const voices = useUi((u) => (u.voices ? `${u.voices.done}/${u.voices.total}` : ''));
   const talking = useDocument((s) => talkOn(s.doc));
   const template = useDocument((s) => templateOf(s.doc));
-  const info = templateInfo(template) ?? styleInfo(style);
+  const painter = useDocument((s) => !!s.doc.painter);
+  const info = painter ? { icon: '🖌️', name: 'Paint like a painter' } : templateInfo(template) ?? styleInfo(style);
   const setTimeline = (patch: Partial<{ duration: number; fps: 24 | 30 | 60 }>) => documentStore.getState().apply('Timeline settings', (d) => ({ ...d, timeline: { ...d.timeline, ...patch } }));
   return (
     <div className="timeline">
