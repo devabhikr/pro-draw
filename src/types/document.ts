@@ -549,6 +549,21 @@ export interface StorySettings {
  */
 export type VideoStyle = 'draw-fill' | 'colour-only' | 'teaching' | 'colour-names' | 'trace';
 
+/** "Paint like a painter" video: colour only, big areas first, thin dark lines last. */
+export interface PainterSettings {
+  /** The picture to paint (data URL). */
+  src: string;
+  /** Where the person tapped the eyes and lips, 0..1 of the picture (none when there is no face). */
+  eyes: Vec2[];
+  lips?: Vec2 | null;
+  /** Paint pots on the page (default on). */
+  pots?: boolean;
+  /** Length of the whole video, seconds. */
+  seconds: number;
+  /** Video length and page before it was turned on, to put back when it is turned off. */
+  before?: { duration: number; width: number; height: number };
+}
+
 export interface ProjectDocument {
   format: 'prodraw';
   version: 1;
@@ -568,6 +583,8 @@ export interface ProjectDocument {
   story?: StorySettings;
   /** Video look (older projects have none: plain page, paint dishes at the bottom, brush). */
   theme?: VideoTheme;
+  /** "Paint like a painter": while set, the video shows this picture being painted (no lines first). */
+  painter?: PainterSettings;
   /** Kind of video (older projects have none: draw then fill). */
   style?: VideoStyle;
 }

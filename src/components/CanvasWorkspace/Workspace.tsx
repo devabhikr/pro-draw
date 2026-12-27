@@ -71,7 +71,7 @@ function Artboard() {
 }
 
 function EmptyHint() {
-  const empty = useDocument((s) => Object.keys(s.doc.objects).length === 0);
+  const empty = useDocument((s) => !s.doc.painter && Object.keys(s.doc.objects).length === 0);
   const tool = useTool((s) => s.active);
   const drafting = useTool((s) => !!s.interaction.penDraft);
   const mobile = useIsMobile();

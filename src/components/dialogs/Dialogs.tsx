@@ -19,6 +19,7 @@ import { AudioDialog } from './AudioDialog';
 import { ThemeDialog } from './ThemeDialog';
 import { StoryDialog } from './StoryDialog';
 import { RealBrushDialog } from './RealBrushDialog';
+import { PainterDialog } from './PainterDialog';
 import { StyleDialog, StylePicker, TemplatePicker } from './StyleDialog';
 import { TalkDialog } from './TalkDialog';
 import { StickerDialog } from './StickerDialog';
@@ -680,6 +681,8 @@ export function Dialogs() {
       return <StyleDialog />;
     case 'save':
       return <SaveDialog />;
+    case 'painter':
+      return <PainterDialog />;
     case 'talk':
       return <TalkDialog />;
     case 'stickers':

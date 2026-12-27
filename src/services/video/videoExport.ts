@@ -16,6 +16,8 @@ import { paintRealBrush } from '../realBrush';
 import type { ProjectDocument } from '@/types/document';
 import { popupOn } from '@/engine/theme/popup';
 import { PopupStage, preparePopup } from '../popup3d';
+import { painterOn } from '@/engine/painter/show';
+import { PainterStage, preparePainting } from '../painter';
 import { renderComposite } from '@/engine/rendering/composite';
 import { WebmMuxer } from './webmMuxer';
 import { Mp4Muxer } from './mp4Muxer';
@@ -314,12 +316,15 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
   onProgress({ frame: 0, frames, phase: 'sound' });
   const sound = await makeSound(doc, frames / s.fps, backend, signal);
   if (signal?.aborted) throw new ExportCancelled();
+  // Paint like a painter: plan the strokes first (kept from the preview when nothing changed).
+  const painting = painterOn(doc) ? new PainterStage(await preparePainting(doc.painter!)) : null;
+  if (signal?.aborted) throw new ExportCancelled();
   // Real brush: paint every line and colour picture before the frames (normal pen and brush if it cannot run).
-  await paintRealBrush(doc).catch((e) => console.warn('Real brush could not paint; using the normal pen and brush.', e));
+  if (!painting) await paintRealBrush(doc).catch((e) => console.warn('Real brush could not paint; using the normal pen and brush.', e));
   if (signal?.aborted) throw new ExportCancelled();
   // 3D pop-up ending: make the toy first (the flat picture stays if this computer cannot draw 3D).
   let stage: PopupStage | null = null;
-  if (popupOn(doc)) {
+  if (!painting && popupOn(doc)) {
     await preparePopup(doc)
       .then(() => (stage = new PopupStage()))
       .catch((e) => console.warn('The 3D pop-up could not be drawn; the picture stays flat.', e));
@@ -343,7 +348,7 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
       if (signal?.aborted) throw new ExportCancelled();
       const t = i / s.fps;
       // Video frames always have an opaque background.
-      const img = await renderComposite(doc, { scale, time: t, canvas: frameCanvas, transparent: false, noCache: true, popup: popup ?? undefined });
+      const img = await renderComposite(doc, { scale, time: t, canvas: frameCanvas, transparent: false, noCache: true, popup: popup ?? undefined, painter: painting ? (d, time, w, h) => painting.render(d, time, w, h) : undefined });
       octx.fillStyle = doc.canvas.transparent ? '#ffffff' : doc.canvas.background;
       octx.fillRect(0, 0, width, height);
       octx.drawImage(img, 0, 0, width, height);
