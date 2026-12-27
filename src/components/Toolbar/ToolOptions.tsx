@@ -2,6 +2,8 @@
 import { useDocument, usePrefs, useSelection, useTool } from '@/stores/hooks';
 import { isRevealCover } from '@/engine/animation/reveal';
 import { colorOfPaint, finishOf, finishPaint, toolStore, type FillFinish } from '@/stores/toolStore';
+import { isShiny, SHINY } from '@/engine/rendering/shinyTextures';
+import { ShinyChips } from '../common/ShinyChips';
 import { PATTERN_NAMES, TEXTURE_NAMES, textureLabel } from '@/engine/rendering/paint';
 import { prefsStore } from '@/stores/prefsStore';
 import { TOOLS } from '@/engine/tools/registry';
@@ -139,6 +141,8 @@ function FillOptions() {
   const color = colorOfPaint(fill, '#e53935');
   const finish = finishOf(fill);
   const set = (c: string, f: FillFinish) => toolStore.setState({ fill: finishPaint(c, f) });
+  // Rainbow and Holographic have their own colours, so picking a colour goes back to plain.
+  const setColour = (c: string) => set(c, isShiny(finish) && SHINY[finish].fixed ? 'plain' : finish);
   return (
     <>
       <div className="kid-palette" role="radiogroup" aria-label="Colour">
@@ -151,13 +155,15 @@ function FillOptions() {
             aria-label={`Colour ${c}`}
             className={`kid-swatch ${fill.kind !== 'none' && color.toLowerCase() === c ? 'active' : ''}`}
             style={{ background: c }}
-            onClick={() => set(c, finish)}
+            onClick={() => setColour(c)}
           />
         ))}
         <label className="kid-swatch custom" title="Any colour">
-          <input type="color" value={color} aria-label="Any colour" onChange={(e) => set(e.target.value, finish)} />
+          <input type="color" value={color} aria-label="Any colour" onChange={(e) => setColour(e.target.value)} />
         </label>
       </div>
+      <span className="tool-sep-v" />
+      <ShinyChips value={finish} onPick={(n) => set(SHINY[n].color, n)} />
       <span className="tool-sep-v" />
       <div className="seg finish-seg" aria-label="Finish">
         {FINISHES.map((f) => (

@@ -22,6 +22,7 @@ import { POPUP_LEN, POPUP_PUFF, POPUP_SHOW, popupOn, popupToy } from './popup';
 import { learnLang, learnOn, recapLen, recapMarkup, recapPer } from './learn';
 import { colourVoice, sayNamesOn } from './colourVoice';
 import { colorOfPaint } from '@/stores/toolStore';
+import { isShiny, SHINY } from '../rendering/shinyTextures';
 import { layerShown } from '../document/groups';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { toSvgPathData } from '../paths/pathOps';
@@ -587,8 +588,8 @@ export function funClips(doc: ProjectDocument): AudioClip[] {
 
 // ---------------------------------------------------------------- glitter
 
-/** Shapes coloured with the Glitter finish. */
-export const isGlitter = (o: PathObject | undefined) => !!o && o.fill.kind === 'texture' && o.fill.texture === 'glitter';
+/** Shapes coloured with the Glitter finish, or a shiny texture that twinkles. */
+export const isGlitter = (o: PathObject | undefined) => !!o && o.fill.kind === 'texture' && (o.fill.texture === 'glitter' || (isShiny(o.fill.texture) && !!SHINY[o.fill.texture].twinkles));
 
 /** Glitter shapes twinkle, shine and pop stars (on unless turned off in the theme). */
 export const glitterOn = (doc: Pick<ProjectDocument, 'theme'>) => doc.theme?.glitterFx !== false;

@@ -1,11 +1,12 @@
 /** Paint → SVG conversions shared by the live renderer and the SVG exporter. */
 import { layerAlpha, layerShown } from '../document/groups';
-import type { Paint, PathObject, PatternName, ProjectDocument, TextureName } from '@/types/document';
+import type { Paint, PathObject, PatternName, ProjectDocument, ShinyName, TextureName } from '@/types/document';
 import { fromTransform, toSvgMatrix } from '../math/matrix';
 import { geometryBounds, toSvgPathData } from '../paths/pathOps';
 import type { Rect } from '../bezier/cubic';
 import { peekSurface } from '../raster/surfaces';
 import { drawAnimTotal, drawLayerMarkup, drawToolsMarkup, hasDrawAnim } from '../animation/drawAnim';
+import { isShiny, isShinyPaint, SHINY, shinyMarkup } from './shinyTextures';
 import { resolveArt } from '../animation/realBrushArt';
 import { syncAnimated } from '../animation/keyframes';
 import { finishMarkup } from '../theme/fun';
@@ -62,7 +63,10 @@ const TEXTURES: Record<TextureName, { label: string; freq: string; octaves: numb
   glitter: { label: 'Glitter', freq: '1.1', octaves: 1, type: 'fractalNoise', dark: 0.55, light: 0.45, tile: 120 },
 };
 export const TEXTURE_NAMES = Object.keys(TEXTURES) as TextureName[];
-export const textureLabel = (t: TextureName) => TEXTURES[t]?.label ?? t;
+export const textureLabel = (t: TextureName | ShinyName) => (isShiny(t) ? SHINY[t].label : (TEXTURES[t]?.label ?? t));
+
+/** Fills that are fitted to the shape need its box (see gradientMarkup). */
+export const needsBox = (p: Paint) => p.kind === 'image' || isShinyPaint(p);
 
 /** Lighter version of a #rrggbb colour (t = 0 → same, 1 → white). */
 function lighten(hex: string, t: number): string {
@@ -109,7 +113,7 @@ function glitterMarkup(color: string, size: number, k: number): string {
 }
 
 function textureMarkup(p: Extract<Paint, { kind: 'texture' }>, id: string): string {
-  const t = TEXTURES[p.texture] ?? TEXTURES.paper;
+  const t = TEXTURES[p.texture as TextureName] ?? TEXTURES.paper;
   const size = +(t.tile * Math.max(0.1, p.scale)).toFixed(2);
   const k = Math.max(0, Math.min(2, p.strength));
   // Grain: noise → alpha, painted black (dark specks) and white (light specks) over the colour.
@@ -145,9 +149,9 @@ function imageMarkup(p: Extract<Paint, { kind: 'image' }>, id: string, b: Rect |
   return `<pattern id="${id}" patternUnits="userSpaceOnUse" x="${f(x)}" y="${f(y)}" width="${f(w)}" height="${f(h)}"><image href="${href}" width="${f(w)}" height="${f(h)}" preserveAspectRatio="xMidYMid ${p.fit === 'cover' ? 'slice' : 'meet'}"/></pattern>`;
 }
 
-/** SVG paint server (gradient, pattern, texture or image) for a paint, or '' for plain colours. `bounds` = the shape's local box (image fills). */
+/** SVG paint server (gradient, pattern, texture or image) for a paint, or '' for plain colours. `bounds` = the shape's local box (picture fills and shiny textures). */
 export function gradientMarkup(p: Paint, id: string, bounds?: Rect): string {
-  if (p.kind === 'texture') return textureMarkup(p, id);
+  if (p.kind === 'texture') return isShiny(p.texture) ? shinyMarkup(p, id, bounds) : textureMarkup(p, id);
   if (p.kind === 'image') return imageMarkup(p, id, bounds);
   if (p.kind === 'pattern') {
     const size = 20 * Math.max(0.05, p.scale);
@@ -165,7 +169,7 @@ export function objectMarkup(o: PathObject, extraAttrs = ''): string {
   if (o.sticker) return stickerMarkup(o, toSvgMatrix(fromTransform(o.transform)), undefined, 0);
   const fill = paintRef(o.fill, o.id, 'fill');
   const stroke = paintRef(o.stroke.paint, o.id, 'stroke');
-  const b = o.fill.kind === 'image' || o.stroke.paint.kind === 'image' ? geometryBounds(o.geometry) : undefined;
+  const b = needsBox(o.fill) || needsBox(o.stroke.paint) ? geometryBounds(o.geometry) : undefined;
   const defs = gradientMarkup(o.fill, paintServerId(o.id, 'fill'), b) + gradientMarkup(o.stroke.paint, paintServerId(o.id, 'stroke'), b);
   const attrs = [
     `d="${toSvgPathData(o.geometry)}"`,

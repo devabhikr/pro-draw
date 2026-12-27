@@ -58,11 +58,14 @@ export type Paint =
   /** Repeating vector pattern in two colours (tile size scales with `scale`). */
   | { kind: 'pattern'; pattern: PatternName; color: string; background: string; scale: number; rotation: number }
   /** Colour with a natural-media grain (paper, crayon…), drawn with SVG noise so it stays resolution independent. */
-  | { kind: 'texture'; texture: TextureName; color: string; scale: number; strength: number }
+  | { kind: 'texture'; texture: TextureName | ShinyName; color: string; scale: number; strength: number }
   /** A picture inside the shape. `src` is a data URL (downscaled on import) so projects stay self-contained. */
   | { kind: 'image'; src: string; fit: 'cover' | 'contain' | 'tile'; scale: number; averageColor: string };
 
 export type TextureName = 'paper' | 'crayon' | 'canvas' | 'watercolor' | 'chalk' | 'glitter';
+
+/** Shiny textures (see engine/rendering/shinyTextures.ts). */
+export type ShinyName = 'glitterfade' | 'metal' | 'rainbow' | 'bronze' | 'gems' | 'holo' | 'shimmer' | 'cream' | 'gloss' | 'gold';
 
 export type PatternName = 'dots' | 'stripes' | 'checks' | 'grid' | 'zigzag' | 'stars' | 'hearts' | 'waves';
 
