@@ -3,6 +3,7 @@ import { at, lerp, lineOf, type Pt } from './path';
 import { BLUE, INK, PAGE_W, PAPER, RAINBOW, FONT, back, burst, confetti, ease, eye, heading, mix, mouth, paper, pen, sheet, since, strokePart, tool, trace, type Ctx } from './art';
 import { SHAPE_ROW } from './pictures/shapes';
 import { gridRows, isWhite, pageAt, SLIDE, type Film, type LastPage, type PartTimes, type PicturePage, type Stroke } from './film';
+import { wordAfter } from './own';
 import type { LetterPicture, PicturePart, VideoItem } from './types';
 import { colourOf, pictureOf } from './video';
 
@@ -356,7 +357,7 @@ function picturePage(c: Ctx, film: Film, page: PicturePage, t: number) {
   c.restore();
   if (t >= page.result) {
     const word = item.word.trim();
-    const [first, rest] = !pic.letter ? ['', word] : word ? [pic.letter, ` से ${word}`] : [pic.letter, ''];
+    const [first, rest] = !pic.letter ? ['', word] : word ? [pic.letter, wordAfter(pic.letter, word)] : [pic.letter, ''];
     heading(c, first, rest, since(t, page.result, 0.35), pic.kind === 'shapes' ? 190 : 165, 340);
   } else if (pic.kind !== 'shapes') heading(c, pic.letter, pic.name ? `  ${pic.name}` : '', since(t, page.title, 0.35), 190, 340);
   movingTool(c, page, t);
@@ -366,7 +367,7 @@ function lastPage(c: Ctx, film: Film, page: LastPage, t: number) {
   const rows = gridRows(page.pages.length);
   const cols = Math.max(1, ...rows);
   const top = 420;
-  const height = Math.min(470, 1400 / Math.max(1, rows.length));
+  const height = Math.min(700, 1400 / Math.max(1, rows.length));
   const zoom = Math.min(984 / cols / 850, (height - 100) / 1050);
   const start = top + (1400 - height * rows.length) / 2;
   let i = 0;

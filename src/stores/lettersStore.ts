@@ -1,7 +1,8 @@
 /** The letter video that is open in the studio, with undo. Every set keeps its own changes in this browser. */
 import { createStore } from 'zustand/vanilla';
-import type { LetterVideo, SetId, VoiceClip } from '@/engine/letters/types';
-import { newVideo, parseVideo, withLine, type LineRef } from '@/engine/letters/video';
+import { isPicture } from '@/engine/letters/own';
+import type { LetterPicture, LetterVideo, SetId, VoiceClip } from '@/engine/letters/types';
+import { addPicture, newItem, newVideo, parseVideo, videoJson, withLine, type LineRef } from '@/engine/letters/video';
 import { getAsset, putAsset } from '@/services/storageService';
 import { toast } from './uiStore';
 
@@ -16,11 +17,17 @@ export interface LettersState {
   /** The picture that is being changed. */
   selected: string | null;
   loading: boolean;
+  /** Your own pictures, newest first. */
+  own: LetterPicture[];
   open(set: SetId): Promise<void>;
   /** One change. `what` names it, so quick repeats become one undo step. */
   change(what: string, fn: (v: LetterVideo) => LetterVideo): void;
   /** Keeps a made voice (no undo step: the words did not change). */
   keepClip(ref: LineRef, clip: VoiceClip & { key: string }): void;
+  /** Keeps a new picture of your own and puts it in the open video. */
+  addOwn(picture: LetterPicture): void;
+  /** Takes it off your list. Videos that use it keep it. */
+  removeOwn(id: string): void;
   undo(): void;
   select(key: string | null): void;
   /** Replaces everything (a file, or a fresh start); can be undone. */
@@ -34,12 +41,26 @@ let last = { what: '', at: 0 };
 function save(video: LetterVideo) {
   clearTimeout(timer);
   timer = undefined;
-  putAsset(keyOf(video.set), new Blob([JSON.stringify(video)], { type: 'application/json' })).catch(() => toast('Your letter video could not be saved in this browser. Use "Save file".', 'error'));
+  putAsset(keyOf(video.set), new Blob([videoJson(video)], { type: 'application/json' })).catch(() => toast('Your letter video could not be saved in this browser. Use "Save file".', 'error'));
 }
 function saveSoon(video: LetterVideo) {
   clearTimeout(timer);
   timer = setTimeout(() => save(video), SAVE_AFTER_MS);
 }
+
+const OWN = 'letters:own';
+async function readOwn(): Promise<LetterPicture[]> {
+  try {
+    const list: unknown = JSON.parse((await (await getAsset(OWN))?.text()) ?? '[]');
+    return Array.isArray(list) ? list.filter(isPicture) : [];
+  } catch {
+    toast('Your own pictures could not be read.', 'warning');
+    return [];
+  }
+}
+const saveOwn = (own: LetterPicture[]) => {
+  putAsset(OWN, new Blob([JSON.stringify(own)], { type: 'application/json' })).catch(() => toast('Your own picture could not be saved in this browser.', 'error'));
+};
 
 const first = newVideo('numbers');
 
@@ -48,11 +69,14 @@ export const lettersStore = createStore<LettersState>((set, get) => ({
   past: [],
   selected: first.items[0].key,
   loading: false,
+  own: [],
 
   async open(id) {
     // What was just changed is kept before the other set opens.
     if (timer) save(get().video);
     set({ loading: true });
+    const own = await readOwn();
+    own.forEach(addPicture);
     let video = newVideo(id);
     try {
       const saved = await getAsset(keyOf(id));
@@ -61,7 +85,7 @@ export const lettersStore = createStore<LettersState>((set, get) => ({
       toast('The saved letter video could not be read, so a new one is open.', 'warning');
     }
     last = { what: '', at: 0 };
-    set({ video, past: [], selected: video.items[0]?.key ?? null, loading: false });
+    set({ video, own, past: [], selected: video.items[0]?.key ?? null, loading: false });
   },
 
   change(what, fn) {
@@ -85,6 +109,22 @@ export const lettersStore = createStore<LettersState>((set, get) => ({
     const next = withLine(video, now, { ...line, made: clip });
     set({ video: next });
     saveSoon(next);
+  },
+
+  addOwn(picture) {
+    addPicture(picture);
+    const own = [picture, ...get().own];
+    set({ own });
+    saveOwn(own);
+    const item = newItem(picture.id);
+    get().change(`add ${item.key}`, (v) => ({ ...v, items: [...v.items, item] }));
+    set({ selected: item.key });
+  },
+
+  removeOwn(id) {
+    const own = get().own.filter((p) => p.id !== id);
+    set({ own });
+    saveOwn(own);
   },
 
   undo() {

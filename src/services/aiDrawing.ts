@@ -404,7 +404,7 @@ function ellipsePath(cx: number, cy: number, rx: number, ry: number): string {
 }
 
 /** Path data of an item: its `d`, or its circle / ellipse / rect / points. */
-function itemPathData(it: AiItem & Record<string, unknown>): string | null {
+export function itemPathData(it: AiItem & Record<string, unknown>): string | null {
   if (typeof it.d === 'string' && it.d.trim()) return it.d;
   if (typeof it.path === 'string') return it.path;
   const c = it.circle as unknown;

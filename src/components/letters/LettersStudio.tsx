@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { PAGE_H, PAGE_W } from '@/engine/letters/art';
 import { finishedAt, planFilm } from '@/engine/letters/film';
-import type { VideoItem } from '@/engine/letters/types';
-import { moveItem, newItem, newVideo, parseVideo, pictureOf, SETS, silentLines, voiceFor } from '@/engine/letters/video';
+import type { LetterPicture, VideoItem } from '@/engine/letters/types';
+import { moveItem, newItem, newVideo, parseVideo, pictureOf, SETS, silentLines, videoJson, voiceFor } from '@/engine/letters/video';
 import { pause as pauseEditor } from '@/engine/animation/playback';
 import { downloadBlob, safeFileName } from '@/services/exportService';
 import { makeVoices, type MakeProgress } from '@/services/letters/lettersVoices';
@@ -14,6 +14,7 @@ import { toast, uiStore } from '@/stores/uiStore';
 import { IconButton } from '../common/Fields';
 import { Icon } from '../common/Icon';
 import { useListen } from '../dialogs/StoryDialog';
+import { AddOwn } from './AddOwn';
 import { ExportTab } from './ExportTab';
 import { FinishedPicture } from './FinishedPicture';
 import type { Recording } from './LineEditor';
@@ -31,6 +32,7 @@ const nameOf = (item: { picture: string; word: string }) => [pictureOf(item.pict
 const HELP = [
   ['Pick', 'Choose 1 to 10, अ to अः or Shapes on top. Untick a picture to leave it out. Use the arrows to change the order.'],
   ['Change a picture', 'Tap it in the list. Change its word and what it says. Tap a part of the picture to change its colour.'],
+  ['Add your own idea', 'Tap "Add your own". Type the idea, copy the prompt into any AI chat, paste its answer back, and the new picture is in your list.'],
   ['New words need a voice', 'Tap "Make voices", or tap the mic and record your own.'],
   ['Change the whole video', 'Open "Whole video" for speed, music, dance, glow, first page and last page.'],
   ['See it', 'Press play. "Play this one" shows only the picture you are changing.'],
@@ -40,7 +42,7 @@ const HELP = [
 type Tab = 'picture' | 'video' | 'export';
 
 /** The list on the left: which pictures, in which order. */
-function PictureList({ items, selected, onPick }: { items: VideoItem[]; selected: string | null; onPick: (key: string) => void }) {
+function PictureList({ items, own, selected, onPick, onNew, onAdded }: { own: LetterPicture[]; onNew: () => void; onAdded: () => void; items: VideoItem[]; selected: string | null; onPick: (key: string) => void }) {
   const { change, select } = lettersStore.getState();
   return (
     <aside className="lv-list">
@@ -58,6 +60,9 @@ function PictureList({ items, selected, onPick }: { items: VideoItem[]; selected
           </span>
         </div>
       ))}
+      <button type="button" className="btn primary lv-new" data-testid="letters-own" onClick={onNew}>
+        <Icon name="wand" size={14} /> Add your own
+      </button>
       <select
         className="lv-add"
         value=""
@@ -67,9 +72,19 @@ function PictureList({ items, selected, onPick }: { items: VideoItem[]; selected
           const item = newItem(e.target.value);
           change(`add ${item.key}`, (v) => ({ ...v, items: [...v.items, item] }));
           select(item.key);
+          onAdded();
         }}
       >
         <option value="">+ Add a picture…</option>
+        {own.length > 0 && (
+          <optgroup label="My pictures">
+            {own.map((p) => (
+              <option key={p.id} value={p.id}>
+                {[p.letter, p.word].filter(Boolean).join(' · ')}
+              </option>
+            ))}
+          </optgroup>
+        )}
         {SETS.map((s) => (
           <optgroup key={s.id} label={s.name}>
             {s.pictures.map((p) => (
@@ -85,13 +100,14 @@ function PictureList({ items, selected, onPick }: { items: VideoItem[]; selected
 }
 
 export function LettersStudio() {
-  const { video, past, selected, loading } = useStore(lettersStore);
+  const { video, past, selected, loading, own } = useStore(lettersStore);
   const { open, select, undo, replace, keepClip } = lettersStore.getState();
   const film = useMemo(() => planFilm(video), [video]);
   const player = usePlayer(film);
   const { pause, play, seek } = player;
   const [tab, setTab] = useState<Tab>('picture');
   const [help, setHelp] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [recording, setRecording] = useState<Recording | null>(null);
   const [making, setMaking] = useState<MakeProgress | null>(null);
   const maker = useRef<AbortController | null>(null);
@@ -133,6 +149,18 @@ export function LettersStudio() {
     const at = finishedAt(film, key);
     if (at) seek(at.done);
   };
+  /** A new picture is shown at once, also in the list. */
+  const added = useRef(false);
+  const showAdded = () => {
+    added.current = true;
+    setTab('picture');
+  };
+  useEffect(() => {
+    if (!added.current || !spot) return;
+    added.current = false;
+    seek(spot.done);
+    document.querySelector('.lv-item.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
   const make = async () => {
     pause();
     const stop = (maker.current = new AbortController());
@@ -172,7 +200,7 @@ export function LettersStudio() {
         <button type="button" className="btn small" title="All pictures, words and settings as they were at first (Undo brings your changes back)" onClick={() => replace(newVideo(video.set))}>
           Start again
         </button>
-        <IconButton icon="save" title="Save file (to keep it or use it on another device)" onClick={() => downloadBlob(new Blob([JSON.stringify(video)], { type: 'application/json' }), `${safeFileName(SETS.find((s) => s.id === video.set)!.name)}.letters.json`)} />
+        <IconButton icon="save" title="Save file (to keep it or use it on another device)" onClick={() => downloadBlob(new Blob([videoJson(video)], { type: 'application/json' }), `${safeFileName(SETS.find((s) => s.id === video.set)!.name)}.letters.json`)} />
         <IconButton icon="open" title="Open a saved file" onClick={() => file.current?.click()} />
         <button type="button" className={`btn small ${help ? 'primary' : ''}`} aria-expanded={help} data-testid="letters-help" onClick={() => setHelp(!help)}>
           How to use
@@ -199,7 +227,16 @@ export function LettersStudio() {
           ))}
         </ol>
       )}
-      <PictureList items={video.items} selected={item?.key ?? null} onPick={pick} />
+      <PictureList own={own} onAdded={showAdded} onNew={() => (pause(), setAdding(true))} items={video.items} selected={item?.key ?? null} onPick={pick} />
+      {adding && (
+        <AddOwn
+          own={own}
+          onClose={(added) => {
+            setAdding(false);
+            if (added) showAdded();
+          }}
+        />
+      )}
       <main className="lv-stage">
         <canvas ref={player.canvas} width={PAGE_W * 0.6} height={PAGE_H * 0.6} data-testid="letters-canvas" onClick={() => (player.playing ? pause() : void play())} />
         <div className="lv-play">

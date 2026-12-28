@@ -77,6 +77,25 @@
 .lv-palette button { width: 28px; height: 28px; border: 2px solid var(--border-2); border-radius: 50%; cursor: pointer; }
 .lv-palette button.active { outline: 2px solid var(--accent-2); outline-offset: 2px; }
 
+.lv-new { margin-top: 6px; }
+.lv-over { position: fixed; inset: 0; z-index: 2; display: grid; place-items: center; padding: 12px; background: rgba(0, 0, 0, 0.6); }
+.lv-own { width: min(520px, 100%); max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border-2); border-radius: 10px; background: var(--panel); font-size: 13px; }
+.lv-own > * { flex: none; }
+.lv-own header { display: flex; justify-content: space-between; align-items: center; font-size: 15px; }
+.lv-own h4 { margin: 6px 0 0; font-size: 14px; }
+.lv-own p { margin: 0; }
+.lv-own textarea { width: 100%; padding: 6px; border: 1px solid var(--border); border-radius: 4px; background: var(--bg); color: var(--text); font: inherit; resize: vertical; }
+.lv-own summary { cursor: pointer; padding: 4px 0; }
+.lv-own .field select { flex: 1; min-width: 0; }
+.lv-own .field-label { flex: 0 0 60px; }
+.lv-idea { display: flex; align-items: center; gap: 10px; font-size: 16px; }
+.lv-idea input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-2); border-radius: var(--radius); background: var(--bg); color: var(--text); font-size: 18px; }
+.lv-idea .lv-idea-letter { flex: 0 0 64px; text-align: center; font-weight: 700; }
+.lv-own-result { display: flex; gap: 14px; align-items: center; }
+.lv-own-result .btn { justify-content: center; }
+.lv-own-result canvas { width: 200px; border-radius: 8px; background: #fffdf6; }
+.lv-own-result > div { display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
+
 @media (max-width: 860px) {
   .lv { display: flex; flex-direction: column; overflow-y: auto; }
   .lv > * { flex: none; }
@@ -88,6 +107,9 @@
   .lv-item-main canvas { width: 64px; }
   .lv-item-tools .icon-btn { width: 30px; height: 30px; }
   .lv-add { flex: none; margin: 0; width: 140px; }
+  .lv-new { flex: none; margin: 0; }
+  .lv-own-result canvas { width: 45%; }
+  .lv-own textarea, .lv-own select { font-size: 16px; }
   .lv-side { border-left: 0; }
   .lv-panel { overflow: visible; }
   .lv-panel input[type='text'], .lv-panel textarea, .lv-panel select { font-size: 16px; }
