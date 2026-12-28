@@ -2,6 +2,7 @@
 import { NUMBERS } from './pictures/numbers';
 import { SHAPES } from './pictures/shapes';
 import { SWAR } from './pictures/swar';
+import { DA_TO_BHA, KA_TO_THA, MA_TO_GYA } from './pictures/vyanjan';
 import { isPicture } from './own';
 import READY from './readyVoices.json';
 import type { LetterPicture, LetterVideo, LineKey, PageLineKey, SetId, VideoItem, VideoLine, VoiceClip } from './types';
@@ -9,6 +10,9 @@ import type { LetterPicture, LetterVideo, LineKey, PageLineKey, SetId, VideoItem
 export const SETS: { id: SetId; name: string; pictures: LetterPicture[] }[] = [
   { id: 'numbers', name: '1 to 10', pictures: NUMBERS },
   { id: 'swar', name: 'अ to अः', pictures: SWAR },
+  { id: 'ka', name: 'क to ठ', pictures: KA_TO_THA },
+  { id: 'da', name: 'ड to भ', pictures: DA_TO_BHA },
+  { id: 'ma', name: 'म to ज्ञ', pictures: MA_TO_GYA },
   { id: 'shapes', name: 'Shapes', pictures: SHAPES },
 ];
 
@@ -29,9 +33,11 @@ export const PAGE_LINE_KEYS: PageLineKey[] = ['intro', 'shape1', 'shape2', 'shap
 // ---------------------------------------------------------------- ready voices
 
 const ready = READY as Record<string, { text: string; length: number; env: string }>;
+/** The ready sound of a line of the whole video. All Hindi letters share the ones of अ to अः. */
+const pageId = (set: SetId, line: PageLineKey) => (line.startsWith('shape') ? line : `${['ka', 'da', 'ma'].includes(set) ? 'swar' : set}-${line}`);
 /** The ready sound with exactly these words. The "end" line is also used on the last page. */
 function readyId(video: LetterVideo, ref: LineRef, text: string): string | undefined {
-  const names = ref.item ? (ref.line === 'recap' ? ['recap', 'end'] : [ref.line]).map((l) => `${ref.item.picture}-${l}`) : [ref.line.startsWith('shape') ? ref.line : `${video.set}-${ref.line}`];
+  const names = ref.item ? (ref.line === 'recap' ? ['recap', 'end'] : [ref.line]).map((l) => `${ref.item.picture}-${l}`) : [pageId(video.set, ref.line)];
   return names.find((n) => ready[n]?.text === text);
 }
 
@@ -58,12 +64,15 @@ export function newItem(picture: string): VideoItem {
 const TITLES: Record<SetId, [title: string, subtitle: string, end: string]> = {
   numbers: ['1 से 10', 'चित्र बनाओ!', '1 से 10'],
   swar: ['अ से अः', 'चित्र बनाओ!', 'अ से अः'],
+  ka: ['क से ठ', 'चित्र बनाओ!', 'क से ठ'],
+  da: ['ड से भ', 'चित्र बनाओ!', 'ड से भ'],
+  ma: ['म से ज्ञ', 'चित्र बनाओ!', 'म से ज्ञ'],
   shapes: ['गोला, तिकोन, चौकोर', 'चित्र बनाओ!', 'अगली बार क्या बनाएँ?'],
 };
 
 export function newVideo(set: SetId): LetterVideo {
   const lines = {} as LetterVideo['lines'];
-  for (const k of PAGE_LINE_KEYS) lines[k] = { text: ready[k.startsWith('shape') ? k : `${set}-${k}`]?.text ?? '' };
+  for (const k of PAGE_LINE_KEYS) lines[k] = { text: ready[pageId(set, k)]?.text ?? '' };
   const [title, subtitle, endTitle] = TITLES[set];
   return {
     version: 1,

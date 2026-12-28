@@ -28,6 +28,15 @@ describe('ready letter videos', () => {
   });
 });
 
+it('has every Hindi consonant once, ready to write', () => {
+  const sets = SETS.filter((s) => ['ka', 'da', 'ma'].includes(s.id));
+  const all = sets.flatMap((s) => s.pictures);
+  expect(sets.map((s) => s.pictures.length)).toEqual([12, 12, 12]);
+  expect(all.map((p) => p.letter).join(' ')).toBe('क ख ग घ ङ च छ ज झ ञ ट ठ ड ढ ण त थ द ध न प फ ब भ म य र ल व श ष स ह क्ष त्र ज्ञ');
+  expect(new Set(SETS.flatMap((s) => s.pictures.map((p) => p.id))).size).toBe(SETS.reduce((n, s) => n + s.pictures.length, 0));
+  for (const p of all.filter((x) => x.kind === 'bend')) expect(new Set(p.parts.flatMap((q) => q.from ?? [])).size, p.letter).toBe(p.glyph!.length);
+});
+
 describe('controls', () => {
   it('leaves out and reorders pictures', () => {
     let v = newVideo('numbers');
