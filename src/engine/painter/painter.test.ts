@@ -78,6 +78,29 @@ describe('paint like a painter', () => {
     expect(end).toMatchObject({ part: plan.parts.length, brush: null, blend: 1 });
   });
 
+  it('paints skin with many tones flat first, then in whole layers from light to dark', () => {
+    // A face with soft light from one side, two eyes and a white wall.
+    const n = 400;
+    const data = new Uint8ClampedArray(n * n * 4).fill(255);
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const eye = Math.min(Math.hypot(x - 150, y - 170), Math.hypot(x - 250, y - 170));
+        if (Math.hypot(x - 200, y - 200) > 150) continue;
+        const k = 1 - Math.floor(Math.max(0, x - 130) / 45) * 0.13;
+        data.set(eye < 8 ? [20, 15, 15] : eye < 16 ? [250, 250, 250] : [245 * k, 185 * k, 150 * k], (y * n + x) * 4);
+      }
+    const face = planPainting({ data, width: n, height: n }, { eyes: [{ x: 0.375, y: 0.425 }, { x: 0.625, y: 0.425 }] });
+    const base = face.parts.find((p) => p.name === 'face')!;
+    expect(new Set(Array.from({ length: base.px.length }, (_, k) => base.rgb.slice(k * 3, k * 3 + 3).join())).size).toBe(1);
+    const shadows = face.parts.filter((p) => p.name === 'shadow');
+    expect(shadows.length).toBeGreaterThanOrEqual(2);
+    for (let k = 1; k < shadows.length; k++) {
+      expect(shadows[k].colour[0]).toBeLessThan(shadows[k - 1].colour[0]);
+      const under = new Set(shadows[k - 1].px);
+      expect(shadows[k].px.every((i) => under.has(i))).toBe(true);
+    }
+  });
+
   it('leaves other projects alone', () => {
     const doc = createDocument('x', { width: 100, height: 100, background: '#ffffff', transparent: false });
     expect(doc.painter).toBeUndefined();
