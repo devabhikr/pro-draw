@@ -384,6 +384,9 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
       for (const id of ids) areas[id].base = id === root ? -1 : root;
     }
   }
+  /** Skin with many tones (soft light and shadow): painted flat first, then darker and darker layers. */
+  let skinRoot = -1;
+  let manyTones = false;
   // Skin: with the eyes known, all skin tones that hang together are one part, light and shadow come later.
   if (eyes.length) {
     const mid = { x: eyes.reduce((t, e) => t + e.at.x, 0) / eyes.length, y: eyes.reduce((t, e) => t + e.at.y, 0) / eyes.length };
@@ -413,7 +416,14 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
       }
       while (todo.length) for (const [b, n] of touch[todo.pop()!]) if (n > 5 && !mine.has(b) && tone[areas[b].cluster]) mine.add(b), todo.push(b);
       const root = [...mine].filter((id) => areas[id].cluster === main).sort((a, b) => areas[b].area - areas[a].area)[0];
-      if (root !== undefined) for (const id of mine) areas[id].base = id === root ? -1 : root;
+      if (root !== undefined) {
+        for (const id of mine) areas[id].base = id === root ? -1 : root;
+        const tones = new Map<number, number>();
+        let all = 0;
+        for (const id of mine) (all += areas[id].area), tones.set(areas[id].cluster, (tones.get(areas[id].cluster) ?? 0) + areas[id].area);
+        skinRoot = root;
+        manyTones = [...tones.values()].filter((n) => n > all * 0.015).length >= 5;
+      }
     }
   }
   const rootOf = (id: number) => {
@@ -452,8 +462,15 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
       let paper = 0;
       for (const i of h.px) if (isPaper[kind[i]] && !face[i]) paper++;
       if (paper > h.area * 0.5) continue;
+      if (manyTones && root !== skinRoot) {
+        // Skin and lips inside a beard: the beard goes around them.
+        let skin = 0;
+        for (const i of h.px) if (lips?.[i] || rootOf(cc.label[i]) === skinRoot) skin++;
+        if (skin > h.area * 0.3) continue;
+      }
       for (const i of h.px) mask[i] = 1;
     }
+    if (manyTones && lips && root !== skinRoot) for (let i = 0; i < N; i++) if (lips[i]) mask[i] = 0;
     bigs.push({ root, mask, area, depth: 0, face: 0 });
   }
   for (const b of bigs) {
@@ -468,6 +485,30 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
     const shut = close(faceArea.mask, W, H, 45 * u);
     for (const b of bigs) if (b !== faceArea) for (let i = 0; i < N; i++) if (b.mask[i] && !faceArea.mask[i]) shut[i] = 0;
     for (let i = 0; i < N; i++) if (shut[i] && (face[i] || line[i] || bad[i] || !isPaper[kind[i]])) faceArea.mask[i] = 1;
+  }
+  const toned = manyTones && faceArea?.root === skinRoot ? faceArea : null;
+  let beard: Big | null = null;
+  if (toned) {
+    const mid = { x: eyes.reduce((t, e) => t + e.at.x, 0) / eyes.length, y: eyes.reduce((t, e) => t + e.at.y, 0) / eyes.length };
+    // Loose bits of skin colour far from the face (light on the hair) are not painted with the face.
+    const pieces = parts(toned.mask, W, H);
+    for (const p of pieces.slice(1)) if (p.area < pieces[0].area * 0.03 && Math.hypot(p.x - mid.x, p.y - mid.y - eyeGap * 0.6) > eyeGap * 0.8) for (const i of p.px) toned.mask[i] = 0;
+    // A beard grows on skin: the face is painted whole, and the beard on top of it.
+    for (const b of bigs) {
+      if (b === toned || !inky(areas[b.root]) || b.area > toned.area) continue;
+      let n = 0;
+      let sx = 0;
+      let sy = 0;
+      for (let i = 0; i < N; i++) if (b.mask[i]) n++, (sx += i % W), (sy += (i / W) | 0);
+      if (Math.hypot(sx / n - mid.x, sy / n - mid.y - eyeGap * 1.4) < eyeGap * 0.7) beard = b;
+    }
+    if (beard) {
+      const { mask } = beard;
+      for (let i = 0; i < N; i++) if (mask[i]) toned.mask[i] = 1;
+      const shut = close(toned.mask, W, H, 20 * u);
+      for (const b of bigs) if (b !== toned && b !== beard) for (let i = 0; i < N; i++) if (b.mask[i]) shut[i] = 0;
+      for (let i = 0; i < N; i++) if (shut[i] && !isPaper[kind[i]]) toned.mask[i] = 1;
+    }
   }
   // Crumbs and soft edges beside a big area get its colour first, so no white shows between two parts.
   {
@@ -591,7 +632,7 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
     const own = kind;
     const main = areas[b.root].cluster;
     const flat = colourOf(areas[b.root].px, C);
-    const colourAt = (i: number, c: number) => (own[i] === main && b.mask[i] && calmAway[i] > 1.5 && !face[i] ? C[i * 3 + c] : flat[c]);
+    const colourAt = b === toned ? (_: number, c: number) => flat[c] : (i: number, c: number) => (own[i] === main && b.mask[i] && calmAway[i] > 1.5 && !face[i] ? C[i * 3 + c] : flat[c]);
     let strokes: Stroke[] | null = null;
     if (b === hair && faceArea) strokes = pullHair(b.mask, faceArea.mask);
     const isHair = !!strokes;
@@ -694,7 +735,7 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
     else if (inky(a)) {
       if (a.cluster !== areas[rootOf(a.id)].cluster) strands.push(a);
     }
-    else shades.push(a);
+    else if (!toned || rootOf(a.id) !== skinRoot) shades.push(a);
   }
   const small2 = (kindOf: PartKind, list: Area[], pc: Pace, most: number) => {
     for (const g of byColour(list)) {
@@ -710,7 +751,95 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
   };
   small2('detail', details, pace(1200, 2000, 0.1, 0.1), 26);
   small2('shade', shades, pace(1000, 1800, 0.12, 0.12), 18);
+  /** Pixels by the eyebrows and eyes whose colour comes with the dark lines. */
+  let withLines: Mask | null = null;
+  if (toned) withLines = paintTones(toned);
   onProgress?.(0.85);
+
+  /**
+   * Light and shadow on skin like a painter does it: on the flat skin first a wide soft shadow, then a
+   * darker one inside it, and so on, then the light spots. Each layer covers all darker ones too, so
+   * the face is always whole, never a puzzle of patches.
+   */
+  function paintTones(skinArea: Big): Mask {
+    const skin = new Uint8Array(N);
+    for (const a of areas) if (rootOf(a.id) === skinRoot) for (const i of a.px) if (!face[i]) skin[i] = 1;
+    // The light on the skin, a little soft, without the colour that comes from line edges.
+    const byLine = grow(line, W, H, 6 * u);
+    const clear = new Uint8Array(N);
+    for (let i = 0; i < N; i++) clear[i] = skin[i] && !byLine[i] ? 1 : 0;
+    const light = softLight(clear, 5 * u);
+    const base = lab(...colourOf(areas[skinRoot].px, C))[0];
+    const STEP = 8;
+    const level = new Int16Array(N).fill(99);
+    for (let i = 0; i < N; i++) if (skin[i]) level[i] = Math.max(-5, Math.min(2, Math.round((light[i] - base) / STEP)));
+    // Small islands join what is around them.
+    for (let pass = 0; pass < 2; pass++) {
+      const c = components(level, W, H, false, () => true);
+      const keep = new Uint8Array(N);
+      for (let i = 0; i < N; i++) keep[i] = skin[i] && c.sizes[c.label[i]] > 260 * u * u ? 1 : 0;
+      const to = nearest(keep, W, H).index;
+      for (let i = 0; i < N; i++) if (skin[i] && !keep[i] && to[i] >= 0) level[i] = level[to[i]];
+    }
+    // What is on the paper after each layer.
+    const now = new Uint8Array(N * 3);
+    const flat = colourOf(areas[skinRoot].px, C);
+    for (let i = 0; i < N; i++) for (let c = 0; c < 3; c++) now[i * 3 + c] = flat[c];
+    let last = flat;
+    const layer = (want: (v: number) => boolean, exact: (v: number) => boolean, name: string) => {
+      const mask = new Uint8Array(N);
+      const own: number[] = [];
+      let n = 0;
+      for (let i = 0; i < N; i++) if (skin[i] && want(level[i])) (mask[i] = 1), n++, exact(level[i]) && own.push(i);
+      if (n < N * 0.0005 || own.length < 20) return;
+      const col = colourOf(own, C);
+      // Only the soft edge between two tones: the next layer covers it.
+      if (labDist(lab(...col), lab(...last)) < 2) return;
+      last = col;
+      const pieces = parts(mask, W, H, 60 * u * u);
+      const strokes = orderStrokes(pieces.flatMap((p) => fillPart(p, W, Math.max(13 * u, Math.min(34 * u, Math.sqrt(p.area) * 0.16)))).map(naturalWay), null, 60 * u);
+      const mid = median(strokes.map((s) => s.r[s.r.length >> 1])) / u;
+      add('shade', name, mask, strokes, pace(1100, 2000, 0.1, 0.1), Math.max(0.6, Math.min(1.6, mid / 14)), col, (_, c) => col[c], null, true);
+      for (let i = 0; i < N; i++) if (mask[i]) for (let c = 0; c < 3; c++) now[i * 3 + c] = col[c];
+    };
+    for (let k = -1; k >= -5; k--) layer((v) => v <= k, (v) => v === k, 'shadow');
+    last = flat;
+    for (let k = 1; k <= 2; k++) layer((v) => v >= k && v < 99, (v) => v === k, 'light');
+    // Last small touches: what is still a little off gets its real colour, by the lines together with them.
+    const off = new Uint8Array(N);
+    const late = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      if (!skin[i] || line[i]) continue;
+      const d = Math.abs(now[i * 3] - P[i * 3]) + Math.abs(now[i * 3 + 1] - P[i * 3 + 1]) + Math.abs(now[i * 3 + 2] - P[i * 3 + 2]);
+      if (d > 6) (byLine[i] ? late : off)[i] = 1;
+    }
+    const strokes = orderStrokes(parts(close(off, W, H, 2 * u), W, H, 40 * u * u).flatMap((p) => fillPart(p, W, 24 * u)).map(naturalWay), null, 60 * u);
+    const all = grow(off, W, H, 1);
+    for (let i = 0; i < N; i++) if (!skinArea.mask[i] || face[i]) all[i] = off[i];
+    add('shade', 'soft touches', all, strokes, pace(2600, 3600, 0.04, 0.05), 1, flat, cleanAt, null, true);
+    return late;
+  }
+  /** Lightness (Lab) averaged over the clear pixels nearby. */
+  function softLight(clear: Mask, r: number): Float32Array {
+    const to = nearest(clear, W, H).index;
+    const out = new Float32Array(N);
+    for (let i = 0; i < N; i++) out[i] = L[to[i] < 0 ? i : to[i]][0];
+    const k = Math.max(1, Math.round(r));
+    for (const [step, n, lines] of [[1, W, H], [W, H, W]] as const) {
+      const row = new Float32Array(n);
+      for (let l = 0; l < lines; l++) {
+        const o = step === 1 ? l * W : l;
+        for (let j = 0; j < n; j++) row[j] = out[o + j * step];
+        let sum = 0;
+        for (let j = -k; j <= k; j++) sum += row[Math.max(0, Math.min(n - 1, j))];
+        for (let j = 0; j < n; j++) {
+          out[o + j * step] = sum / (2 * k + 1);
+          sum += row[Math.min(n - 1, j + k + 1)] - row[Math.max(0, j - k)];
+        }
+      }
+    }
+    return out;
+  }
 
   // Eyes, iris, lips.
   if (eyes.some((e) => e.zone.some((v) => v))) {
@@ -777,6 +906,7 @@ export function planPainting(img: TraceImage, taps: FaceTaps = { eyes: [] }, onP
       const list: number[] = [];
       for (let i = 0; i < N; i++) if (mask[i] && hi[i] < 90) list.push(i);
       const wideMask = grow(mask, W, H, 2.2 * u);
+      if (withLines) for (let i = 0; i < N; i++) if (withLines[i]) wideMask[i] = 1;
       add('lines', 'thin dark lines', wideMask, orderStrokes(st, first && { x: first.x - eyeGap * 0.25, y: first.y - eyeGap * 0.35 }, 40 * u), pace(850, 2200, 0.06, 0.08), 0.45, list.length ? colourOf(list, P) : [20, 20, 20], picture, null, false);
     }
   }
