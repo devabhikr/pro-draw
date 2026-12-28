@@ -431,8 +431,9 @@ export async function firstSound(say: (speed: number) => Promise<Float32Array>):
 /**
  * Says the text with the voice, one sentence at a time with pauses. Gives a WAV sound.
  * `pitch` over 1: it speaks much slower and is then played faster, so it gets higher but not quicker.
+ * `pace` under 1: slower talking.
  */
-export async function speak(id: string, text: string, onProgress?: Progress, pcOpts?: { ref?: string; expressive?: number }, pitch = 1): Promise<Blob> {
+export async function speak(id: string, text: string, onProgress?: Progress, pcOpts?: { ref?: string; expressive?: number }, pitch = 1, pace = 1): Promise<Blob> {
   const pcInfo = voiceInfo(id);
   if (pcInfo?.engine === 'pc') return pcSpeak(text, pcInfo.lang, pcOpts?.ref, pcOpts?.expressive);
   await prepareVoice(id, onProgress);
@@ -443,7 +444,7 @@ export async function speak(id: string, text: string, onProgress?: Progress, pcO
   const parts: { pcm: Float32Array; gap: number }[] = [];
   const said = info.engine === 'supertonic' ? supertonicText(text) : dropTags(text);
   for (const s of sentences(said)) {
-    const pcm = await firstSound((k) => sayOne(rt, voice, info, s.text, (pitch > 1 ? CUTE_SPEED / pitch : 1) * k));
+    const pcm = await firstSound((k) => sayOne(rt, voice, info, s.text, (pitch > 1 ? CUTE_SPEED / pitch : 1) * pace * k));
     if (!pcm) throw new Error(`${CANNOT_SAY} "${s.text}".`);
     parts.push({ pcm, gap: s.gap });
   }

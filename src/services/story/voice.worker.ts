@@ -7,6 +7,8 @@ export interface VoiceRequest {
   voice: string;
   text: string;
   pitch: number;
+  /** Under 1: slower talking. */
+  pace: number;
 }
 export interface VoiceReply {
   n: number;
@@ -18,9 +20,9 @@ export interface VoiceReply {
 const reply = (m: VoiceReply) => self.postMessage(m);
 
 self.onmessage = async (e: MessageEvent<VoiceRequest>) => {
-  const { n, voice, text, pitch } = e.data;
+  const { n, voice, text, pitch, pace } = e.data;
   try {
-    reply({ n, wav: await speak(voice, text, (loaded, total) => reply({ n, progress: [loaded, total] }), undefined, pitch) });
+    reply({ n, wav: await speak(voice, text, (loaded, total) => reply({ n, progress: [loaded, total] }), undefined, pitch, pace) });
   } catch (err) {
     reply({ n, error: (err as Error)?.message || String(err) });
   }

@@ -142,3 +142,14 @@ docs/             this file
 - While the toy is up, `popupRest` gives the document without its shapes for the flat picture. If the toy is not ready or WebGL is missing, the flat picture simply stays.
 - `popupStart` in `fun.ts` puts it after the end cards, the happy dance and the written name; the other end effects start at its jump.
 - Stickers on the picture (eyes, mouth) are painted on the toy and stand still.
+
+## Letter videos
+
+A number, a letter or three shapes become a picture that gets coloured and talks. It is a studio of its own (the "अ" button in the top bar or in New), loaded only when it is opened, and it never touches the open project.
+
+- `src/engine/letters/`: no React. `types.ts` holds the settings (`LetterVideo`), `video.ts` the ready sets and every change to them, `film.ts` turns the settings into a plan (`planFilm`: when each line is drawn, coloured and said), and `draw.ts` draws any moment of that plan. The preview and the exported file use the same plan and the same drawing.
+- `pictures/*.ts`: the pictures as lines (1080 wide page). To add one, give it its lines (`glyph` for the letter, `parts` for the picture), eyes, mouth and words.
+- Voices: `public/letters/voice/*.mp3` with their words and loudness in `readyVoices.json`. A line uses your own sound first, then the ready one if its words are unchanged, then the one made in the browser for exactly these words and voice (`voiceKey`). A line without a sound gets a guessed length.
+- `src/services/letters/`: sound mix (live and for export), export, fonts, and making missing voices.
+- `src/stores/lettersStore.ts`: undo, and one saved copy per set in the browser (`letters:<set>` in the `assets` store).
+- Tests: `src/engine/letters/letters.test.ts` and `e2e/letters-smoke.cjs` (`PHONE=1` for a phone).

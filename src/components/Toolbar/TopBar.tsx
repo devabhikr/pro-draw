@@ -52,6 +52,7 @@ export function TopBar() {
         <IconButton icon="image" title="Import image (PNG, JPG, WebP, SVG) as a reference layer" onClick={() => fileInput.current?.click()} />
         <IconButton icon="trace" title="Trace image into editable shapes" onClick={cmd.openTraceDialog} />
         <IconButton icon="outlineKey" title="Trace by outline colours: each part's outline colour sets the drawing order" onClick={cmd.openOutlineKeyDialog} />
+        <IconButton icon="letters" title="Letter videos: numbers, letters and shapes become pictures" onClick={() => cmd.openDialog('letters')} />
         <input
           ref={fileInput}
           type="file"

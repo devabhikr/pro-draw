@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
 import { useAllTools, useDocument, usePrefs, useUi } from '@/stores/hooks';
 import { uiStore } from '@/stores/uiStore';
 import { toast } from '@/stores/uiStore';
@@ -31,6 +31,9 @@ import { audibleClips } from '@/engine/audio/audioMix';
 import { canExportMp4, ExportCancelled, exportVideo, outputSize, type ExportProgress, type VideoContainer, type VideoSettings } from '@/services/video/videoExport';
 
 export const closeDialog = () => uiStore.getState().openDialog(null);
+
+/** Letter videos are a big part of their own: they load when they are opened. */
+const LettersStudio = lazy(() => import('../letters/LettersStudio').then((m) => ({ default: m.LettersStudio })));
 
 /**
  * Every popup box. Drag it by its title bar to move it, so the canvas behind
@@ -216,6 +219,9 @@ function NewDialog() {
         </button>
         <button type="button" className="btn" data-testid="new-ai" onClick={() => (remember(), cmd.openDialog('ai'))} title="A free AI chat draws the picture for you; paste its answer to open it">
           <Icon name="wand" size={16} /> Draw with AI (paste from ChatGPT, Gemini…)
+        </button>
+        <button type="button" className="btn" data-testid="new-letters" onClick={() => cmd.openDialog('letters')} title="Numbers, letters and shapes become pictures. This page stays as it is.">
+          <Icon name="letters" size={16} /> Letter videos (1 to 10, अ to अः, shapes)
         </button>
       </div>
       <input
@@ -683,6 +689,12 @@ export function Dialogs() {
       return <SaveDialog />;
     case 'painter':
       return <PainterDialog />;
+    case 'letters':
+      return (
+        <Suspense fallback={null}>
+          <LettersStudio />
+        </Suspense>
+      );
     case 'talk':
       return <TalkDialog />;
     case 'stickers':

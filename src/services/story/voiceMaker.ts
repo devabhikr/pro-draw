@@ -17,7 +17,7 @@ function drop() {
 }
 
 /** Says one line in the background. One at a time. */
-export function sayInBackground(voice: string, text: string, pitch: number, onProgress?: Progress): Promise<Blob> {
+export function sayInBackground(voice: string, text: string, pitch: number, onProgress?: Progress, pace = 1): Promise<Blob> {
   clearTimeout(idle);
   const w = (worker ??= new Worker(new URL('./voice.worker.ts', import.meta.url), { type: 'module' }));
   const n = ++count;
@@ -53,6 +53,6 @@ export function sayInBackground(voice: string, text: string, pitch: number, onPr
       }
     };
     w.onerror = (e) => fail(e.message || 'The voice maker could not start. Reload the page and try again.');
-    w.postMessage({ n, voice, text, pitch } satisfies VoiceRequest);
+    w.postMessage({ n, voice, text, pitch, pace } satisfies VoiceRequest);
   });
 }

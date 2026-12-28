@@ -1,0 +1,129 @@
+import { existsSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { duckPoints, levelAt } from '@/services/letters/lettersSound';
+import { finishedAt, gridRows, pageAt, planFilm } from './film';
+import type { LetterVideo } from './types';
+import { clipFor, colourOf, lineAt, moveItem, newVideo, parseVideo, pictureOf, SETS, silentLines, spokenLines, voiceKey, withColour, withLine, withWord } from './video';
+
+const ids = SETS.map((s) => s.id);
+const first = (v: LetterVideo) => v.items[0];
+
+describe('ready letter videos', () => {
+  it.each(ids)('%s: every line has its ready voice file', (id) => {
+    const v = newVideo(id);
+    expect(silentLines(v)).toEqual([]);
+    for (const ref of spokenLines(v)) {
+      const clip = clipFor(v, ref);
+      if (lineAt(v, ref)?.text) expect(existsSync(`public/${clip!.src}`), clip!.src).toBe(true);
+    }
+  });
+
+  it.each(ids)('%s: pages follow each other, voices never talk over each other, and it fits Shorts', (id) => {
+    const film = planFilm(newVideo(id));
+    film.pages.forEach((p, i) => expect(p.from).toBeCloseTo(i ? film.pages[i - 1].to : 0));
+    const said = [...film.said].sort((a, b) => a.t - b.t);
+    said.forEach((s, i) => i && expect(s.t).toBeGreaterThanOrEqual(said[i - 1].t + said[i - 1].length - 0.01));
+    expect(film.total).toBeLessThanOrEqual(180);
+    expect(film.total).toBeGreaterThan(30);
+  });
+});
+
+describe('controls', () => {
+  it('leaves out and reorders pictures', () => {
+    let v = newVideo('numbers');
+    const [a, b] = v.items;
+    v = moveItem(v, b.key, -1);
+    v = { ...v, items: v.items.map((i) => (i.key === a.key ? { ...i, on: false } : i)) };
+    const pages = planFilm(v).pages.filter((p) => p.kind === 'picture');
+    expect(pages).toHaveLength(9);
+    expect(pages[0].item.key).toBe(b.key);
+    expect(moveItem(v, b.key, -1)).toBe(v);
+  });
+
+  it('puts a new word into the lines, which then need a new voice', () => {
+    let v = newVideo('swar');
+    const item = first(v);
+    const changed = withWord(item, 'अनानास');
+    expect(Object.values(changed.lines).some((l) => l.text.includes('अनानास'))).toBe(true);
+    expect(Object.values(changed.lines).some((l) => l.text.includes(item.word))).toBe(false);
+    v = { ...v, items: v.items.map((i) => (i === item ? changed : i)) };
+    const missing = silentLines(v);
+    expect(missing.length).toBeGreaterThan(0);
+    // A made voice counts only for the words it was made with.
+    const ref = missing[0];
+    const made = { src: 'data:x', length: 2, env: [], key: voiceKey(v, ref) };
+    const withVoice = withLine(v, ref, { ...lineAt(v, ref)!, made });
+    expect(silentLines(withVoice)).toHaveLength(missing.length - 1);
+    const item2 = first(withVoice);
+    const other = withLine(withVoice, { item: item2, line: ref.line } as typeof ref, { text: 'कुछ और', made });
+    expect(silentLines(other)).toHaveLength(missing.length);
+  });
+
+  it('uses your own voice whatever the words say', () => {
+    const v = newVideo('numbers');
+    const own = { src: 'data:me', length: 4, env: [1] };
+    const next = withLine(v, { item: first(v), line: 'talk' }, { text: 'anything', own });
+    expect(clipFor(next, { item: first(next), line: 'talk' })).toBe(own);
+  });
+
+  it('paints one part, or all parts with the same colour', () => {
+    const item = newVideo('numbers').items.find((i) => {
+      const fills = pictureOf(i.picture).parts.map((p) => p.fill).filter(Boolean);
+      return new Set(fills).size < fills.length;
+    })!;
+    const { parts } = pictureOf(item.picture);
+    const part = parts.findIndex((p, i) => p.fill && parts.some((q, j) => j !== i && q.fill === p.fill));
+    const twins = parts.filter((p) => p.fill === parts[part].fill).length;
+    expect(Object.keys(withColour(item, part, '#123456', false).colours)).toEqual([String(part)]);
+    const all = withColour(item, part, '#123456', true);
+    expect(Object.keys(all.colours)).toHaveLength(twins);
+    expect(colourOf(all, part)).toBe('#123456');
+  });
+
+  it('speed, stay time and pages change the length', () => {
+    const v = newVideo('numbers');
+    const total = (x: Partial<LetterVideo>) => planFilm({ ...v, ...x }).total;
+    const normal = total({});
+    expect(total({ speed: 2 })).toBeLessThan(normal - 20);
+    expect(total({ speed: 0.5 })).toBeGreaterThan(normal + 20);
+    expect(total({ hold: v.hold + 1 })).toBeCloseTo(normal + 10);
+    expect(total({ lastPage: false })).toBeLessThan(normal - 5);
+    expect(total({ items: [] })).toBeGreaterThan(0);
+    expect(planFilm({ ...v, items: [], firstPage: false, lastPage: false }).total).toBe(1);
+  });
+
+  it('finds the page and the finished picture', () => {
+    const v = newVideo('shapes');
+    const film = planFilm(v);
+    const at = finishedAt(film, first(v).key)!;
+    const page = film.pages[pageAt(film, at.done)];
+    expect(page.kind === 'picture' && page.item.key).toBe(first(v).key);
+    expect(at.done).toBeLessThan(at.to);
+  });
+
+  it('saves and opens a file', () => {
+    const v = newVideo('swar');
+    const back = parseVideo(JSON.stringify({ ...v, speed: 1.5, items: [...v.items, { picture: 'from-the-future' }] }));
+    expect(back.speed).toBe(1.5);
+    expect(back.items.map((i) => i.picture)).toEqual(v.items.map((i) => i.picture));
+    expect(() => parseVideo('{"a":1}')).toThrow('not a letter video');
+    expect(() => parseVideo('no')).toThrow('not a letter video');
+  });
+});
+
+it('puts pictures in rows', () => {
+  expect(gridRows(10)).toEqual([3, 4, 3]);
+  expect(gridRows(1)).toEqual([1]);
+  expect(gridRows(0)).toEqual([]);
+  for (let n = 1; n < 40; n++) expect(gridRows(n).reduce((a, b) => a + b, 0)).toBe(n);
+});
+
+it('makes the music softer while somebody talks', () => {
+  const film = planFilm(newVideo('numbers'));
+  const points = duckPoints(film);
+  points.forEach((p, i) => i && expect(p[0]).toBeGreaterThanOrEqual(points[i - 1][0]));
+  const s = film.said[0];
+  expect(levelAt(points, s.t + s.length / 2)).toBeLessThan(0.5);
+  expect(levelAt(points, film.total)).toBe(1);
+  expect(levelAt([], 3)).toBe(1);
+});
