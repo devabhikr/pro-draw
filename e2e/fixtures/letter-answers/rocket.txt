@@ -1,0 +1,15 @@
+```json
+{
+ "word": "रॉकेट", "talk": "ज़ूम! मैं चाँद पर जाऊँगा!",
+ "parts": [
+  { "name": "flame", "color": "#ff9433", "d": "M 400 800 L 600 800 L 500 980 Z" },
+  { "name": "left fin", "color": "#3b8cff", "d": "M 350 560 L 350 800 L 180 800 Z" },
+  { "name": "right fin", "color": "#3b8cff", "d": "M 650 560 L 820 800 L 650 800 Z" },
+  { "name": "body", "color": "#f4f6ff", "rect": [350, 320, 300, 480] },
+  { "name": "nose", "color": "#ff5a6e", "d": "M 500 80 L 680 320 L 320 320 Z" },
+  { "name": "window", "color": "#8fd6ff", "circle": [500, 720, 48] },
+  { "name": "star", "color": "#ffd23e", "circle": [860, 220, 60] }
+ ],
+ "eyes": [[435, 450, 42], [565, 450, 42]], "mouth": [500, 570, 110], "cheeks": [[390, 550], [610, 550]],
+}
+```

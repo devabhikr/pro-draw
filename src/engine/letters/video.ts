@@ -2,6 +2,7 @@
 import { NUMBERS } from './pictures/numbers';
 import { SHAPES } from './pictures/shapes';
 import { SWAR } from './pictures/swar';
+import { isPicture } from './own';
 import READY from './readyVoices.json';
 import type { LetterPicture, LetterVideo, LineKey, PageLineKey, SetId, VideoItem, VideoLine, VoiceClip } from './types';
 
@@ -13,6 +14,9 @@ export const SETS: { id: SetId; name: string; pictures: LetterPicture[] }[] = [
 
 export const PICTURES: LetterPicture[] = SETS.flatMap((s) => s.pictures);
 const byId = new Map(PICTURES.map((p) => [p.id, p]));
+/** Makes your own picture known, so videos can use it. */
+export const addPicture = (p: LetterPicture) => void byId.set(p.id, p);
+export const isOwn = (id: string) => id.startsWith('own-');
 export const pictureOf = (id: string): LetterPicture => {
   const p = byId.get(id);
   if (!p) throw new Error(`Unknown picture "${id}".`);
@@ -84,20 +88,28 @@ export function newVideo(set: SetId): LetterVideo {
   };
 }
 
+/** The video as a file. Your own pictures go with it, so it opens on any device. */
+export function videoJson(video: LetterVideo): string {
+  const own = [...new Set(video.items.map((i) => i.picture).filter(isOwn))].map(pictureOf);
+  return JSON.stringify(own.length ? { ...video, own } : video);
+}
+
 /** Reads a saved video. Pictures this version does not know are left out. */
 export function parseVideo(json: string): LetterVideo {
-  let v: Partial<LetterVideo> | null = null;
+  let v: (Partial<LetterVideo> & { own?: unknown }) | null = null;
   try {
     v = JSON.parse(json);
   } catch {
     /* told below */
   }
   if (!v || typeof v !== 'object' || v.version !== 1 || !SETS.some((s) => s.id === v.set) || !Array.isArray(v.items)) throw new Error('This is not a letter video file.');
+  const { own, ...saved } = v;
+  if (Array.isArray(own)) for (const p of own) if (isPicture(p)) addPicture(p);
   const base = newVideo(v.set!);
   const items = v.items
     .filter((i) => i && byId.has(i.picture))
     .map((i) => ({ ...newItem(i.picture), ...i, key: newKey(), lines: i.lines ?? {}, colours: i.colours ?? {} }));
-  return { ...base, ...v, items, lines: { ...base.lines, ...v.lines } } as LetterVideo;
+  return { ...base, ...saved, items, lines: { ...base.lines, ...v.lines } } as LetterVideo;
 }
 
 // ---------------------------------------------------------------- lines and voices
@@ -116,11 +128,13 @@ export function withLine(video: LetterVideo, ref: LineRef, line: VideoLine): Let
 
 /** Which voice says a new line. The picture has a voice of its own; the pencil says the rest. */
 export function voiceFor(video: LetterVideo, ref: LineRef): { voice: string; pitch: number } {
+  // English words need the English voice; without any words it does not matter.
+  const lang = /[a-z]/i.test(lineAt(video, ref)?.text ?? '') && !/[ऀ-ॿ]/.test(lineAt(video, ref)!.text) ? 'en' : 'hi';
   if (ref.item && ref.line === 'talk') {
     const p = pictureOf(ref.item.picture);
-    return { voice: video.pictureVoice === 'ready' ? `st-hi-${p.voice}` : video.pictureVoice, pitch: p.pitch };
+    return { voice: video.pictureVoice === 'ready' ? `st-${lang}-${p.voice}` : video.pictureVoice, pitch: p.pitch };
   }
-  return { voice: video.penVoice === 'ready' ? 'st-hi-F2' : video.penVoice, pitch: video.penVoice === 'ready' ? 1.06 : 1 };
+  return { voice: video.penVoice === 'ready' ? `st-${lang}-F2` : video.penVoice, pitch: video.penVoice === 'ready' ? 1.06 : 1 };
 }
 
 export function voiceKey(video: LetterVideo, ref: LineRef): string {

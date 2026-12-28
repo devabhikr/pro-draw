@@ -1,0 +1,7 @@
+Sure! Here you go:
+{ “name”: “bee”, “word”: “Ball”, “talk”: “Boing boing! Catch me!”,
+ “parts”: [
+  { “name”: “ball”, “colour”: “red”, “d”: “M500,120 a380,380 0 1,1 -1,0 z”, “details”: [“M 200 260 C 400 380 600 380 800 260”] },
+  { “name”: “stripe”, “colour”: “gold”, “d”: “M 130 440 C 380 540 620 540 870 440 L 878 560 C 620 660 380 660 122 560 Z” },
+ ]
+}
