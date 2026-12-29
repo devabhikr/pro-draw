@@ -100,6 +100,8 @@ async function run(browser, opts, tag) {
   await p2.waitForSelector('.modal', { state: 'detached' });
   await p2.reload();
   await p2.waitForFunction(() => window.prodraw?.documentStore.getState().doc.name === 'Newer');
+  // The name is there first; the picture's pixels load right after it.
+  await p2.waitForFunction(() => { const c = document.querySelector('canvas.layer-canvas'); return !!c && c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3] > 0; });
   const px2 = await p2.evaluate(async () => { const { documentStore, renderComposite } = window.prodraw; const d = documentStore.getState().doc; const c = await renderComposite(d, { scale: 1 }); return [...(c.canvas ?? c).getContext('2d').getImageData(d.canvas.width / 2, d.canvas.height / 2, 1, 1).data]; });
   assert.deepEqual(px2, px, 'picture pixels came back');
   assert.equal(await p2.evaluate(() => 'rasterAssets' in window.prodraw.documentStore.getState().doc), false);
