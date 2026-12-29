@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { duckPoints, levelAt } from '@/services/letters/lettersSound';
 import { finishedAt, gridRows, pageAt, planFilm } from './film';
 import type { LetterVideo } from './types';
-import { clipFor, colourOf, lineAt, moveItem, newVideo, parseVideo, pictureOf, SETS, silentLines, spokenLines, voiceKey, withColour, withLine, withWord } from './video';
+import { clipFor, colourOf, fullPieces, lineAt, linesToSay, moveItem, newVideo, parseVideo, pictureOf, SETS, silentLines, spokenLines, voiceKey, withColour, withFullVoice, withLine, withoutFullVoice, withWord } from './video';
 
 const ids = SETS.map((s) => s.id);
 const first = (v: LetterVideo) => v.items[0];
@@ -73,6 +73,27 @@ describe('controls', () => {
     const own = { src: 'data:me', length: 4, env: [1] };
     const next = withLine(v, { item: first(v), line: 'talk' }, { text: 'anything', own });
     expect(clipFor(next, { item: first(next), line: 'talk' })).toBe(own);
+  });
+
+  it('puts one voice file on all lines, and turns it off again', () => {
+    const v = newVideo('swar');
+    const refs = linesToSay(v, [...planFilm(v).said].sort((a, b) => a.t - b.t).map((s) => s.ref));
+    // First page, talk + end of 11 letters, अः, last page and goodbye: the last page repeats no words.
+    expect(refs.map((r) => r.line)).toEqual(['intro', ...Array.from({ length: 24 }, (_, i) => (i % 2 ? 'end' : 'talk')), 'write', 'recap', 'bye']);
+    const clip = (n: number) => ({ src: `data:${n}`, length: 2 + n / 100, env: [] });
+    const next = withFullVoice(v, refs.map((ref, n) => ({ ref, text: n === 2 ? 'नया शब्द!' : lineAt(v, ref)!.text, clip: clip(n) })));
+    expect(fullPieces(next)).toBe(refs.length);
+    const item = first(next);
+    expect(clipFor(next, { item: null, line: 'intro' })?.src).toBe('data:0');
+    expect(clipFor(next, { item, line: 'end' })?.src).toBe('data:2');
+    expect(item.lines.recap!.text).toBe('नया शब्द!');
+    expect(clipFor(next, { item, line: 'recap' })?.src).toBe('data:2');
+    expect(planFilm(next).said.every((s) => s.src?.startsWith('data:'))).toBe(true);
+    // Off: the ready voices again. The pieces stay for later.
+    const off = { ...next, fullVoice: false };
+    expect(clipFor(off, { item: null, line: 'intro' })?.src).toMatch(/mp3$/);
+    expect(fullPieces(off)).toBe(refs.length);
+    expect(fullPieces(withoutFullVoice(next))).toBe(0);
   });
 
   it('paints one part, or all parts with the same colour', () => {

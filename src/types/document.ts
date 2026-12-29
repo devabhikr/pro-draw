@@ -493,6 +493,8 @@ export interface StoryLine {
     /** How loud the voice is, 0..1, 20 times a second (a talking picture opens its mouth with it). */
     env?: number[];
   };
+  /** The voice that waits while the voice file is turned off (its piece) or on (the voice from before). */
+  spare?: StoryLine['audio'];
   /** Talking picture: how it feels when it says this line. */
   feel?: Feeling;
   /** Talking picture: the move it makes (none: the app picks one that fits the feeling). */

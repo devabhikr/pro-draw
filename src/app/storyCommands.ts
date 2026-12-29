@@ -9,8 +9,8 @@ import { pictureAnswer } from '@/engine/theme/picture';
 import { loadSource, loudness, readAudioBlob } from '@/services/audio/audioSources';
 import { CANNOT_SAY, CUTE_PITCH, defaultVoice, penVoiceFor, speak, voiceInfo, wavBlob } from '@/services/story/piper';
 import { sayInBackground } from '@/services/story/voiceMaker';
-import { findLineStarts, parsePlainLines, parseScript, placeScript, trimQuiet, type ScriptLine } from '@/engine/story/script';
-import type { EditedVoice, VoiceMark } from '@/engine/story/voiceEdit';
+import { cutPieces } from '@/services/story/voiceFile';
+import type { EditedVoice } from '@/engine/story/voiceEdit';
 import { fitToAnimation, growTimeline } from './commands';
 
 const doc = () => documentStore.getState().doc;
@@ -213,56 +213,6 @@ export async function makeVoices(): Promise<void> {
   }
 }
 
-/** Mono copy of a sound at a lower rate (keeps the project small). */
-function monoAt(buf: AudioBuffer, rate: number): Float32Array {
-  const src = new Float32Array(buf.length);
-  for (let c = 0; c < buf.numberOfChannels; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = 0; i < buf.length; i++) src[i] += d[i] / buf.numberOfChannels;
-  }
-  if (buf.sampleRate === rate) return src;
-  const k = buf.sampleRate / rate;
-  const out = new Float32Array(Math.floor(buf.length / k));
-  for (let i = 0; i < out.length; i++) {
-    // Average the samples this one stands for (a simple low-pass), then pick.
-    const a = Math.floor(i * k);
-    const b = Math.max(a + 1, Math.min(buf.length, Math.floor((i + 1) * k)));
-    let sum = 0;
-    for (let j = a; j < b; j++) sum += src[j];
-    out[i] = sum / (b - a);
-  }
-  return out;
-}
-
-const PIECE_RATE = 24000;
-
-/** Your voice file as one mono voice to edit (no marks yet). */
-export async function loadVoiceForEdit(src: string): Promise<EditedVoice> {
-  return { pcm: monoAt(await loadSource(src), PIECE_RATE), rate: PIECE_RATE, marks: [] };
-}
-
-/**
- * Where each line of the script starts in the voice: the times you wrote, or (with no times)
- * found by the pauses in the voice. `missed` = lines that found no place.
- */
-export function findVoiceMarks(v: EditedVoice, script: string): { marks: VoiceMark[]; missed: number } {
-  const timed: ScriptLine[] = parseScript(script);
-  if (timed.length) return { marks: timed.map(({ start, text, step }) => ({ start, text, step })), missed: 0 };
-  // No times written: the app finds where each line starts by the pauses in the voice.
-  const plain = parsePlainLines(script);
-  if (!plain.length) throw new Error('Write one line for each step (times are not needed).');
-  const starts = findLineStarts(v.pcm, v.rate, plain.map((l) => l.text.length));
-  if (!starts.length) throw new Error('No voice was heard in that file.');
-  return { marks: starts.map((start, i) => ({ ...plain[i], start })), missed: plain.length - starts.length };
-}
-
-/** Which step each mark goes on (same rule as when the voice is put on the steps). -1: none. */
-export function markSteps(v: EditedVoice): number[] {
-  const steps = shapeSteps(doc());
-  const { pieces } = placeScript(v.marks, steps, v.pcm.length / v.rate);
-  return v.marks.map((m) => pieces.find((p) => p.start === m.start && p.text === m.text)?.step ?? -1);
-}
-
 /**
  * Cuts the (edited) voice at its marks and puts each piece on its step (the step then
  * waits for it). One undo step. Lines with a step number go to that step; the rest go
@@ -272,38 +222,36 @@ export async function applyEditedVoice(v: EditedVoice, missed = 0): Promise<{ pl
   const d = doc();
   const steps = shapeSteps(d);
   if (!steps.length) throw new Error('This picture has no steps yet.');
-  const { pcm, rate } = v;
-  const { pieces, unused } = placeScript(v.marks, steps, pcm.length / rate);
-  if (!pieces.length) throw new Error('The script times are after the end of the voice file.');
+  const { pieces, unused } = await cutPieces(v, steps);
   const made: Record<Id, StoryLine> = {};
-  for (const p of pieces) {
-    const [a, b] = trimQuiet(pcm, rate, Math.round(p.start * rate), Math.min(pcm.length, Math.round(p.end * rate)));
-    if (b - a < rate * 0.1) continue;
-    const { src, length } = await readAudioBlob(wavBlob(pcm.slice(a, b), rate));
-    made[steps[p.step].id] = { text: p.text, own: true, feel: storyOf(d).lines[steps[p.step].id]?.feel, audio: { src, length, from: 'file', env: loudness(await loadSource(src)) } };
+  for (const { step, text, ...sound } of pieces) {
+    const { id } = steps[step];
+    made[id] = { text, own: true, feel: storyOf(d).lines[id]?.feel, audio: { ...sound, from: 'file' } };
   }
   setStory('Use my voice file', (s) => {
     // Pieces from an older voice file are replaced, and ready-made lines with no voice go
     // (so only your voice talks). Your own lines and recordings stay.
     const kept: Record<Id, StoryLine> = {};
-    for (const [id, l] of Object.entries(s.lines)) if (l.audio?.from !== 'file' && (l.own || l.audio)) kept[id] = l;
+    for (const [id, l] of Object.entries(s.lines)) if (l.audio?.from !== 'file' && (l.own || l.audio)) kept[id] = { ...l, spare: undefined };
     return { ...s, on: true, lines: { ...kept, ...made } };
   });
-  return { placed: Object.keys(made).length, unused: unused + missed + pieces.length - Object.keys(made).length };
-}
-
-/** Your own voice file and its script, straight onto the steps (no editing). */
-export async function applyVoiceFile(voice: { src: string }, script: string): Promise<{ placed: number; unused: number }> {
-  const v = await loadVoiceForEdit(voice.src);
-  const { marks, missed } = findVoiceMarks(v, script);
-  return applyEditedVoice({ ...v, marks }, missed);
+  return { placed: Object.keys(made).length, unused: unused + missed };
 }
 
 /** Removes every piece that came from your voice file. */
 export function clearVoiceFile() {
   setStory('Remove my voice file', (s) => {
     const lines: Record<Id, StoryLine> = {};
-    for (const [id, l] of Object.entries(s.lines)) if (l.audio?.from !== 'file') lines[id] = l;
+    for (const [id, l] of Object.entries(s.lines)) if (l.audio?.from !== 'file') lines[id] = l.spare ? { ...l, spare: undefined } : l;
     return { ...s, lines };
   });
+}
+
+/** Turns the voice file on or off. Off: its pieces wait beside the lines, and made voices can be used. */
+export function useVoiceFile(on: boolean) {
+  setStory(on ? 'Voice file on' : 'Voice file off', (s) => ({
+    ...s,
+    on: on || s.on,
+    lines: Object.fromEntries(Object.entries(s.lines).map(([id, l]) => [id, (on ? l.spare : l.audio)?.from === 'file' ? { ...l, audio: l.spare, spare: l.audio } : l])),
+  }));
 }

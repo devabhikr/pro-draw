@@ -80,6 +80,9 @@ export function stepListText(steps: Pick<StoryStep, 'phase' | 'colour' | 'name'>
   return steps.map((st, i) => `${i + 1}. ${stepLabel(st, lang)}${madeName(st.name) ? '' : ` - ${st.name}`}`).join('\n');
 }
 
+/** Where a line can go. */
+export type Place = Pick<StoryStep, 'phase'>;
+
 export interface Piece {
   /** Index of the step in the step list. */
   step: number;
@@ -94,7 +97,7 @@ export interface Piece {
  * or to every step when there are no draw steps.
  * A piece runs from its time to the next line's time (or the end of the voice).
  */
-export function placeScript(lines: ScriptLine[], steps: Pick<StoryStep, 'phase'>[], voiceEnd: number): { pieces: Piece[]; unused: number } {
+export function placeScript(lines: ScriptLine[], steps: Place[], voiceEnd: number): { pieces: Piece[]; unused: number } {
   const free = steps.map((s, i) => (s.phase === 'draw' ? i : -1)).filter((i) => i >= 0);
   const order = free.length ? free : steps.map((_, i) => i);
   // Step numbers you wrote are kept for those lines first; the other lines fill the rest in order.
@@ -160,6 +163,48 @@ export const scriptHasTimes = (text: string) => parseScript(text).length > 0;
 const FRAME = 0.02;
 
 /**
+ * Picks one pause between every two lines: long pauses, so that each line's talking fits how
+ * long its words are. Pauses inside a line do not count as talking. Needs enough pauses.
+ */
+function bestPauses(gaps: { at: number; len: number }[], on: boolean[], lineLengths: number[]): number[] {
+  const n = lineLengths.length;
+  const talked = [0];
+  for (const v of on) talked.push(talked[talked.length - 1] + (v ? FRAME : 0));
+  const all = talked[talked.length - 1];
+  /** Talking up to each pause; the end of the voice is the last one. */
+  const upTo = [...gaps.map((g) => talked[Math.round(g.at / FRAME)]), all];
+  // Short lines take a bit longer than their letters say.
+  const units = lineLengths.map((c) => Math.max(1, c) + 3);
+  const perUnit = all / units.reduce((a, b) => a + b, 0);
+  const usual = gaps.map((g) => g.len).sort((a, b) => b - a)[n - 2];
+  // Long enough is enough: voices sometimes stop for long inside a line.
+  const badPause = (g: { len: number }) => 4 * Math.max(0, Math.log(usual / g.len));
+  const badLength = (talk: number, line: number) => {
+    const want = units[line] * perUnit;
+    return ((talk - want) / (0.3 * want + 0.2)) ** 2;
+  };
+  // cost[j]: the best way to end line k at pause j.
+  let cost = upTo.map((t, j) => (j < gaps.length ? badLength(t, 0) + badPause(gaps[j]) : Infinity));
+  const from: number[][] = [];
+  for (let k = 1; k < n; k++) {
+    const next = upTo.map(() => Infinity);
+    from.push(upTo.map(() => -1));
+    for (let j = k; j < upTo.length; j++) {
+      const end = j === gaps.length;
+      if (end !== (k === n - 1)) continue;
+      for (let i = k - 1; i < j; i++) {
+        const c = cost[i] + badLength(upTo[j] - upTo[i], k) + (end ? 0 : badPause(gaps[j]));
+        if (c < next[j]) [next[j], from[k - 1][j]] = [c, i];
+      }
+    }
+    cost = next;
+  }
+  const picked: number[] = [];
+  for (let k = n - 2, j = gaps.length; k >= 0; k--) picked.unshift(gaps[(j = from[k][j])].at);
+  return picked;
+}
+
+/**
  * Finds where each of `lines` starts in one voice file, by itself (no times written).
  * It looks for the quiet pauses between lines: the longest pauses near where each line
  * should start (judged by how long its words are) are picked. Works for any language.
@@ -212,6 +257,7 @@ export function findLineStarts(pcm: Float32Array, rate: number, lineLengths: num
     k = e;
   }
   if (!gaps.length) return [Math.max(0, t0 - 0.05)];
+  if (gaps.length >= n - 1) return [t0, ...bestPauses(gaps, on, lineLengths)].map((t) => Math.max(0, t - 0.05));
   const span = (last + 1) * FRAME - t0;
   const total = lineLengths.reduce((a, b) => a + Math.max(1, b), 0);
   let acc = 0;
