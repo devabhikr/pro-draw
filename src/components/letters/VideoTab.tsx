@@ -1,10 +1,12 @@
 /** "Whole video": voices, speed, music, what is on and off, first and last page. */
+import type { Film } from '@/engine/letters/film';
 import type { LetterVideo, PageLineKey } from '@/engine/letters/types';
 import { usesShapes } from '@/engine/letters/video';
 import { SOUND_FILES } from '@/services/audio/soundFiles';
 import { LETTER_VOICES } from '@/services/letters/lettersVoices';
 import { lettersStore } from '@/stores/lettersStore';
 import { Select, Slider } from '../common/Fields';
+import { LettersVoiceFile } from './LettersVoiceFile';
 import { LineEditor, type LineTools } from './LineEditor';
 
 const MUSIC = [{ value: '', label: 'No music' }, ...SOUND_FILES.filter((s) => s.kind === 'music').map((s) => ({ value: s.src, label: `${s.name} (${s.mood})` }))];
@@ -30,7 +32,7 @@ function Words({ video, name, label }: { video: LetterVideo; name: 'title' | 'su
 
 const percent = (v: number) => Math.round(v * 100);
 
-export function VideoTab({ video, tools }: { video: LetterVideo; tools: LineTools }) {
+export function VideoTab({ video, film, tools }: { video: LetterVideo; film: Film; tools: LineTools }) {
   const line = (k: PageLineKey, label: string) => <LineEditor key={k} video={video} line={{ item: null, line: k }} label={label} tools={tools} />;
   return (
     <>
@@ -40,6 +42,7 @@ export function VideoTab({ video, tools }: { video: LetterVideo; tools: LineTool
       <h4>Voice</h4>
       <Select label="Pencil's voice" value={video.penVoice} options={LETTER_VOICES} onChange={(v) => set('penVoice', v)} />
       <Select label="Pictures' voice" value={video.pictureVoice} options={LETTER_VOICES} onChange={(v) => set('pictureVoice', v)} />
+      <LettersVoiceFile video={video} film={film} listen={tools.listen} />
       <Slider label="Voice volume" min={0} max={150} step={5} suffix="%" value={percent(video.voiceVolume)} onChange={(v) => set('voiceVolume', v / 100)} />
       <h4>Music and sounds</h4>
       <Select label="Music" value={video.music} options={MUSIC} onChange={(v) => set('music', v)} />

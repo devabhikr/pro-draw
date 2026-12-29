@@ -29,7 +29,7 @@ export function LineEditor({ video, line, label, tools }: { video: LetterVideo; 
   const id = `${line.item?.key ?? 'page'}-${line.line}`;
   const mine = recording?.id === id;
   const clip = clipFor(video, line);
-  const status = now.own ? 'My voice' : clip ? 'Voice ready' : now.text.trim() ? 'Needs voice' : 'Quiet';
+  const status = video.fullVoice && now.full ? 'My voice file' : now.own ? 'My voice' : clip ? 'Voice ready' : now.text.trim() ? 'Needs voice' : 'Quiet';
 
   /** The line can have changed while the sound was read. */
   const keep = async (sound: Promise<{ src: string; length: number }>) => {
@@ -39,7 +39,7 @@ export function LineEditor({ video, line, label, tools }: { video: LetterVideo; 
         const item = line.item && v.items.find((i) => i.key === line.item!.key);
         if (line.item && !item) return v;
         const ref = (item ? { item, line: line.line } : line) as LineRef;
-        return withLine(v, ref, { ...lineAt(v, ref)!, own });
+        return withLine(v, ref, { ...lineAt(v, ref)!, own, full: undefined });
       });
     } catch (e) {
       toast((e as Error).message, 'error');

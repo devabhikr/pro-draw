@@ -34,6 +34,7 @@ const HELP = [
   ['Change a picture', 'Tap it in the list. Change its word and what it says. Tap a part of the picture to change its colour.'],
   ['Add your own idea', 'Tap "Add your own". Type the idea, copy the prompt into any AI chat, paste its answer back, and the new picture is in your list.'],
   ['New words need a voice', 'Tap "Make voices", or tap the mic and record your own.'],
+  ['One voice file for all', 'Open "Whole video", then "My own voice file". Copy all lines, make one sound file with a short pause after each line, and pick it. The app puts every line in its place.'],
   ['Change the whole video', 'Open "Whole video" for speed, music, dance, glow, first page and last page.'],
   ['See it', 'Press play. "Play this one" shows only the picture you are changing.'],
   ['Get the video', 'Open "Export" and tap "Make the video".'],
@@ -294,7 +295,7 @@ export function LettersStudio() {
         </div>
         <div className="lv-panel">
           {tab === 'picture' && (item ? <PictureTab video={video} item={item} tools={tools} /> : <p className="note">The list is empty. Add a picture.</p>)}
-          {tab === 'video' && <VideoTab video={video} tools={tools} />}
+          {tab === 'video' && <VideoTab key={video.set} video={video} film={film} tools={tools} />}
           {/* Stays, so looking at another tab does not stop the export. */}
           <div hidden={tab !== 'export'} className="lv-panel-in">
             <ExportTab video={video} missing={missing.length} pause={pause} />
