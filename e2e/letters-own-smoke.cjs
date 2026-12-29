@@ -36,14 +36,14 @@ const answer = (name) => fs.readFileSync(path.join(__dirname, 'fixtures/letter-a
   await page.waitForSelector('.workspace');
   await openStudio();
   const box = page.getByTestId('letters-own-box');
-  const add = async (name, { letter, word, how, lang }) => {
+  const add = async (name, { letter, word, how, lang, steps }) => {
     await page.getByTestId('letters-own').click();
     if (letter) {
       await box.getByText('Number or letter', { exact: true }).click();
       await page.getByTestId('own-letter').fill(letter);
       // Numbers stay inside, letters bend, without choosing.
       assert.equal(await box.locator('.field.select', { hasText: 'How' }).locator('select').inputValue(), how);
-    } else await box.getByRole('button', { name: /Shapes/ }).click();
+    } else await box.getByRole('button', { name: steps ? 'Step by step' : /Shapes/ }).click();
     await page.getByTestId('own-word').fill(word);
     await box.locator('.field.select', { hasText: 'Talks in' }).locator('select').selectOption(lang);
     await page.getByTestId('own-copy').click();
@@ -79,6 +79,8 @@ const answer = (name) => fs.readFileSync(path.join(__dirname, 'fixtures/letter-a
   await add('pigeon', { letter: 'क', word: 'कबूतर', how: 'bend', lang: 'hi' });
   await add('rocket', { word: 'रॉकेट', lang: 'hi' });
   await add('ball', { letter: 'B', word: 'Ball', how: 'bend', lang: 'en' });
+  await add('snowman-steps', { word: 'Snowman', lang: 'en', steps: true });
+  assert.equal(await page.getByTestId('letters-line-step5').locator('textarea').inputValue(), 'Last, two round buttons.');
   assert.match(await page.getByTestId('letters-voices').textContent(), /need a voice/);
   await shot('own-list');
   await seek(await page.locator('.lv-play input').getAttribute('max'));
@@ -87,25 +89,25 @@ const answer = (name) => fs.readFileSync(path.join(__dirname, 'fixtures/letter-a
 
   // The file has the pictures inside.
   const [saved] = await Promise.all([page.waitForEvent('download'), lv.getByLabel(/^Save file/).click()]);
-  assert.equal(JSON.parse(fs.readFileSync(await saved.path(), 'utf8')).own.length, 4);
+  assert.equal(JSON.parse(fs.readFileSync(await saved.path(), 'utf8')).own.length, 5);
 
   // All is there after a reload, also in the other videos' list.
   await page.waitForTimeout(900);
   await page.reload();
   await page.waitForSelector('.workspace');
   await openStudio();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid=letters-item]').length === 4);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=letters-item]').length === 5);
   await lv.getByRole('tab', { name: 'Shapes' }).click();
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=letters-item]').length === 2);
-  assert.equal(await page.getByTestId('letters-add').locator('optgroup[label="My pictures"] option').count(), 4);
+  assert.equal(await page.getByTestId('letters-add').locator('optgroup[label="My pictures"] option').count(), 5);
   await page.getByTestId('letters-add').selectOption({ label: '3 · साँप' });
   assert.equal(await items.count(), 3);
 
   // Off my list: videos that use it keep it.
   await page.getByTestId('letters-own').click();
-  await box.getByText('My pictures (4)').click();
+  await box.getByText('My pictures (5)').click();
   await box.getByLabel('Take साँप off my list').click();
-  await box.getByText('My pictures (3)').waitFor();
+  await box.getByText('My pictures (4)').waitFor();
   await box.getByLabel('Close this box').click();
   assert.equal(await items.count(), 3);
 

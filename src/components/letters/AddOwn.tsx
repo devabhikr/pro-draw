@@ -33,12 +33,16 @@ async function copy(text: string, done?: string) {
 }
 
 export function AddOwn({ own, onClose }: { own: LetterPicture[]; onClose: (added: boolean) => void }) {
-  const [idea, setIdea] = useState(lastIdea);
+  // In "Things to draw" a new thing is drawn step by step too.
+  const [idea, setIdea] = useState((): Idea => (lettersStore.getState().video.set === 'things' ? { ...lastIdea(), kind: 'steps' } : lastIdea()));
   const [glyph, setGlyph] = useState<string[] | null>(null);
   const [answer, setAnswer] = useState('');
   const [copied, setCopied] = useState(false);
   const shapes = idea.kind === 'shapes';
-  const letter = shapes ? '' : idea.letter.trim();
+  const steps = idea.kind === 'steps';
+  /** Shapes and steps have no letter. */
+  const alone = shapes || steps;
+  const letter = alone ? '' : idea.letter.trim();
 
   const set = (part: Partial<Idea>) => {
     const next = { ...idea, ...part };
@@ -67,8 +71,8 @@ export function AddOwn({ own, onClose }: { own: LetterPicture[]; onClose: (added
   }, [letter]);
 
   const full = useMemo(() => ({ ...idea, letter }), [idea, letter]);
-  const cannotWrite = !shapes && !!letter && glyph?.length === 0;
-  const ready = !!idea.word.trim() && (shapes || !!glyph?.length);
+  const cannotWrite = !alone && !!letter && glyph?.length === 0;
+  const ready = !!idea.word.trim() && (alone || !!glyph?.length);
   const prompt = ready ? ownPrompt(full, glyph ?? []) : '';
 
   const result = useMemo((): { picture?: LetterPicture; error?: string } => {
@@ -101,20 +105,23 @@ export function AddOwn({ own, onClose }: { own: LetterPicture[]; onClose: (added
         </header>
         <h4>1. Your idea</h4>
         <div className="lv-tabs">
-          <button type="button" className={shapes ? '' : 'active'} aria-pressed={!shapes} onClick={() => shapes && set({ kind: isNumber(idea.letter.trim()) ? 'stay' : 'bend' })}>
+          <button type="button" className={alone ? '' : 'active'} aria-pressed={!alone} onClick={() => alone && set({ kind: isNumber(idea.letter.trim()) ? 'stay' : 'bend' })}>
             Number or letter
           </button>
           <button type="button" className={shapes ? 'active' : ''} aria-pressed={shapes} onClick={() => set({ kind: 'shapes' })}>
             ● ▲ ■ Shapes
           </button>
+          <button type="button" className={steps ? 'active' : ''} aria-pressed={steps} onClick={() => set({ kind: 'steps' })}>
+            Step by step
+          </button>
         </div>
         <div className="lv-idea">
-          {shapes ? <span>The three shapes become</span> : <input type="text" aria-label="Number or letter" data-testid="own-letter" className="lv-idea-letter" maxLength={3} value={idea.letter} onChange={(e) => typeLetter(e.target.value)} />}
-          {!shapes && <span>becomes</span>}
-          <input type="text" aria-label="What it becomes" data-testid="own-word" maxLength={40} placeholder="साँप, snake, rocket…" value={idea.word} onChange={(e) => set({ word: e.target.value })} />
+          {alone ? <span>{steps ? 'Teach to draw' : 'The three shapes become'}</span> : <input type="text" aria-label="Number or letter" data-testid="own-letter" className="lv-idea-letter" maxLength={3} value={idea.letter} onChange={(e) => typeLetter(e.target.value)} />}
+          {!alone && <span>becomes</span>}
+          <input type="text" aria-label={steps ? 'What to draw' : 'What it becomes'} data-testid="own-word" maxLength={40} placeholder="साँप, snake, rocket…" value={idea.word} onChange={(e) => set({ word: e.target.value })} />
         </div>
         {cannotWrite && <p className="note warn">The app cannot write this letter. Try another one.</p>}
-        {!shapes && (
+        {!alone && (
           <Select<OwnKind>
             label="How"
             value={idea.kind}

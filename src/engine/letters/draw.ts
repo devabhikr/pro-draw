@@ -5,7 +5,7 @@ import { SHAPE_ROW } from './pictures/shapes';
 import { gridRows, isWhite, pageAt, SLIDE, type Film, type LastPage, type PartTimes, type PicturePage, type Stroke } from './film';
 import { wordAfter } from './own';
 import type { LetterPicture, PicturePart, VideoItem } from './types';
-import { colourOf, pictureOf } from './video';
+import { colourOf, isHindi, pictureOf, stepsOf } from './video';
 
 /** How the picture looks right now. */
 interface Mood {
@@ -114,9 +114,19 @@ function drawPart(c: Ctx, page: PicturePage, i: number, t: number, mood: Mood) {
     if (t < times.fly[0]) return;
     if (k < 1) return flyingLine(c, page, i, k);
   }
+  const step = pic.kind === 'steps' && p.n ? page.steps[p.n - 1] : undefined;
   if (times.draw && t < times.draw[1]) {
+    // A dashed line shows first where the pencil will go.
+    if (step && t >= step[0]) {
+      c.save();
+      c.globalAlpha *= 0.55 * ease(since(t, step[0] + 0.1, 0.4));
+      pen(c, 7, '#9aa3bd');
+      c.setLineDash([4, 22]);
+      c.stroke(lineOf(d).path());
+      c.restore();
+    }
     if (t >= times.draw[0]) {
-      pen(c, width);
+      pen(c, step ? width + 5 : width, step ? BLUE : INK);
       strokePart(c, d, since(t, times.draw[0], times.draw[1] - times.draw[0]));
     }
     return;
@@ -144,7 +154,8 @@ function drawPart(c: Ctx, page: PicturePage, i: number, t: number, mood: Mood) {
     }
     strokePart(c, d, k);
   } else if (p.only !== 'fill') {
-    pen(c, width);
+    const fresh = step ? 1 - ease(since(t, step[1] - 0.3, 0.3)) : 0;
+    pen(c, width + 5 * fresh, mix(INK, BLUE, fresh));
     c.stroke(lineOf(d).path());
   }
 }
@@ -359,11 +370,68 @@ function picturePage(c: Ctx, film: Film, page: PicturePage, t: number) {
     const word = item.word.trim();
     const [first, rest] = !pic.letter ? ['', word] : word ? [pic.letter, wordAfter(pic.letter, word)] : [pic.letter, ''];
     heading(c, first, rest, since(t, page.result, 0.35), pic.kind === 'shapes' ? 190 : 165, 340);
+  } else if (pic.kind === 'steps') {
+    const names = stepsOf(item);
+    const n = page.steps.findIndex(([a, b]) => t >= a && t < b);
+    if (t < page.steps[0][0]) {
+      const [first, rest] = isHindi(item) ? [item.word, ' बनाओ'] : ['Draw ', item.word];
+      heading(c, first, rest, since(t, page.from + 0.4, 0.35), 150, 330);
+    }
+    else if (n >= 0) heading(c, `${n + 1}  `, names[n], since(t, page.steps[n][0], 0.35), 140, 330);
+    names.forEach((_, k) => {
+      const x = 540 + (k - (names.length - 1) / 2) * 120;
+      const past = t >= page.steps[k][1];
+      c.beginPath();
+      c.arc(x, 1650, k === n ? 40 : 30, 0, Math.PI * 2);
+      c.fillStyle = past ? '#5cc456' : k === n ? BLUE : '#e4e0d6';
+      c.fill();
+      c.font = `800 38px ${FONT}`;
+      c.textAlign = 'center';
+      c.fillStyle = past || k === n ? '#fff' : '#9a9284';
+      c.fillText(String(k + 1), x, 1664);
+    });
   } else if (pic.kind !== 'shapes') heading(c, pic.letter, pic.name ? `  ${pic.name}` : '', since(t, page.title, 0.35), 190, 340);
   movingTool(c, page, t);
 }
 
+/** One thing: all its steps on one page, to pause and draw along. */
+function stepSheet(c: Ctx, film: Film, page: LastPage, p: PicturePage, t: number) {
+  const names = stepsOf(p.item);
+  /** Up to 4 boxes are big; 5 or 6 need three rows. */
+  const small = names.length > 4 ? 0.72 : 1;
+  names.forEach((name, k) => {
+    const show = back(since(t, page.from + 0.7 + k * 0.45, 0.35));
+    if (show <= 0) return;
+    const x = 295 + ((k % 2) + (k === names.length - 1 && k % 2 === 0 ? 0.5 : 0)) * 490;
+    const y = names.length > 4 ? 620 + Math.floor(k / 2) * 455 : 740 + Math.floor(k / 2) * 640;
+    c.save();
+    c.translate(x, y);
+    c.scale(show * small, show * small);
+    c.fillStyle = '#fff';
+    c.strokeStyle = RAINBOW[k % RAINBOW.length];
+    c.lineWidth = 8;
+    c.beginPath();
+    c.roundRect(-225, -295, 450, 590, 36);
+    c.fill();
+    c.stroke();
+    c.save();
+    c.translate(0, -25);
+    c.scale(0.44, 0.44);
+    c.translate(-540, -930);
+    // The picture as it was at the end of this step.
+    character(c, p, k < names.length - 1 ? p.steps[k][1] - 0.001 : p.to, { talk: 0, look: [0, 0], happy: false, dance: 0 });
+    c.restore();
+    c.font = `800 50px ${FONT}`;
+    c.textAlign = 'center';
+    c.fillStyle = INK;
+    c.fillText(`${k + 1}. ${name}`, 0, 258, 410);
+    c.restore();
+  });
+  heading(c, film.video.endTitle, '', since(t, page.from + 0.5, 0.4), 130, 300);
+}
+
 function lastPage(c: Ctx, film: Film, page: LastPage, t: number) {
+  if (page.pages.length === 1 && page.pages[0].pic.kind === 'steps') return stepSheet(c, film, page, page.pages[0], t);
   const rows = gridRows(page.pages.length);
   const cols = Math.max(1, ...rows);
   const top = 420;
@@ -448,6 +516,7 @@ export function drawFinished(c: Ctx, item: VideoItem, scale: number) {
     strokes: [],
     glyph: (pic.glyph ?? []).map(() => [0, 0.001]),
     parts: pic.parts.map((p, i) => (p.pop ? { pop: 0 } : p.fill && !isWhite(colourOf(item, i)) ? { colour: [0, 0.001] } : {})),
+    steps: (pic.steps ?? []).map(() => [0, 0.001]),
     title: 0,
     face: 0,
     done: 0,

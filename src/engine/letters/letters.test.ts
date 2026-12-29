@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { duckPoints, levelAt } from '@/services/letters/lettersSound';
 import { finishedAt, gridRows, pageAt, planFilm } from './film';
 import type { LetterVideo } from './types';
-import { clipFor, colourOf, fullPieces, lineAt, linesToSay, moveItem, newVideo, parseVideo, pictureOf, SETS, silentLines, spokenLines, voiceKey, withColour, withFullVoice, withLine, withoutFullVoice, withWord } from './video';
+import { clipFor, colourOf, fullPieces, lineAt, linesToSay, moveItem, newVideo, parseVideo, pictureOf, SETS, silentLines, spokenLines, stepsOf, voiceKey, withColour, withFullVoice, withLine, withoutFullVoice, withWord } from './video';
 
 const ids = SETS.map((s) => s.id);
 const first = (v: LetterVideo) => v.items[0];
@@ -138,6 +138,43 @@ describe('controls', () => {
     expect(back.items.map((i) => i.picture)).toEqual(v.items.map((i) => i.picture));
     expect(() => parseVideo('{"a":1}')).toThrow('not a letter video');
     expect(() => parseVideo('no')).toThrow('not a letter video');
+  });
+});
+
+describe('things to draw', () => {
+  const all = () => {
+    const v = newVideo('things');
+    return { ...v, items: v.items.map((i) => ({ ...i, on: true })) };
+  };
+
+  it('starts with one thing, and every thing has its ready voices', () => {
+    expect(newVideo('things').items.filter((i) => i.on)).toHaveLength(1);
+    const v = all();
+    expect(silentLines(v)).toEqual([]);
+    for (const ref of spokenLines(v)) if (lineAt(v, ref)?.text) expect(existsSync(`public/${clipFor(v, ref)!.src}`)).toBe(true);
+  });
+
+  it('draws the lines of a step only in that step, while its words are said', () => {
+    const film = planFilm(all());
+    for (const page of film.pages) {
+      if (page.kind !== 'picture') continue;
+      expect(page.steps).toHaveLength(page.pic.steps!.length + 1);
+      page.pic.steps!.forEach((_, k) => {
+        const [from, to] = page.steps[k];
+        const drawn = page.pic.parts.flatMap((p, i) => (p.n === k + 1 ? [page.parts[i].draw!] : []));
+        expect(drawn.length).toBeGreaterThan(0);
+        for (const [a, b] of drawn) expect(a >= from && b <= to).toBe(true);
+        const said = film.said.find((s) => s.ref.item === page.item && s.ref.line === `step${k + 1}`)!;
+        expect(said.t >= from && said.t + said.length <= to).toBe(true);
+      });
+      expect(page.steps.at(-1)![1]).toBe(page.done);
+    }
+  });
+
+  it('writes your step names on the page', () => {
+    const item = first(newVideo('things'));
+    expect(stepsOf(item)).toEqual(['गोल आकार', 'छोटी डंडी', 'पत्ता', 'रंग भरो']);
+    expect(stepsOf({ ...item, steps: ['अंडा', 'छोटी डंडी', 'पत्ता'] })[0]).toBe('अंडा');
   });
 });
 

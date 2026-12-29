@@ -47,6 +47,25 @@ describe('reading the answer of the AI chat', () => {
     expect(pic.name).toBe('एक');
   });
 
+  it('steps: every part is drawn in its step, also when the AI forgets the steps or gives odd numbers', () => {
+    const steps: Idea = { ...idea, kind: 'steps', letter: '' };
+    const parts = [2, 1, 9].map((step, i) => ({ step, color: '#ff66cc', circle: [500, 200 + i * 250, 90] }));
+    const pic = readOwnPicture(answer({ parts, steps: [{ name: 'सिर', say: 'पहले सिर।' }, { name: 'पेट' }] }), steps, []);
+    expect(pic.steps).toEqual(['सिर', 'पेट', 'कदम 3']);
+    expect(pic.parts.map((p) => p.n)).toEqual([2, 1, 3]);
+    expect(pic.lines).toMatchObject({ step1: 'पहले सिर।', step2: 'पेट।', talk: 'मैं हूँ कमल!' });
+    const none = readOwnPicture(answer(), steps, []);
+    expect(none.parts.map((p) => p.n)).toEqual([1, 1, 2]);
+    const many = readOwnPicture(answer({ parts: Array.from({ length: 8 }, (_, i) => ({ color: '#ff66cc', circle: [100 + i * 100, 500, 40] })) }), steps, []);
+    expect(many.steps).toHaveLength(5);
+    expect(many.parts.map((p) => p.n)).toEqual([1, 2, 3, 4, 5, 5, 5, 5]);
+    // It opens again from a saved file.
+    addPicture(pic);
+    const v = { ...newVideo('things'), items: [newItem(pic.id)] };
+    expect(parseVideo(videoJson(v)).items).toHaveLength(1);
+    expect(ownPrompt(steps, [])).toContain('"steps": 3 to 5 steps');
+  });
+
   it('a line that only crosses the number is drawn whole', () => {
     expect(besideLines('M 200 400 L 400 400 L 400 500 L 200 500 Z', ONE)).toBeNull();
     expect(besideLines('M 600 400 L 700 400 L 700 500 Z', ONE)).toBeNull();
