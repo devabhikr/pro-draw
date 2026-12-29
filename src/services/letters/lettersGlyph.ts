@@ -24,7 +24,7 @@ async function find(letter: string): Promise<string[]> {
     c.fillText(letter, SIZE / 2, SIZE * 1.25);
     const { data } = c.getImageData(0, 0, canvas.width, canvas.height);
     const mask = Uint8Array.from({ length: canvas.width * canvas.height }, (_, i) => (data[i * 4 + 3] > 127 ? 1 : 0));
-    lines = strokesOf(mask, canvas.width, canvas.height, SIZE * 0.14);
+    lines = strokesOf(mask, canvas.width, canvas.height, SIZE * 0.14, /[ऀ-ॿ]/.test(letter));
   }
   return lines.length ? lines.map(fitter(boxOfLines(lines), GRID_BOX).line) : [];
 }

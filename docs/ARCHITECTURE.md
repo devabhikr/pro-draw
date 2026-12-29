@@ -148,7 +148,7 @@ docs/             this file
 A number, a letter or three shapes become a picture that gets coloured and talks. It is a studio of its own (the "अ" button in the top bar or in New), loaded only when it is opened, and it never touches the open project.
 
 - `src/engine/letters/`: no React. `types.ts` holds the settings (`LetterVideo`), `video.ts` the ready sets and every change to them, `film.ts` turns the settings into a plan (`planFilm`: when each line is drawn, coloured and said), and `draw.ts` draws any moment of that plan. The preview and the exported file use the same plan and the same drawing.
-- `pictures/*.ts`: the pictures as lines (1080 wide page). To add one, give it its lines (`glyph` for the letter, `parts` for the picture), eyes, mouth and words.
+- `pictures/*.ts`: the pictures as lines (1080 wide page). To add one, give it its lines (`glyph` for the letter, `parts` for the picture), eyes, mouth and words. The consonants (`vyanjan.ts`, क to ज्ञ in three sets of 12) are kept as simple drawings on a 0–1000 grid and go through `readOwnPicture`, like "Add your own"; their `glyph` came from `letterLines`. ङ and ञ have no word, so they are only written (`sign`).
 - Voices: `public/letters/voice/*.mp3` with their words and loudness in `readyVoices.json`. A line uses your own sound first, then the ready one if its words are unchanged, then the one made in the browser for exactly these words and voice (`voiceKey`). A line without a sound gets a guessed length.
 - `src/services/letters/`: sound mix (live and for export), export, fonts, and making missing voices.
 - `src/stores/lettersStore.ts`: undo, and one saved copy per set in the browser (`letters:<set>` in the `assets` store).

@@ -3,11 +3,11 @@
 export type PictureKind =
   /** The number's own line stays inside the picture (1 to 10). */
   | 'stay'
-  /** The lines of the letter fly and bend into the picture (अ to अं). */
+  /** The lines of the letter fly and bend into the picture (अ to अं, क to ज्ञ). */
   | 'bend'
   /** Copies of the circle, triangle and square fly into the picture. */
   | 'shapes'
-  /** Only the letter, with eyes (अः has no picture). */
+  /** Only the letter, with eyes (अः, ङ and ञ have no picture). */
   | 'sign';
 
 export interface PicturePart {
@@ -102,7 +102,7 @@ export interface VideoItem {
   colours: Record<number, string>;
 }
 
-export type SetId = 'numbers' | 'swar' | 'shapes';
+export type SetId = 'numbers' | 'swar' | 'ka' | 'da' | 'ma' | 'shapes';
 export type PageLineKey = 'intro' | 'shape1' | 'shape2' | 'shape3' | 'recap' | 'bye';
 
 export interface LetterVideo {

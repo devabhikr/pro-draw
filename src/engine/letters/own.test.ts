@@ -129,3 +129,22 @@ it('finds the lines of a letter in its picture, the Hindi top line last', () => 
   expect(fit.k).toBe(2);
   expect(fit.line('M 0 0 L 100 100')).toBe('M 100 200 L 300 400');
 });
+
+it('keeps dots, and makes the Hindi top line a line of its own', () => {
+  // Like प with a dot: a frame open at the bottom, with a longer top.
+  const [W, H] = [240, 200];
+  const mask = new Uint8Array(W * H);
+  const bar = (x0: number, y0: number, x1: number, y1: number) => {
+    for (let y = y0; y < y1; y++) mask.fill(1, y * W + x0, y * W + x1);
+  };
+  bar(20, 20, 180, 40);
+  bar(20, 20, 40, 180);
+  bar(210, 90, 235, 115);
+  expect(strokesOf(mask, W, H, 20)).toHaveLength(2);
+  const [side, top, dot] = strokesOf(mask, W, H, 20, true).map((d) => lineOf(d).box);
+  expect(side[3] - side[1]).toBeGreaterThan(110);
+  expect(top[2] - top[0]).toBeGreaterThan(110);
+  expect(top[3] - top[1]).toBe(0);
+  expect((dot[0] + dot[2]) / 2).toBeCloseTo(222, 0);
+  expect(dot[2] - dot[0]).toBeLessThan(6);
+});
