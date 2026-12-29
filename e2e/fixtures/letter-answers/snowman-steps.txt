@@ -1,0 +1,23 @@
+Here is your picture:
+```json
+{
+ "word": "Snowman", "talk": "I am a snowman! I melt when it gets warm!",
+ "steps": [
+  { "name": "Big circle", "say": "First, a big round circle." },
+  { "name": "Small circle", "say": "On top, a smaller circle." },
+  { "name": "Hat", "say": "Now a hat on the head." },
+  { "name": "Scarf", "say": "Then a warm scarf." },
+  { "name": "Buttons", "say": "Last, two round buttons." }
+ ],
+ "parts": [
+  { "name": "body", "step": 1, "color": "#d8efff", "circle": [500, 720, 250] },
+  { "name": "head", "step": 2, "color": "#eef8ff", "circle": [500, 340, 170] },
+  { "name": "brim", "step": 3, "color": "#4a5fc1", "rect": [310, 170, 380, 45] },
+  { "name": "hat", "step": 3, "color": "#5b78e5", "rect": [390, 20, 220, 150] },
+  { "name": "scarf", "step": 4, "color": "#ff5a5a", "d": "M 350 460 C 440 520 560 520 650 460 L 670 520 C 570 590 430 590 330 520 Z" },
+  { "name": "button", "step": 5, "color": "#5c6275", "circle": [500, 680, 28] },
+  { "name": "button", "step": 5, "color": "#5c6275", "circle": [500, 800, 28] }
+ ],
+ "eyes": [[440, 310, 38], [560, 310, 38]], "mouth": [500, 400, 90], "cheeks": [[390, 380], [610, 380]]
+}
+```

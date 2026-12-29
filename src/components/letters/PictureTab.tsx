@@ -9,10 +9,19 @@ import { LineEditor, type LineTools } from './LineEditor';
 
 const LABELS: Record<LineKey, string> = {
   write: 'While the pencil draws',
+  step1: 'Step 1',
+  step2: 'Step 2',
+  step3: 'Step 3',
+  step4: 'Step 4',
+  step5: 'Step 5',
+  paint: 'While it is coloured',
   talk: 'The picture says',
   end: 'At the end',
   recap: 'On the last page',
 };
+
+/** For pictures that are drawn step by step. */
+const STEP_LABELS: Partial<Record<LineKey, string>> = { write: 'At the start', talk: 'Fun fact (the picture says)' };
 
 const change = (what: string, key: string, fn: (i: VideoItem) => VideoItem) =>
   lettersStore.getState().change(`${what} ${key}`, (v) => ({ ...v, items: v.items.map((i) => (i.key === key ? fn(i) : i)) }));
@@ -46,8 +55,20 @@ export function PictureTab({ video, item, tools }: { video: LetterVideo; item: V
     <>
       <WordField item={item} />
       <p className="small muted">A new word also goes into the lines below. Then tap "Make voices".</p>
+      {pic.steps?.map((s, i) => (
+        <label key={`${item.key}-${i}`} className="field">
+          <span className="field-label">Step {i + 1} on the page</span>
+          <input
+            type="text"
+            maxLength={30}
+            data-testid={`letters-step-name-${i + 1}`}
+            value={item.steps?.[i] ?? s}
+            onChange={(e) => change(`step name ${i}`, item.key, (it) => ({ ...it, steps: pic.steps!.map((old, j) => (j === i ? e.target.value : (it.steps?.[j] ?? old))) }))}
+          />
+        </label>
+      ))}
       {LINE_KEYS.map((k) => (
-        <LineEditor key={`${item.key}-${k}`} video={video} line={{ item, line: k }} label={LABELS[k]} tools={tools} />
+        <LineEditor key={`${item.key}-${k}`} video={video} line={{ item, line: k }} label={(pic.steps && STEP_LABELS[k]) || LABELS[k]} tools={tools} />
       ))}
       {palette.size > 0 && (
         <>

@@ -1,6 +1,7 @@
 /** The settings of a letter video: ready-made sets, changing words, and which voice each line has. */
 import { NUMBERS } from './pictures/numbers';
 import { SHAPES } from './pictures/shapes';
+import { THINGS } from './pictures/things';
 import { SWAR } from './pictures/swar';
 import { DA_TO_BHA, KA_TO_THA, MA_TO_GYA } from './pictures/vyanjan';
 import { isPicture } from './own';
@@ -14,6 +15,7 @@ export const SETS: { id: SetId; name: string; pictures: LetterPicture[] }[] = [
   { id: 'da', name: 'ड to भ', pictures: DA_TO_BHA },
   { id: 'ma', name: 'म to ज्ञ', pictures: MA_TO_GYA },
   { id: 'shapes', name: 'Shapes', pictures: SHAPES },
+  { id: 'things', name: 'Things to draw', pictures: THINGS },
 ];
 
 export const PICTURES: LetterPicture[] = SETS.flatMap((s) => s.pictures);
@@ -27,7 +29,9 @@ export const pictureOf = (id: string): LetterPicture => {
   return p;
 };
 
-export const LINE_KEYS: LineKey[] = ['write', 'talk', 'end', 'recap'];
+export const LINE_KEYS: LineKey[] = ['write', 'step1', 'step2', 'step3', 'step4', 'step5', 'paint', 'talk', 'end', 'recap'];
+/** The words of the whole "Things to draw" video. */
+const THING_PAGES: Partial<Record<PageLineKey, string>> = { recap: 'देखो, कितना आसान था!' };
 export const PAGE_LINE_KEYS: PageLineKey[] = ['intro', 'shape1', 'shape2', 'shape3', 'recap', 'bye'];
 
 // ---------------------------------------------------------------- ready voices
@@ -68,16 +72,17 @@ const TITLES: Record<SetId, [title: string, subtitle: string, end: string]> = {
   da: ['ड से भ', 'चित्र बनाओ!', 'ड से भ'],
   ma: ['म से ज्ञ', 'चित्र बनाओ!', 'म से ज्ञ'],
   shapes: ['गोला, तिकोन, चौकोर', 'चित्र बनाओ!', 'अगली बार क्या बनाएँ?'],
+  things: ['चित्र बनाना सीखो', 'चलो शुरू करें!', 'अब तुम बनाओ!'],
 };
 
 export function newVideo(set: SetId): LetterVideo {
   const lines = {} as LetterVideo['lines'];
-  for (const k of PAGE_LINE_KEYS) lines[k] = { text: ready[pageId(set, k)]?.text ?? '' };
+  for (const k of PAGE_LINE_KEYS) lines[k] = { text: ready[pageId(set, k)]?.text ?? (set === 'things' ? THING_PAGES[k] : '') ?? '' };
   const [title, subtitle, endTitle] = TITLES[set];
   return {
     version: 1,
     set,
-    items: SETS.find((s) => s.id === set)!.pictures.map((p) => newItem(p.id)),
+    items: SETS.find((s) => s.id === set)!.pictures.map((p, i) => ({ ...newItem(p.id), on: set !== 'things' || i === 0 })),
     lines,
     penVoice: 'ready',
     pictureVoice: 'ready',
@@ -90,7 +95,7 @@ export function newVideo(set: SetId): LetterVideo {
     effects: true,
     dance: true,
     glow: true,
-    firstPage: set !== 'shapes',
+    firstPage: set !== 'shapes' && set !== 'things',
     lastPage: true,
     title,
     subtitle,
@@ -238,6 +243,13 @@ export function withWord(item: VideoItem, word: string): VideoItem {
   if (old && word.trim()) for (const k of LINE_KEYS) if (lines[k]?.text.includes(old)) lines[k] = { ...lines[k]!, text: lines[k]!.text.replaceAll(old, word.trim()) };
   return { ...item, word, lines };
 }
+
+/** The names of the drawing steps, as they are written on the page. The colouring is the last one. */
+export function stepsOf(item: VideoItem): string[] {
+  const { steps = [] } = pictureOf(item.picture);
+  return [...steps.map((s, i) => item.steps?.[i] ?? s), isHindi(item) ? 'रंग भरो' : 'Colour it'];
+}
+export const isHindi = (item: VideoItem) => /[ऀ-ॿ]/.test(item.word || pictureOf(item.picture).word);
 
 export const colourOf = (item: VideoItem, part: number): string | undefined => item.colours[part] ?? pictureOf(item.picture).parts[part].fill;
 
