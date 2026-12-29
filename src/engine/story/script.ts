@@ -177,10 +177,11 @@ function bestPauses(gaps: { at: number; len: number }[], on: boolean[], lineLeng
   const units = lineLengths.map((c) => Math.max(1, c) + 3);
   const perUnit = all / units.reduce((a, b) => a + b, 0);
   const usual = gaps.map((g) => g.len).sort((a, b) => b - a)[n - 2];
-  const badPause = (g: { len: number }) => 3 * Math.max(-0.4, Math.log(usual / g.len));
+  // Long enough is enough: voices sometimes stop for long inside a line.
+  const badPause = (g: { len: number }) => 4 * Math.max(0, Math.log(usual / g.len));
   const badLength = (talk: number, line: number) => {
     const want = units[line] * perUnit;
-    return ((talk - want) / (0.3 * want + 0.15)) ** 2;
+    return ((talk - want) / (0.3 * want + 0.2)) ** 2;
   };
   // cost[j]: the best way to end line k at pause j.
   let cost = upTo.map((t, j) => (j < gaps.length ? badLength(t, 0) + badPause(gaps[j]) : Infinity));
