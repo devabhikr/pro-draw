@@ -81,6 +81,7 @@ export function newVideo(set: SetId): LetterVideo {
     lines,
     penVoice: 'ready',
     pictureVoice: 'ready',
+    fullVoice: false,
     voiceVolume: 1,
     speed: 1,
     hold: 0.75,
@@ -151,11 +152,20 @@ export function voiceKey(video: LetterVideo, ref: LineRef): string {
   return `${voice}|${pitch}|${lineAt(video, ref)?.text.trim() ?? ''}`;
 }
 
-/** The sound of a line: your own, else the ready one when the words are unchanged, else the one made for these words. */
+/** The "end" line, when the last page says exactly the same words. */
+const sameAsEnd = (ref: LineRef): VideoLine | undefined => {
+  const end = ref.item && ref.line === 'recap' ? ref.item.lines.end : undefined;
+  return end && end.text.trim() === ref.item!.lines.recap?.text.trim() ? end : undefined;
+};
+
+/** The sound of a line: from your one voice file (when it is on), your own, else the ready one when the words are unchanged, else the one made for these words. */
 export function clipFor(video: LetterVideo, ref: LineRef): VoiceClip | null {
   const line = lineAt(video, ref);
   if (!line) return null;
+  if (video.fullVoice && line.full) return line.full;
   if (line.own) return line.own;
+  const end = video.fullVoice && sameAsEnd(ref);
+  if (end && end.full) return end.full;
   const text = line.text.trim();
   if (!text) return null;
   const chosen = ref.item && ref.line === 'talk' ? video.pictureVoice : video.penVoice;
@@ -186,6 +196,40 @@ export function spokenLines(video: LetterVideo): LineRef[] {
 
 /** Lines with words but no sound yet. */
 export const silentLines = (video: LetterVideo) => spokenLines(video).filter((r) => lineAt(video, r)?.text.trim() && !clipFor(video, r));
+
+// ---------------------------------------------------------------- one voice file for the whole video
+
+/** The lines to say in one go. Words the last page only repeats are not asked for twice. */
+export const linesToSay = (video: LetterVideo, inOrder: LineRef[]) => inOrder.filter((r) => lineAt(video, r)?.text.trim() && !sameAsEnd(r));
+
+const mapLines = (video: LetterVideo, fn: (line: VideoLine, ref: LineRef) => VideoLine): LetterVideo => {
+  const each = <K extends string>(lines: Partial<Record<K, VideoLine>>, ref: (k: K) => LineRef) =>
+    Object.fromEntries(Object.entries<VideoLine | undefined>(lines).map(([k, l]) => [k, l && fn(l, ref(k as K))]));
+  return {
+    ...video,
+    lines: each(video.lines, (line) => ({ item: null, line })) as LetterVideo['lines'],
+    items: video.items.map((item) => ({ ...item, lines: each(item.lines, (line) => ({ item, line })) })),
+  };
+};
+const idOf = (r: LineRef) => `${r.item?.key ?? ''}|${r.line}`;
+
+/** Puts the pieces of one voice file on their lines. Changed words are changed in the video too. */
+export function withFullVoice(video: LetterVideo, pieces: { ref: LineRef; text: string; clip: VoiceClip }[]): LetterVideo {
+  const byLine = new Map(pieces.map((p) => [idOf(p.ref), p]));
+  return {
+    ...mapLines(video, (line, ref) => {
+      const piece = byLine.get(idOf(ref));
+      if (piece) return { ...line, text: piece.text, full: piece.clip };
+      const end = sameAsEnd(ref) && byLine.get(idOf({ item: ref.item!, line: 'end' }));
+      return { ...line, text: end ? end.text : line.text, full: undefined };
+    }),
+    fullVoice: true,
+  };
+}
+
+export const withoutFullVoice = (video: LetterVideo): LetterVideo => ({ ...mapLines(video, (line) => ({ ...line, full: undefined })), fullVoice: false });
+
+export const fullPieces = (video: LetterVideo) => [...Object.values(video.lines), ...video.items.flatMap((i) => Object.values(i.lines))].filter((l) => l?.full).length;
 
 /** A new word for a picture: the lines that say the old word say the new one. */
 export function withWord(item: VideoItem, word: string): VideoItem {

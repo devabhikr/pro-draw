@@ -93,6 +93,28 @@ describe('voice file without times', () => {
     expect(t[2]).toBeCloseTo(6.35, 1);
   });
 
+  it('is not confused by many short lines with long pauses inside them', () => {
+    // 20 lines; every third one is two sentences with a pause almost as long as between lines.
+    const spans: [number, number][] = [];
+    const starts: number[] = [];
+    const lengths: number[] = [];
+    let t = 0.5;
+    for (let k = 0; k < 20; k++) {
+      starts.push(t);
+      const two = k % 3 === 0;
+      lengths.push(two ? 20 : 10);
+      for (let i = 0; i < (two ? 2 : 1); i++) {
+        if (i) t += 0.8;
+        spans.push([t, t + 0.8]);
+        t += 0.8;
+      }
+      t += 1;
+    }
+    const got = findLineStarts(voice(spans, t), rate, lengths);
+    expect(got).toHaveLength(20);
+    got.forEach((x, i) => expect(Math.abs(x - starts[i]), `line ${i + 1}`).toBeLessThan(0.1));
+  });
+
   it('gives fewer starts when there are not enough pauses', () => {
     const pcm = voice([[0.2, 3]], 4);
     expect(findLineStarts(pcm, rate, [10, 10])).toHaveLength(1);

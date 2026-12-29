@@ -180,6 +180,14 @@ function beeps(starts, total) {
   await page.locator('[data-testid=open-story]').evaluate((b) => b.click());
   // The voice file part stays open while the app has your voice file.
   if (!(await page.$eval('[data-testid=voice-file]', (e) => e.open))) await page.click('[data-testid=voice-file] summary');
+  // The switch: off keeps the pieces for later, on brings them back.
+  const onSteps = () => page.evaluate(() => Object.values(window.prodraw.documentStore.getState().doc.story.lines).filter((l) => l.audio?.from === 'file').length);
+  const placed = await onSteps();
+  assert.ok(placed > 0);
+  await page.click('[data-testid=voice-file-on]');
+  assert.equal(await onSteps(), 0, 'off');
+  await page.click('[data-testid=voice-file-on]');
+  assert.equal(await onSteps(), placed, 'on again');
   await page.click('[data-testid=voice-file-clear]');
   const left = await page.evaluate(() => Object.values(window.prodraw.documentStore.getState().doc.story.lines).filter((l) => l.audio?.from === 'file').length);
   assert.equal(left, 0);

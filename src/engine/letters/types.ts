@@ -87,6 +87,8 @@ export interface VideoLine {
   text: string;
   /** Your own recording or sound file: used whatever the text says. */
   own?: VoiceClip;
+  /** Its piece of your one voice file for the whole video. */
+  full?: VoiceClip;
   /** Made in the browser, and the words and voice it was made with. */
   made?: VoiceClip & { key: string };
 }
@@ -114,6 +116,8 @@ export interface LetterVideo {
   /** 'ready' = the voices that come with the app; otherwise a voice id. */
   penVoice: string;
   pictureVoice: string;
+  /** Use the pieces of your one voice file. */
+  fullVoice: boolean;
   voiceVolume: number;
   /** 1 = normal drawing speed, 2 = twice as fast. */
   speed: number;
