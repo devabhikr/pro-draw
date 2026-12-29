@@ -25,6 +25,8 @@ export interface RasterPatch {
 type Listener = (layerId: Id) => void;
 
 const surfaces = new Map<Id, HTMLCanvasElement>();
+/** Layers with pixels outside the page (the page was made smaller): their whole picture. */
+const offPage = new Map<Id, HTMLCanvasElement>();
 const listeners = new Set<Listener>();
 
 export function onSurfaceChange(fn: Listener): () => void {
@@ -52,14 +54,33 @@ export function getSurface(layerId: Id, width: number, height: number): HTMLCanv
     c.dataset.layer = layerId;
     surfaces.set(layerId, c);
   } else if (c.width !== Math.round(width) || c.height !== Math.round(height)) {
-    // Preserve existing pixels anchored at the top-left when the canvas size changes.
-    const copy = makeCanvas(c.width, c.height);
-    copy.getContext('2d')!.drawImage(c, 0, 0);
+    // Preserve existing pixels anchored at the top-left when the canvas size changes. What falls
+    // off a smaller page is kept aside, so it is back when the page grows again (or on undo).
+    const all = wholeSurface(layerId, true)!;
     c.width = Math.round(width);
     c.height = Math.round(height);
-    c.getContext('2d')!.drawImage(copy, 0, 0);
+    c.getContext('2d')!.drawImage(all, 0, 0);
+    if (all.width > c.width || all.height > c.height) offPage.set(layerId, all);
+    else offPage.delete(layerId);
   }
   return c;
+}
+
+/** The layer's pixels with the part that is off the page now (what a save must keep). */
+export function wholeSurface(layerId: Id, copy = false): HTMLCanvasElement | null {
+  const c = surfaces.get(layerId);
+  if (!c) return null;
+  const kept = offPage.get(layerId);
+  if (!kept && !copy) return c;
+  const all = makeCanvas(Math.max(c.width, kept?.width ?? 0), Math.max(c.height, kept?.height ?? 0));
+  const ctx = all.getContext('2d')!;
+  if (kept) {
+    ctx.drawImage(kept, 0, 0);
+    // On the page, the pixels as they are now count.
+    ctx.clearRect(0, 0, c.width, c.height);
+  }
+  ctx.drawImage(c, 0, 0);
+  return all;
 }
 
 export const peekSurface = (layerId: Id) => surfaces.get(layerId) ?? null;
@@ -79,6 +100,7 @@ export function copySurface(fromId: Id, toId: Id, width: number, height: number)
 
 export function clearAllSurfaces() {
   surfaces.clear();
+  offPage.clear();
 }
 
 export function clampRect(r: RasterRect, w: number, h: number): RasterRect | null {
@@ -99,7 +121,7 @@ export function applyRasterPatch(p: RasterPatch, side: 0 | 1) {
 }
 
 export async function surfaceToBlob(layerId: Id): Promise<Blob | null> {
-  const c = surfaces.get(layerId);
+  const c = wholeSurface(layerId);
   if (!c) return null;
   return new Promise((res) => c.toBlob((b) => res(b), 'image/png'));
 }
@@ -110,6 +132,12 @@ export async function loadSurfaceFromBlob(layerId: Id, blob: Blob, width: number
   const ctx = ctxOf(c);
   ctx.clearRect(0, 0, c.width, c.height);
   ctx.drawImage(bmp, 0, 0);
+  offPage.delete(layerId);
+  if (bmp.width > c.width || bmp.height > c.height) {
+    const all = makeCanvas(bmp.width, bmp.height);
+    all.getContext('2d')!.drawImage(bmp, 0, 0);
+    offPage.set(layerId, all);
+  }
   bmp.close();
   notifySurface(layerId);
 }

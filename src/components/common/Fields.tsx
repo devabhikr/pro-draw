@@ -37,6 +37,8 @@ export function NumberField({
 
   const clampV = (v: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
   const commit = (raw: string) => {
+    // Tapped and left as it was (or left empty): nothing changes.
+    if (!raw.trim() || raw === fmt(value)) return setText(fmt(value));
     // Allow simple arithmetic such as "100*2" or "50+10".
     let v = Number(raw);
     if (!Number.isFinite(v) && /^[\d\s+\-*/.()]+$/.test(raw)) {
@@ -91,8 +93,7 @@ export function NumberField({
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
-            commit(e.currentTarget.value);
-            e.currentTarget.blur();
+            e.currentTarget.blur(); // leaving the field commits it, once
           } else if (e.key === 'Escape') {
             setText(fmt(value));
             e.currentTarget.blur();
@@ -118,7 +119,9 @@ export function ColorField({ value, onChange, label, title }: { value: string; o
     if (!m) return setText(value);
     let hex = m[1];
     if (hex.length === 3) hex = hex.split('').map((c) => c + c).join('');
-    onChange(`#${hex.toLowerCase()}`);
+    hex = `#${hex.toLowerCase()}`;
+    if (hex === value.toLowerCase()) return setText(value);
+    onChange(hex);
   };
   return (
     <label className="field color" title={title}>

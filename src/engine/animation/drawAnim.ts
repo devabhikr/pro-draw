@@ -745,14 +745,15 @@ export function partShape(o: PathObject): ShapeKind | null {
   return k;
 }
 
-const planCache = new WeakMap<object, Map<Id, ShapeKind>>();
+const planCache = new WeakMap<object, { layers: ProjectDocument['layers']; order: Id[]; theme: ProjectDocument['theme']; out: Map<Id, ShapeKind> }>();
 /**
  * Shapes: which parts are named, the first part of each shape. Drawn layers
  * are looked at first (in drawing order), then colour-only layers. Tiny parts are skipped.
  */
 export function shapePlan(doc: ProjectDocument): Map<Id, ShapeKind> {
   const hit = planCache.get(doc.objects);
-  if (hit) return hit;
+  // The drawing order and hidden layers live in the layers, and "matching sides" in the theme.
+  if (hit && hit.layers === doc.layers && hit.order === doc.layerOrder && hit.theme === doc.theme) return hit.out;
   const out = new Map<Id, ShapeKind>();
   const seen = new Set<ShapeKind>();
   const min = Math.min(doc.canvas.width, doc.canvas.height) * 0.025;
@@ -770,7 +771,7 @@ export function shapePlan(doc: ProjectDocument): Map<Id, ShapeKind> {
       }
     }
   }
-  planCache.set(doc.objects, out);
+  planCache.set(doc.objects, { layers: doc.layers, order: doc.layerOrder, theme: doc.theme, out });
   return out;
 }
 

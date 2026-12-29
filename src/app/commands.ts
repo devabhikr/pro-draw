@@ -31,7 +31,7 @@ import * as storage from '@/services/storageService';
 import { deleteSelectedAnchors } from '@/engine/tools/NodeTool';
 import { selectableIds } from '@/engine/tools/SelectTool';
 import { uid } from '@/utils/id';
-import { clearAllSurfaces, copySurface, getSurface, loadSurfaceFromBlob, notifySurface, onSurfaceChange, peekSurface, surfaceToBlob } from '@/engine/raster/surfaces';
+import { clearAllSurfaces, copySurface, getSurface, loadSurfaceFromBlob, notifySurface, onSurfaceChange, peekSurface, surfaceToBlob, wholeSurface } from '@/engine/raster/surfaces';
 import { beginSurfaceEdit } from '@/engine/brushes/brushEngine';
 import { renderComposite } from '@/engine/rendering/composite';
 import { isRevealCover, renderFullCover, revealTotal } from '@/engine/animation/reveal';
@@ -59,8 +59,15 @@ const sel = () => selectionStore.getState();
 const apply = (label: string, fn: (d: ProjectDocument) => ProjectDocument) => documentStore.getState().apply(label, fn);
 
 // ---------------------------------------------------------------- history
-export const undo = () => documentStore.getState().undo();
-export const redo = () => documentStore.getState().redo();
+/** A slider or colour just moved is its own step: finish it first, so one tap takes back only that. */
+export const undo = () => {
+  flushLiveEdit();
+  documentStore.getState().undo();
+};
+export const redo = () => {
+  flushLiveEdit();
+  documentStore.getState().redo();
+};
 
 // ---------------------------------------------------------------- view
 export const zoomIn = () => viewStore.getState().stepZoom(1);
@@ -81,6 +88,10 @@ const assetKey = (docId: Id, layerId: Id) => `${docId}:${layerId}`;
  */
 export async function loadDocument(d: ProjectDocument, rasters?: Record<Id, string | Blob>) {
   clearAllSurfaces();
+  // The last project's play position and "click shapes in order" do not belong to this one.
+  animationStore.getState().setPlaying(false);
+  animationStore.getState().setTime(0);
+  uiStore.setState({ orderPick: null });
   documentStore.getState().load(d);
   selectionStore.setState({ objectIds: [], anchors: new Set(), activeLayerId: d.layerOrder[d.layerOrder.length - 1] });
   toolStore.getState().resetInteraction();
@@ -162,7 +173,7 @@ export function projectFileBlob(): Blob {
   const d = doc();
   const rasterAssets: Record<Id, string> = {};
   for (const lid of d.layerOrder) {
-    const c = peekSurface(lid);
+    const c = wholeSurface(lid);
     if (c && d.layers[lid].type !== 'vector') rasterAssets[lid] = c.toDataURL('image/png');
   }
   return new Blob([JSON.stringify({ ...d, rasterAssets })], { type: 'application/json' });
@@ -340,7 +351,8 @@ export async function saveNow(silent = false): Promise<boolean> {
       dirtySurfaces.delete(lid);
     }
     await storage.saveProject(d);
-    documentStore.getState().markSaved(rev);
+    // Another project may have been opened while this one was being written.
+    if (doc().id === d.id) documentStore.getState().markSaved(rev);
     try {
       localStorage.setItem('prodraw.lastProject', doc().id);
     } catch {
@@ -692,13 +704,11 @@ export async function mergeDown() {
   const target = getSurface(below.id, width, height);
   const finish = beginSurfaceEdit(target, below.id);
   // Render just the top layer (vector or raster) and draw it onto the layer below.
-  const only = { ...d, layerOrder: [top.id], canvas: { ...d.canvas, transparent: true } };
+  // Its own opacity is already in that picture; a group's opacity still comes from the group.
+  const only = { ...d, layers: { ...d.layers, [top.id]: { ...top, parentId: null } }, layerOrder: [top.id], canvas: { ...d.canvas, transparent: true } };
   const img = await renderComposite(only, { transparent: true });
   const ctx = target.getContext('2d')!;
-  ctx.save();
-  ctx.globalAlpha = top.opacity;
   ctx.drawImage(img, 0, 0);
-  ctx.restore();
   notifySurface(below.id);
   const patch = finish();
   documentStore.getState().pushRaster('Merge down', patch ? [patch] : [], (x) => removeLayer(x, top.id));

@@ -8,6 +8,7 @@ import { documentStore } from '@/stores/documentStore';
 import { selectionStore } from '@/stores/selectionStore';
 import { toolStore } from '@/stores/toolStore';
 import { sub } from '../math/vec';
+import { layerLocked } from '../document/groups';
 import { duplicateObjects, updateObjects, updateObject } from '../document/mutations';
 import { hitTestDocument, normalizeRect, objectsInRect, selectionBounds } from '../selection/geometry';
 import { boxHandles, centerOf, hitBoxHandle, rotateTransform, scaleTransform } from '../selection/transformBox';
@@ -29,7 +30,8 @@ let moved = false;
 export function selectableIds(ids: Id[], doc = documentStore.getState().doc): Id[] {
   return ids.filter((id) => {
     const o = doc.objects[id];
-    return o && !o.locked && !doc.layers[o.layerId]?.locked;
+    const l = o && doc.layers[o.layerId];
+    return o && !o.locked && !(l && layerLocked(doc, l));
   });
 }
 

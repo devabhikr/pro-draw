@@ -186,5 +186,12 @@ export function duplicateLayerBlock(doc: ProjectDocument, id: Id): { doc: Projec
     d = { ...d, layers: { ...d.layers, [r.layerId]: { ...d.layers[r.layerId], name: doc.layers[m].name, parentId: g.id } } };
     pairs.push([m, r.layerId]);
   }
+  // Inside the copied group, colours wait for the copied lines (not the first ones).
+  const copyOf = new Map(pairs);
+  for (const [, id2] of pairs) {
+    const a = d.layers[id2].drawAnim;
+    const after = a?.startAfter ? copyOf.get(a.startAfter) : undefined;
+    if (a && after) d = { ...d, layers: { ...d.layers, [id2]: { ...d.layers[id2], drawAnim: { ...a, startAfter: after } } } };
+  }
   return { doc: normalizeGroups(d), layerId: g.id, pairs };
 }

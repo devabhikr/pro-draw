@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { ProjectDocument } from '@/types/document';
-import { createDocument, createLayer } from '@/services/projectService';
-import { addLayer, updateLayer } from './mutations';
+import { createDocument, createLayer, createPathObject } from '@/services/projectService';
+import { DEFAULT_DRAW_ANIM } from '../animation/drawAnim';
+import { makeAnchor } from '../paths/pathOps';
+import { addLayer, addObject, updateLayer } from './mutations';
 import { deleteLayerBlock, dropLayer, duplicateLayerBlock, groupLayers, layerAlpha, layerLocked, layerShown, membersOf, normalizeGroups, stepLayer, ungroup } from './groups';
 
 /** Document with layers A (bottom), B, C (top); names double as lookup keys. */
@@ -78,5 +80,25 @@ describe('layer groups', () => {
     const fixed = normalizeGroups(broken);
     expect(names(fixed)).toBe('A,G,B,C');
     expect(fixed.layers[id('C')].parentId).toBeNull();
+  });
+});
+
+describe('copies of animated layers', () => {
+  const square = (layerId: string, x: number) => createPathObject({ anchors: [makeAnchor(x, 0), makeAnchor(x + 10, 0), makeAnchor(x + 10, 10)], closed: true }, layerId, { fill: { kind: 'solid', color: '#ff0000' }, stroke: { paint: { kind: 'none' }, width: 1, cap: 'round', join: 'round', dash: null } });
+
+  it('keep their own drawing order and per-shape settings, and colours wait for the copied lines', () => {
+    const { d, id } = setup();
+    let doc = d;
+    const [a, b] = [square(id('A'), 0), square(id('A'), 50)];
+    doc = addObject(addObject(doc, a), b);
+    doc = updateLayer(doc, id('A'), { drawAnim: { ...DEFAULT_DRAW_ANIM, order: [b.id, a.id], orderPreset: 'custom', overrides: { [a.id]: { draw: 3 } } } });
+    doc = updateLayer(doc, id('B'), { drawAnim: { ...DEFAULT_DRAW_ANIM, startAfter: id('A') } });
+    const g = groupLayers(doc, [id('A'), id('B')], 'G');
+    const r = duplicateLayerBlock(g.doc, g.groupId!);
+    const [lines, colours] = r.pairs.map(([, to]) => r.doc.layers[to]);
+    const [a2, b2] = lines.objectIds;
+    expect(lines.drawAnim!.order).toEqual([b2, a2]);
+    expect(lines.drawAnim!.overrides).toEqual({ [a2]: { draw: 3 } });
+    expect(colours.drawAnim!.startAfter).toBe(lines.id);
   });
 });

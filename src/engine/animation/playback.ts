@@ -16,6 +16,11 @@ documentStore.subscribe((s, prev) => {
   if (raf && s.doc.audio !== prev.doc.audio && animationStore.getState().playing) void startAudio(exact);
 });
 
+// Sound only plays at normal speed: changing the speed while it plays stops it, or brings it back.
+animationStore.subscribe((s, prev) => {
+  if (raf && s.playing && prev.playing && s.speed !== prev.speed) void startAudio(exact);
+});
+
 function tick(now: number) {
   const a = animationStore.getState();
   if (!a.playing) return;

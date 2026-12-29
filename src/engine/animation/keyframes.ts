@@ -174,6 +174,7 @@ export function keyTimes(doc: ProjectDocument, objectId: Id): number[] {
 
 export function keyframesEnd(doc: ProjectDocument): number {
   let end = 0;
-  for (const tr of doc.timeline.tracks) for (const k of tr.keyframes) end = Math.max(end, k.time);
+  // Keyframes of a deleted shape are kept for undo, but they are not in the video.
+  for (const tr of doc.timeline.tracks) if (doc.objects[tr.targetId]) for (const k of tr.keyframes) end = Math.max(end, k.time);
   return end;
 }

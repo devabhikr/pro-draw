@@ -314,7 +314,9 @@ export async function exportVideo(doc: ProjectDocument, s: VideoSettings, onProg
   const frames = Math.max(1, Math.round(s.duration * s.fps));
   const backend = await createBackend(width, height, s.fps, s.bitrate, s.container);
   onProgress({ frame: 0, frames, phase: 'sound' });
-  const sound = await makeSound(doc, frames / s.fps, backend, signal);
+  const sound = await makeSound(doc, frames / s.fps, backend, signal).catch((e) => {
+    throw signal?.aborted ? new ExportCancelled() : e;
+  });
   if (signal?.aborted) throw new ExportCancelled();
   // Paint like a painter: plan the strokes first (kept from the preview when nothing changed).
   const painting = painterOn(doc) ? new PainterStage(await preparePainting(doc.painter!)) : null;

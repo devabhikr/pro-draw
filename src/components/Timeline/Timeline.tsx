@@ -390,7 +390,7 @@ export function Timeline() {
           </button>
           {all && <KeyControls />}
         </div>
-        <button type="button" className="btn small primary export-video-btn" onClick={() => cmd.openDialog('export-video')} title="Export the animation as a WebM video (720p, 1080p or 4K)">
+        <button type="button" className="btn small primary export-video-btn" onClick={() => cmd.openDialog('export-video')} title="Export the animation as a video (720p, 1080p or 4K)">
           Export video
         </button>
       </div>
