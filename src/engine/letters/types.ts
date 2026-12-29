@@ -7,6 +7,8 @@ export type PictureKind =
   | 'bend'
   /** Copies of the circle, triangle and square fly into the picture. */
   | 'shapes'
+  /** Drawn step by step, with a line for every step. */
+  | 'steps'
   /** Only the letter, with eyes (अः, ङ and ञ have no picture). */
   | 'sign';
 
@@ -41,7 +43,7 @@ export interface PicturePart {
 }
 
 /** What is said while a picture is made. */
-export type LineKey = 'write' | 'talk' | 'end' | 'recap';
+export type LineKey = 'write' | 'step1' | 'step2' | 'step3' | 'step4' | 'step5' | 'paint' | 'talk' | 'end' | 'recap';
 
 export interface LetterPicture {
   id: string;
@@ -56,6 +58,8 @@ export interface LetterPicture {
   pitch: number;
   /** The letter's lines, in writing order. */
   glyph?: string[];
+  /** Names of the drawing steps, up to 5 (kind `steps`): a part's `n` is its step, from 1. */
+  steps?: string[];
   parts: PicturePart[];
   /** x, y, size. */
   eyes: [number, number, number][];
@@ -99,12 +103,14 @@ export interface VideoItem {
   picture: string;
   on: boolean;
   word: string;
+  /** Your names for the drawing steps. */
+  steps?: string[];
   lines: Partial<Record<LineKey, VideoLine>>;
   /** Your colours: part number → colour. */
   colours: Record<number, string>;
 }
 
-export type SetId = 'numbers' | 'swar' | 'ka' | 'da' | 'ma' | 'shapes';
+export type SetId = 'numbers' | 'swar' | 'ka' | 'da' | 'ma' | 'shapes' | 'things';
 export type PageLineKey = 'intro' | 'shape1' | 'shape2' | 'shape3' | 'recap' | 'bye';
 
 export interface LetterVideo {

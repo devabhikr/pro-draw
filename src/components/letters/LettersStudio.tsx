@@ -30,8 +30,9 @@ const SHORTS = 180;
 const nameOf = (item: { picture: string; word: string }) => [pictureOf(item.picture).letter, item.word].filter(Boolean).join(' · ');
 
 const HELP = [
-  ['Pick', 'Choose 1 to 10, अ to अः or Shapes on top. Untick a picture to leave it out. Use the arrows to change the order.'],
+  ['Pick', 'Choose 1 to 10, अ to अः, Shapes or Things to draw on top. Untick a picture to leave it out. Use the arrows to change the order.'],
   ['Change a picture', 'Tap it in the list. Change its word and what it says. Tap a part of the picture to change its colour.'],
+  ['Teach drawing', 'Open "Things to draw". Tick one thing for one short video, or more for a longer one. Every step has its own words.'],
   ['Add your own idea', 'Tap "Add your own". Type the idea, copy the prompt into any AI chat, paste its answer back, and the new picture is in your list.'],
   ['New words need a voice', 'Tap "Make voices", or tap the mic and record your own.'],
   ['One voice file for all', 'Open "Whole video", then "My own voice file". Copy all lines, make one sound file with a short pause after each line, and pick it. The app puts every line in its place.'],

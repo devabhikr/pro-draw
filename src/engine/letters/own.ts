@@ -8,12 +8,12 @@ import { boxOfLines, fitter, pathOf, totalLength, type Box } from './glyph';
 import { circ, lineOf, type Pt } from './path';
 import type { LetterPicture, PicturePart } from './types';
 
-/** `stay`: the number is a part of the picture. `bend`: its lines turn into the picture. */
-export type OwnKind = 'stay' | 'bend' | 'shapes';
+/** `stay`: the number is a part of the picture. `bend`: its lines turn into the picture. `steps`: drawn step by step. */
+export type OwnKind = 'stay' | 'bend' | 'shapes' | 'steps';
 
 export interface Idea {
   kind: OwnKind;
-  /** '' for shapes. */
+  /** '' for shapes and steps. */
   letter: string;
   word: string;
   lang: 'hi' | 'en';
@@ -27,13 +27,14 @@ const PICTURE_BOX: Box = [120, 430, 960, 1400];
 const SHAPES_BOX: Box = [150, 790, 930, 1480];
 const LETTER_BOX: Box = [240, 620, 840, 1300];
 const MAX_PARTS = 40;
+const MAX_STEPS = 5;
 /** This close to the number (grid steps), an edge is the number's own line. */
 const ON_LINE = 14;
 /** Shorter meetings than this are only crossings. */
 const EDGE = 130;
 
-type Answer = { parts?: unknown; shapes?: unknown; eyes?: unknown; mouth?: unknown; cheeks?: unknown; name?: unknown; word?: unknown; talk?: unknown };
-type AnswerPart = AiItem & { details?: unknown; shape?: unknown; colour?: string; fill?: string };
+type Answer = { steps?: unknown; parts?: unknown; shapes?: unknown; eyes?: unknown; mouth?: unknown; cheeks?: unknown; name?: unknown; word?: unknown; talk?: unknown };
+type AnswerPart = AiItem & { step?: unknown; details?: unknown; shape?: unknown; colour?: string; fill?: string };
 
 const numbers = (v: unknown): number[] =>
   (Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []).map(Number).filter(Number.isFinite);
@@ -174,6 +175,36 @@ function linesFor(idea: Idea, word: string, name: string, talk: string): LetterP
   return { write: `ये है ${called}!`, talk: say, end, recap: end };
 }
 
+interface Step {
+  name: string;
+  say: string;
+}
+/** The drawing steps, and which one every part belongs to. Steps without a part are left out. */
+function readSteps(json: Answer, parts: AnswerPart[], lang: Idea['lang']): { steps: Step[]; of: number[] } {
+  const given = (Array.isArray(json.steps) ? json.steps : []).map((s): Step => (typeof s === 'string' ? { name: words(s), say: '' } : { name: words(s?.name), say: words(s?.say) }));
+  // Without a step from the AI, every part is a step of its own.
+  const wanted = parts.map((p, i) => (Number(p.step) >= 1 ? Math.floor(Number(p.step)) : i + 1));
+  const used = [...new Set(wanted)].sort((a, b) => a - b);
+  const steps = used.slice(0, MAX_STEPS).map((n, i): Step => {
+    const s = given[n - 1];
+    const name = s?.name || (lang === 'hi' ? `कदम ${i + 1}` : `Step ${i + 1}`);
+    return { name: name.slice(0, 30), say: s?.say || (lang === 'hi' ? `${name}।` : `${name}.`) };
+  });
+  return { steps, of: wanted.map((n) => Math.min(used.indexOf(n), steps.length - 1) + 1) };
+}
+
+/** What is said while a thing is drawn step by step. */
+export function stepLines(word: string, lang: Idea['lang'], says: string[], paint: string, fact: string): LetterPicture['lines'] {
+  const hi = lang === 'hi';
+  return {
+    write: hi ? `चलो, ${word} बनाते हैं!` : `Let's draw: ${word}!`,
+    ...Object.fromEntries(says.map((s, i) => [`step${i + 1}`, s])),
+    paint: paint || (hi ? 'अब रंग भरते हैं!' : 'Now we colour it!'),
+    talk: fact || (hi ? `मैं हूँ ${word}!` : `Hello! I am ${word}!`),
+    end: hi ? `ये है ${word}! अब तुम बनाओ!` : `This is ${word}! Now you draw it!`,
+  };
+}
+
 /** Friendly voices, so not every new picture sounds the same. */
 const VOICES: [string, number][] = [
   ['F4', 1.28],
@@ -202,6 +233,7 @@ export function readOwnPicture(text: string, idea: Idea, glyph: string[]): Lette
   if (!drawn.length) throw new Error('No picture was found in this answer. Copy the prompt again and ask the AI once more.');
 
   let parts: PicturePart[] = [];
+  const plan = idea.kind === 'steps' ? readSteps(json, drawn.map((x) => x.p), idea.lang) : null;
   let n = 0;
   if (idea.kind === 'shapes')
     parts = drawn.map(({ p, d, fill }) => {
@@ -209,13 +241,14 @@ export function readOwnPicture(text: string, idea: Idea, glyph: string[]): Lette
       return { d: likeShape(d, from), fill, from, n: n++ };
     });
   else {
-    for (const { p, d, fill } of drawn) {
+    for (const [i, { p, d, fill }] of drawn.entries()) {
+      if (plan) n = plan.of[i];
       const beside = idea.kind === 'stay' ? besideLines(d, glyph) : null;
       if (beside) parts.push({ d, fill, only: 'fill' }, ...beside.map((line) => ({ d: line, n: n++ })));
       else parts.push({ d, fill, n: n++ });
       for (const line of Array.isArray(p.details) ? p.details.slice(0, 6) : []) {
         const thin = pathFrom(line);
-        if (thin) parts.push({ d: thin, n: n++, lw: 9 });
+        if (thin) parts.push({ d: thin, n: plan ? plan.of[i] : n++, lw: 9 });
       }
     }
     if (idea.kind === 'bend') parts = giveLines(parts, glyph.length);
@@ -247,10 +280,11 @@ export function readOwnPicture(text: string, idea: Idea, glyph: string[]): Lette
     letter: idea.letter.trim(),
     name: isNumber(idea.letter.trim()) ? words(json.name) || undefined : undefined,
     word,
-    lines: linesFor(idea, word, words(json.name), words(json.talk)),
+    ...(plan && { steps: plan.steps.map((s) => s.name) }),
+    lines: plan ? stepLines(word, idea.lang, plan.steps.map((s) => s.say), '', words(json.talk)) : linesFor(idea, word, words(json.name), words(json.talk)),
     voice,
     pitch,
-    glyph: idea.kind === 'shapes' ? undefined : idea.kind === 'stay' ? glyph.map(fit.line) : glyph.map(fitter(boxOfLines(glyph), LETTER_BOX).line),
+    glyph: idea.kind === 'shapes' || plan ? undefined : idea.kind === 'stay' ? glyph.map(fit.line) : glyph.map(fitter(boxOfLines(glyph), LETTER_BOX).line),
     parts,
     eyes: eyes.map((e) => [...point(e), Math.min(1.6, Math.max(0.25, ((e[2] || 45) * fit.k) / 74))]),
     mouth: [...point(mouth), Math.min(130, Math.max(18, ((mouth[2] || eyeSize * 1.8) / 2) * fit.k))],
@@ -260,6 +294,8 @@ export function readOwnPicture(text: string, idea: Idea, glyph: string[]): Lette
   };
 }
 
+const areSteps = (s: unknown) => Array.isArray(s) && s.length > 0 && s.length <= MAX_STEPS && s.every((n) => typeof n === 'string');
+
 /** A picture from a saved file: only used when it can be drawn. */
 export function isPicture(p: unknown): p is LetterPicture {
   const x = p as LetterPicture;
@@ -268,11 +304,11 @@ export function isPicture(p: unknown): p is LetterPicture {
     !!x &&
     typeof x.id === 'string' &&
     x.id.startsWith('own-') &&
-    ['stay', 'bend', 'shapes'].includes(x.kind) &&
+    ['stay', 'bend', 'shapes', 'steps'].includes(x.kind) &&
     typeof x.word === 'string' &&
     typeof x.letter === 'string' &&
     !!x.lines &&
-    (x.kind === 'shapes' || (Array.isArray(x.glyph) && x.glyph.every(line))) &&
+    (x.kind === 'shapes' || (x.kind === 'steps' ? areSteps(x.steps) : Array.isArray(x.glyph) && x.glyph.every(line))) &&
     Array.isArray(x.parts) &&
     x.parts.every((q) => (q.glyph === undefined ? line(q.d) : !!x.glyph?.[q.glyph])) &&
     Array.isArray(x.eyes) &&

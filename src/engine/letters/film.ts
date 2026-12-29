@@ -57,6 +57,8 @@ export interface PicturePage {
   /** The letter's lines, or the three shapes. */
   glyph: Span[];
   parts: PartTimes[];
+  /** When every drawing step starts and ends; the last one is the colouring. Empty for other pictures. */
+  steps: Span[];
   title: number;
   face: number;
   done: number;
@@ -105,6 +107,7 @@ const PACE: Record<PictureKind, Pace> = {
   shapes: { write: 900, writeGap: 0.25, line: 900, lineMin: 0.13, lineGap: 0.09, brush: 3300, brushMin: 0.32, brushMax: 1.9, brushGap: 0.12, face: 0.6 },
   stay: { write: 1000, writeGap: 0.22, line: 1500, lineMin: 0.13, lineGap: 0.06, brush: 4600, brushMin: 0.22, brushMax: 1.4, brushGap: 0.08, face: 0.4 },
   bend: { write: 1350, writeGap: 0.15, line: 2600, lineMin: 0.1, lineGap: 0.06, brush: 5600, brushMin: 0.17, brushMax: 1.4, brushGap: 0.08, face: 0.4 },
+  steps: { write: 700, writeGap: 0.25, line: 620, lineMin: 0.6, lineGap: 0.15, brush: 2600, brushMin: 0.5, brushMax: 2.6, brushGap: 0.2, face: 0.5 },
   sign: { write: 1350, writeGap: 0.15, line: 2600, lineMin: 0.1, lineGap: 0.06, brush: 5600, brushMin: 0.17, brushMax: 1.4, brushGap: 0.08, face: 0.4 },
 };
 /** How long one page takes to push the other away. */
@@ -177,6 +180,7 @@ export function planFilm(video: LetterVideo): Film {
     const pic = pictureOf(item.picture);
     const pace = PACE[pic.kind];
     const strokes: Stroke[] = [];
+    const steps: Span[] = [];
     const glyph: Span[] = [];
     const parts: PartTimes[] = pic.parts.map(() => ({}));
     const sayItem = (line: LineKey, at: number) => (item.lines[line] ? say({ item, line }, at) : at);
@@ -209,7 +213,7 @@ export function planFilm(video: LetterVideo): Film {
     } else {
       const end = sayItem('write', t);
       if (item.lines.write) t += 0.45;
-      for (const d of pic.glyph!) {
+      for (const d of pic.glyph ?? []) {
         const span = draw(lineOf(d).pts, t, pace.write, 0.28);
         glyph.push(span);
         t = span[1] + pace.writeGap;
@@ -238,6 +242,22 @@ export function planFilm(video: LetterVideo): Film {
 
     // 3. The pencil draws the rest.
     const rest = pic.parts.map((p, i) => ({ p, i })).filter((x) => x.p.n !== undefined && x.p.from === undefined);
+    if (pic.kind === 'steps') {
+      // One step after the other: its words, then its lines.
+      pic.steps!.forEach((_, k) => {
+        const start = t;
+        cue('pop', start);
+        const end = sayItem(`step${k + 1}` as LineKey, start + 0.15);
+        t = start + 0.9;
+        for (const { i } of rest.filter((x) => x.p.n === k + 1)) {
+          parts[i].draw = draw(linePts(pic, i), t, pace.line, pace.lineMin);
+          t = parts[i].draw![1] + pace.lineGap * slow;
+        }
+        t = Math.max(t, end) + 0.45;
+        steps.push([start, t]);
+      });
+      rest.length = 0;
+    }
     for (const { i } of rest.sort((a, b) => a.p.n! - b.p.n!)) {
       parts[i].draw = draw(linePts(pic, i), t, pace.line, pace.lineMin);
       t = parts[i].draw![1] + pace.lineGap * slow;
@@ -251,12 +271,18 @@ export function planFilm(video: LetterVideo): Film {
       cue('chimes', t, 0.5);
       const to = t + 0.75 + video.hold;
       cue('swish', to);
-      return { kind: 'picture', item, pic, from, to, strokes, glyph, parts, title, face, done: t, result: t, glow: Infinity };
+      return { kind: 'picture', item, pic, from, to, strokes, glyph, parts, steps, title, face, done: t, result: t, glow: Infinity };
     }
     // Letters save time: the picture talks while it gets its colours.
     const talked = pic.kind === 'bend' ? sayItem('talk', face + 0.4) : 0;
 
     // 5. Colours, big parts first.
+    let painted = 0;
+    if (pic.kind === 'steps') {
+      steps.push([t, Infinity]);
+      painted = sayItem('paint', t);
+      t += 0.8;
+    }
     const area = (i: number) => {
       const [x0, y0, x1, y1] = lineOf(pic.parts[i].d!).box;
       return (x1 - x0) * (y1 - y0);
@@ -273,7 +299,9 @@ export function planFilm(video: LetterVideo): Film {
       cue('brush', t, 1, length);
       t += length + pace.brushGap * slow;
     }
+    if (painted) t = Math.max(t, painted);
     const done = t;
+    if (steps.length) steps[steps.length - 1][1] = done;
     cue('chimes', done, 0.6);
     t += 0.25;
     pic.parts.forEach((p, i) => {
@@ -295,7 +323,7 @@ export function planFilm(video: LetterVideo): Film {
     if (pic.kind === 'stay' && video.glow) glow = result + 0.05;
     const to = Math.max(t, result + 0.6) + video.hold + (pic.kind === 'shapes' ? 0.25 : 0);
     cue('swish', to);
-    return { kind: 'picture', item, pic, from, to, strokes, glyph, parts, title, face, done, result, glow };
+    return { kind: 'picture', item, pic, from, to, strokes, glyph, parts, steps, title, face, done, result, glow };
   }
 }
 
