@@ -132,17 +132,40 @@ function Recorder() {
   const [startAt, setStartAt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [withVideo, setWithVideo] = useState(true);
-  useEffect(() => () => rec?.cancel(), [rec]);
+  const open = useRef(true);
+  /** The Loop tick before recording turned it off. */
+  const looped = useRef(false);
+  const soundBack = () => {
+    setPlaybackMuted(false);
+    if (looped.current) animationStore.getState().setLoop(true);
+    looped.current = false;
+  };
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
+  // The box was closed while recording: the microphone stops and the video has its sound again.
+  useEffect(
+    () => () => {
+      if (!rec || open.current) return;
+      rec.cancel();
+      pause();
+      soundBack();
+    },
+    [rec],
+  );
   const start = async () => {
     const r = new VoiceRecorder();
     try {
       setBusy(true);
       await r.start();
+      if (!open.current) return r.cancel();
       const t = animationStore.getState().time;
       setStartAt(t);
       setRec(r);
       if (withVideo) {
         setPlaybackMuted(true);
+        looped.current = animationStore.getState().loop;
         animationStore.getState().setLoop(false);
         play();
       }
@@ -155,7 +178,7 @@ function Recorder() {
   const stopRec = async () => {
     if (!rec) return;
     pause();
-    setPlaybackMuted(false);
+    soundBack();
     setBusy(true);
     try {
       const { src, length } = await rec.stop();

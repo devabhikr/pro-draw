@@ -279,7 +279,11 @@ function OpenDialog() {
       wide
       footer={
         <>
-          <input ref={fileRef} type="file" accept=".json,.prodraw,application/json" hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0])} />
+          <input ref={fileRef} type="file" accept=".json,.prodraw,application/json" hidden onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = ''; // the same file can be picked again
+              if (f) void importFile(f);
+            }} />
           <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
             Import project file…
           </button>

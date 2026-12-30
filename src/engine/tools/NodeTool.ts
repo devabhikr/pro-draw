@@ -6,6 +6,7 @@
  *  - Double-click a node to toggle corner ↔ smooth. Delete removes selected nodes.
  *  - Drag on empty canvas for a marquee; arrow keys nudge (Shift = 10px).
  */
+import { layerLocked } from '../document/groups';
 import type { Id, ProjectDocument, SceneObject, Vec2 } from '@/types/document';
 import { documentStore } from '@/stores/documentStore';
 import { anchorKey, selectionStore } from '@/stores/selectionStore';
@@ -43,7 +44,7 @@ function editableSelected(): SceneObject[] {
   return selectionStore
     .getState()
     .objectIds.map((id) => doc.objects[id])
-    .filter((o): o is SceneObject => !!o && !o.locked && !doc.layers[o.layerId]?.locked);
+    .filter((o): o is SceneObject => !!o && !o.locked && !(doc.layers[o.layerId] && layerLocked(doc, doc.layers[o.layerId])));
 }
 
 /** Nearest segment of any selected path under the point. */

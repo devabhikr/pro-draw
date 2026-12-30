@@ -109,4 +109,13 @@ describe('shapes video', () => {
     expect(shapeRecapOf(d)!.kinds).toEqual(['square', 'circle']);
     expect(audibleClips(d).filter((c) => c.src === 'sfx:ding')).toHaveLength(2);
   });
+
+  it('follows a new drawing order', () => {
+    const d = doc(true);
+    expect(namedShapes(d).map((n) => n.kind)).toEqual(['square', 'circle']);
+    const l = d.layers[d.layerOrder[0]];
+    const [a, b, c] = l.objectIds;
+    const turned = updateLayer(d, l.id, { drawAnim: { ...l.drawAnim!, order: [c, b, a], orderPreset: 'custom' } });
+    expect(items(turned).map((i) => [i.objectId, i.shape ?? null])).toEqual([[c, 'square'], [b, 'circle'], [a, null]]);
+  });
 });

@@ -243,7 +243,7 @@ export function Workspace() {
       const ids = layer?.objectIds ?? [];
       for (let i = ids.length - 1; i >= 0; i--) {
         const o = doc.objects[ids[i]];
-        if (o && hitTestObject(o, p.doc, { tolerance: tol, interiorOfClosed: true })) {
+        if (o?.visible && hitTestObject(o, p.doc, { tolerance: tol, interiorOfClosed: true })) {
           pickInOrder(o.id);
           break;
         }

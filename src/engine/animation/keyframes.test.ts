@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createDocument, createPathObject } from '@/services/projectService';
-import { addObject } from '../document/mutations';
+import { addObject, removeObjects } from '../document/mutations';
 import { buildShape } from '../paths/primitives';
-import { autoKey, deleteKeyframesAt, evaluateTrack, keyAllProps, moveKeyframes, setEasingAt, syncAnimated } from './keyframes';
+import { autoKey, deleteKeyframesAt, evaluateTrack, keyAllProps, keyframesEnd, moveKeyframes, setEasingAt, syncAnimated } from './keyframes';
 
 const style = { fill: { kind: 'solid' as const, color: '#ff0000' }, stroke: { paint: { kind: 'none' as const }, width: 1, cap: 'round' as const, join: 'round' as const, dash: null } };
 
@@ -53,5 +53,12 @@ describe('keyframes', () => {
     expect(doc.timeline.tracks.every((t) => t.keyframes.length === 1)).toBe(true);
     doc = deleteKeyframesAt(doc, [s.id], 2.5);
     expect(doc.timeline.tracks).toHaveLength(0);
+  });
+
+  it('a deleted shape does not make the video longer', () => {
+    const s = setup();
+    const doc = keyAllProps(keyAllProps(s.doc, s.id, 0), s.id, 40);
+    expect(keyframesEnd(doc)).toBe(40);
+    expect(keyframesEnd(removeObjects(doc, [s.id]))).toBe(0);
   });
 });

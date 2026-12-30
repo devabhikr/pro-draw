@@ -147,7 +147,16 @@ export function duplicateLayer(doc: ProjectDocument, id: Id): { doc: ProjectDocu
   if (!l) return { doc, layerId: id };
   const copy: Layer = { ...l, id: uid('l'), name: `${l.name} copy`, objectIds: [] };
   let d = addLayer(doc, copy, id);
-  d = duplicateObjects(d, l.objectIds, { x: 0, y: 0 }, copy.id).doc;
+  const r = duplicateObjects(d, l.objectIds, { x: 0, y: 0 }, copy.id);
+  d = r.doc;
+  // The drawing order and per-shape settings name shapes by id: point them at the copies.
+  if (l.drawAnim) {
+    const from = l.objectIds.filter((x) => doc.objects[x]);
+    const to = new Map(from.map((x, i) => [x, r.ids[i]]));
+    const order = l.drawAnim.order.flatMap((x) => to.get(x) ?? []);
+    const overrides = Object.fromEntries(Object.entries(l.drawAnim.overrides).flatMap(([x, v]) => (to.has(x) ? [[to.get(x)!, v]] : [])));
+    d = updateLayer(d, copy.id, { drawAnim: { ...l.drawAnim, order, overrides } });
+  }
   // duplicateObjects appends "copy" to names; keep original names inside a duplicated layer.
   d = updateObjects(d, d.layers[copy.id].objectIds, (o) => ({ ...o, name: o.name.replace(/ copy$/, '') }));
   return { doc: d, layerId: copy.id };
